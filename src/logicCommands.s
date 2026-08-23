@@ -1320,6 +1320,8 @@ cmp #$2
 bcc @store
 cmp #$53
 beq @store
+cmp #$8
+beq @store
 lda #40
 stp
 @store:
