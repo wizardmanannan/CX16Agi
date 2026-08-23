@@ -1320,7 +1320,7 @@ cmp #$2
 bcc @store
 cmp #$53
 beq @store
-lda #51
+lda #40
 stp
 @store:
 sta _newRoomNum
