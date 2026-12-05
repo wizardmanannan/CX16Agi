@@ -76,10 +76,12 @@ class FullSpriteIrqTests(unittest.TestCase):
         cpu = MPU(memory=memory, pc=self.labels[name])
         cpu.a, cpu.x, cpu.p = a, x, p
         cpu.stPushWord(RETURN - 1)
-        accepted = rendering = attempts = 0
+        accepted = rendering = attempts = conversions = 0
         for step in range(limit):
             if cpu.pc == RETURN:
                 break
+            if cpu.pc == self.labels["_celToVera"]:
+                conversions += 1
             if interrupted and step % 701 == 0 and word(memory, self.labels["_pictureIrqDepth"]):
                 attempts += 1
                 if cpu.p & 4:
@@ -93,7 +95,8 @@ class FullSpriteIrqTests(unittest.TestCase):
         else:
             self.fail(f"{name} did not return: bank={memory[0]:02X}, PC={cpu.pc:04X}")
         self.assertEqual(cpu.sp, 255)
-        return cpu, dict(interrupts=accepted, rendering=rendering, attempts=attempts)
+        return cpu, dict(interrupts=accepted, rendering=rendering, attempts=attempts,
+                         conversions=conversions)
 
     def check_interrupt(self, cpu, memory):
         registers = (cpu.a, cpu.x, cpu.y, cpu.p & ~0x10, cpu.sp)
@@ -251,16 +254,16 @@ class FullSpriteIrqTests(unittest.TestCase):
                 memory.vram[0x9600 + y * 80 + x // 2] = priority[y][x] << 4 | priority[y][x + 1]
         return priority
 
-    def expected_pieces(self, pixels, priority, flipped):
+    def expected_pieces(self, pixels, priority, flipped, left=20, top=48, object_priority=5):
         result = [bytearray(2048), bytearray(2048)]
         for y, row in enumerate(pixels):
             for x, color in enumerate(row):
-                xx, yy = 20 + (33 - x if flipped else x), 48 + y
+                xx, yy = left + (33 - x if flipped else x), top + y
                 p = priority[yy][xx]
                 while p <= 2 and yy + 1 < 168:
                     yy += 1
                     p = priority[yy][xx]
-                if color != 1 and (p <= 2 or p <= 5):
+                if color != 1 and (p <= 2 or p <= object_priority):
                     result[x // 32][y * 32 + x % 32] = (1 if color == 0 else color) * 17
         return result
 
@@ -333,9 +336,15 @@ class FullSpriteIrqTests(unittest.TestCase):
             if mode == "fallback":
                 self.assertEqual((queued, back), (front, [0, 0]))
                 self.assertEqual(after_free, before_free - 128)
+            elif mode == "fresh":
+                self.assertEqual(queued, front)
+                self.assertTrue(all(back))
+                self.assertEqual(after_free, before_free - 256)
             else:
                 self.assertEqual(queued, back)
                 self.assertTrue(all(back))
+            self.assertEqual(counts["conversions"], 2,
+                             "Each piece should be converted only once per blit")
             for address, expected in zip(queued, self.expected_pieces(pixels, priority, flipped)):
                 self.assertEqual(memory.vram[address:address + 2048], expected)
             positions = [(2 * (20 + 34 - piece * 32) - 64) & 65535 if flipped else 40 + piece * 64
@@ -359,6 +368,82 @@ class FullSpriteIrqTests(unittest.TestCase):
 
     def test_fresh_split_front_and_back_rendering(self):
         self.check_blit("fresh")
+
+    def test_fresh_front_reserves_back_and_cached_movement_redraws_both_buffers(self):
+        cases = (("new_back", False, False, False),
+                 ("existing_back", True, False, False),
+                 ("displaying_back", True, True, False),
+                 ("pressure_reuse", True, False, True))
+        pixels = [[1 if y < 2 or y >= 36 or x == 0 else
+                   0 if y == 18 else 2 if 5 <= x < 29 and 8 <= y < 30 else 6
+                   for x in range(34)] for y in range(38)]
+        for name, existing_back, on_back, pressure in cases:
+            for flipped in (False, True):
+                with self.subTest(mode=name, mirrored=flipped):
+                    memory = self.load()
+                    occupied = self.allocate(memory, 26 if pressure else 4)
+                    self.setup(memory, pixels, flipped, occupied, True, existing_back)
+                    priority = self.priority(memory)
+                    metadata = self.labels["_viewTableMetadata"] + ENTRY * 10
+                    tab = self.labels["_viewtab"] + ENTRY * memory[self.labels["_sizeOfViewTab"]]
+                    memory[0] = 14
+                    self.field(memory, metadata, "_offsetOfIsOnBackBuffer", int(on_back))
+                    if pressure:
+                        # Cel 0 owns a compatible, unreferenced split group.
+                        # The real low-memory path must transfer both pieces.
+                        for piece, address in enumerate(occupied[:2]):
+                            memory.bank(0x30)[0x100 + piece * 4:0x104 + piece * 4] = \
+                                address.to_bytes(4, "little")
+                    if existing_back:
+                        for address in occupied[2:4]:
+                            memory.vram[address:address + 2048] = bytes([0xDD]) * 2048
+                    before_free = word(memory, self.labels["_spriteFreeBlocks"])
+                    total = dict(interrupts=0, rendering=0, attempts=0)
+                    for frame in range(3):
+                        # Move each frame so a completed front from the previous
+                        # call cannot satisfy the current priority-mask request.
+                        memory[0] = 9
+                        self.field(memory, tab, "_offsetOfXPos", 20 + frame, 2)
+                        memory[0] = 14
+                        start = self.labels["_bESpritesUpdatedBuffer"]
+                        word(memory, self.labels["_bESpritesUpdatedBufferPointer"], start)
+                        before_vram = bytes(memory.vram)
+                        self.run_code(memory, "pusha", bank=9, a=ENTRY)
+                        cpu, counts = self.run_code(memory, "_agiBlit", bank=9, a=1,
+                                                    p=0x20, interrupted=True)
+                        for key in total:
+                            total[key] += counts[key]
+                        self.assertEqual((cpu.a, cpu.p & 4, cpu.sp, memory[0]), (1, 0, 255, 9))
+                        self.assertEqual(word(memory, self.labels["sp"]), STACK)
+                        self.assertEqual(word(memory, self.labels["_pictureIrqDepth"]), 0)
+                        self.assertEqual(counts["conversions"], 2)
+                        front = self.read_group(memory, 0xA100 + 3 * 8)
+                        back = self.read_group(memory, 0xA180)
+                        self.assertTrue(all(front) and all(back))
+                        self.assertFalse(set(front).intersection(back))
+                        memory[0] = 14
+                        end = word(memory, self.labels["_bESpritesUpdatedBufferPointer"])
+                        self.assertEqual(end - start, 14)
+                        records = [bytes(memory[a + i] for i in range(7))
+                                   for a in range(start, end, 7)]
+                        queued = [int.from_bytes(record[:2], "little") << 5 for record in records]
+                        self.assertEqual(queued, back if frame == 1 else front)
+                        self.assertEqual(memory[metadata + memory[self.labels["_offsetOfIsOnBackBuffer"]]],
+                                         int(frame == 1))
+                        expected_vram = bytearray(before_vram)
+                        for address, expected in zip(queued, self.expected_pieces(
+                                pixels, priority, flipped, left=20 + frame)):
+                            self.assertEqual(memory.vram[address:address + 2048], expected)
+                            expected_vram[address:address + 2048] = expected
+                        self.assert_vram_equal(memory.vram, expected_vram)
+                        self.assertEqual(word(memory, self.labels["_spriteFreeBlocks"]),
+                                         before_free - (0 if pressure else 128 if existing_back else 256))
+                        if pressure:
+                            self.assertEqual(front, occupied[:2])
+                            self.assertEqual(self.read_group(memory, 0xA100), [0, 0])
+                        if existing_back:
+                            self.assertEqual(back, occupied[2:4])
+                    self.assert_sound(memory, total, False, True)
 
     def test_cached_split_front_redraws_existing_back(self):
         self.check_blit("cached")

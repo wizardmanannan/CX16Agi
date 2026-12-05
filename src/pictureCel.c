@@ -163,6 +163,11 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
         }
     }
 
+    /* Permanent priority changes invalidate masks baked into sprite images.
+    ** Keep the invalidation inside this picture-update guard.
+    */
+    bEInvalidateSpriteImages();
+
     PICTURE_CTRL = 0;
     PICTURE_ADDR_LOW = port0Low;
     PICTURE_ADDR_HIGH = port0High;

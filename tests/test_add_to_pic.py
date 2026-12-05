@@ -28,12 +28,57 @@ def tool(name):
     return shutil.which(name) or name
 
 
+def sprite_invalidation_fixture():
+    """Observe invalidation calls; the real cache is tested with linked sprites."""
+    return '''
+.segment "CODE"
+fixtureAllInvalidations: .byte 0
+fixtureSingleInvalidations: .byte 0
+fixtureInvalidatedEntry: .byte $FF
+fixtureInvalidationBank: .byte 0
+fixtureInvalidationDepth: .word 0
+fixtureInvalidationI: .byte 0
+.export fixtureAllInvalidations, fixtureSingleInvalidations, fixtureInvalidatedEntry
+.export fixtureInvalidationBank, fixtureInvalidationDepth, fixtureInvalidationI
+.segment "BANKRAM0E"
+.export _bEInvalidateSpriteImage, _bEInvalidateSpriteImages
+_bEInvalidateSpriteImage:
+    sta fixtureInvalidatedEntry
+    inc fixtureSingleInvalidations
+    bra fixtureRecordInvalidation
+_bEInvalidateSpriteImages:
+    inc fixtureAllInvalidations
+fixtureRecordInvalidation:
+    lda $00
+    sta fixtureInvalidationBank
+    lda _pictureIrqDepth
+    sta fixtureInvalidationDepth
+    lda _pictureIrqDepth + 1
+    sta fixtureInvalidationDepth + 1
+    php
+    pla
+    and #4
+    sta fixtureInvalidationI
+    rts
+'''
+
+
 def build(directory):
     subprocess.run([tool("cc65"), "--cpu", "65c02", "-t", "cx16", "-O",
                     "-I", str(SRC), str(SRC / "pictureCel.c"),
                     "-o", str(directory / "pictureCel.s")], check=True)
     subprocess.run([tool("ca65"), str(directory / "pictureCel.s"),
                     "-o", str(directory / "pictureCel.o")], check=True)
+    commands = (SRC / "commands.c").read_text()
+    start = commands.index("void b2Force_update()")
+    end = commands.index("\n}", start) + 2
+    force = directory / "force_update.c"
+    force.write_text('#include "commands.h"\n#pragma code-name (push, "BANKRAM02")\n' +
+                     commands[start:end] + '\n')
+    subprocess.run([tool("cc65"), "--cpu", "65c02", "-t", "cx16", "-O",
+                    "-I", str(SRC), str(force), "-o", str(directory / "force_update.s")], check=True)
+    subprocess.run([tool("ca65"), str(directory / "force_update.s"),
+                    "-o", str(directory / "force_update.o")], check=True)
     fixture = directory / "fixture.s"
     irq = (SRC / "irqAsm.s").read_text()
     picture_guard = irq[irq.index(".export _beginPictureUpdate, _endPictureUpdate, _pictureIrqDepth"):
@@ -60,13 +105,24 @@ _trampoline:
     rts
 .segment "DATA"
 savedA: .byte 0
+fixtureNextOperand: .byte 0
+fixtureOperandReads: .byte 0
+.export fixtureNextOperand, fixtureOperandReads, _loadAndIncWinCode
 \n.segment "CODE"
-''' + picture_guard)
+_loadAndIncWinCode:
+    inc fixtureOperandReads
+    lda fixtureNextOperand
+    ldx #0
+    rts
+\n.segment "CODE"
+''' + picture_guard + sprite_invalidation_fixture())
     config = directory / "fixture.cfg"
     config.write_text('''MEMORY {
  ZP: start=$20, size=$60, type=rw;
  RAM: start=$4000, size=$5000, file=%O, fill=yes;
+ B2: start=$A000, size=$2000, file="%O.02", fill=yes;
  B9: start=$A000, size=$2000, file="%O.09", fill=yes;
+ BE: start=$A000, size=$2000, file="%O.0e", fill=yes;
 }
 SEGMENTS {
  ZEROPAGE: load=ZP, type=zp;
@@ -74,7 +130,9 @@ SEGMENTS {
  RODATA: load=RAM, type=ro;
  DATA: load=RAM, type=rw;
  BSS: load=RAM, type=bss;
+ BANKRAM02: load=B2, type=rw;
  BANKRAM09: load=B9, type=rw;
+ BANKRAM0E: load=BE, type=rw;
 }
 ''')
     subprocess.run([tool("ca65"), str(fixture), "-o", str(directory / "fixture.o")], check=True)
@@ -82,7 +140,8 @@ SEGMENTS {
     library = compiler.parent.parent / "lib" / "cx16.lib"
     subprocess.run([tool("ld65"), "-C", str(config), "-o", str(directory / "fixture.bin"),
                     "-Ln", str(directory / "fixture.lbl"), str(directory / "fixture.o"),
-                    str(directory / "pictureCel.o"), str(library)], check=True)
+                    str(directory / "pictureCel.o"), str(directory / "force_update.o"),
+                    str(library)], check=True)
     return {line.split()[2].lstrip("."): int(line.split()[1], 16)
             for line in (directory / "fixture.lbl").read_text().splitlines()}
 
@@ -182,6 +241,7 @@ class AddToPicTests(unittest.TestCase):
         program = (self.directory / "fixture.bin").read_bytes()
         memory.ram[0x4000:0x4000 + len(program)] = program
         memory.bank(9)[:] = (self.directory / "fixture.bin.09").read_bytes()
+        memory.bank(14)[:] = (self.directory / "fixture.bin.0e").read_bytes()
         table_offset = self.labels["_b9PreComputedPriority"] - 0xA000
         memory.bank(9)[table_offset:table_offset + HEIGHT] = bytes(table)
         memory.vram[:] = bytes([0xA5]) * len(memory.vram)
@@ -228,7 +288,50 @@ class AddToPicTests(unittest.TestCase):
         self.assertEqual(memory[depth] | memory[depth + 1] << 8, 0)
         self.assertEqual(cpu.sp, 255)
         self.assertEqual(memory[sp] | memory[sp + 1] << 8, stack)
+        self.assertEqual(memory[self.labels["fixtureAllInvalidations"]], int(bool(width and height)))
+        self.assertEqual(memory[self.labels["fixtureSingleInvalidations"]], 0)
+        if width and height:
+            self.assertEqual(memory[self.labels["fixtureInvalidationBank"]], 14)
+            call_depth = self.labels["fixtureInvalidationDepth"]
+            self.assertEqual(memory[call_depth] | memory[call_depth + 1] << 8, 1)
+            self.assertEqual(memory[self.labels["fixtureInvalidationI"]], 4 if irq_disabled else 0)
         return memory
+
+    def test_force_update_invalidates_only_the_command_operand(self):
+        for entry in (0, 4, 19, 255):
+            for disabled in (False, True):
+                with self.subTest(entry=entry, irq_disabled=disabled):
+                    memory = Memory()
+                    program = (self.directory / "fixture.bin").read_bytes()
+                    memory.ram[0x4000:0x4000 + len(program)] = program
+                    for bank, suffix in ((2, "02"), (14, "0e")):
+                        memory.bank(bank)[:] = (self.directory / f"fixture.bin.{suffix}").read_bytes()
+                    memory[self.labels["fixtureNextOperand"]] = entry
+                    memory[0] = 2
+                    memory.addr, memory.mode = [0x1FFFF, 0x12345], [0x18, 0x40]
+                    memory.ctrl, memory.fx = 0x0B, 0xF7
+                    saved_vera = (memory.addr[:], memory.mode[:], memory.ctrl, memory.fx)
+                    sp, stack = self.labels["c_sp"], 0x3800
+                    memory[sp], memory[sp + 1] = stack & 255, stack >> 8
+                    cpu = MPU(memory=memory, pc=self.labels["_b2Force_update"])
+                    cpu.p = 0x24 if disabled else 0x20
+                    cpu.stPushWord(0x3FFE)
+                    for _ in range(10000):
+                        if cpu.pc == 0x3FFF:
+                            break
+                        cpu.step()
+                    else:
+                        self.fail("force.update did not return")
+                    self.assertEqual(memory[self.labels["fixtureOperandReads"]], 1)
+                    self.assertEqual(memory[self.labels["fixtureSingleInvalidations"]], 1)
+                    self.assertEqual(memory[self.labels["fixtureInvalidatedEntry"]], entry)
+                    self.assertEqual(memory[self.labels["fixtureAllInvalidations"]], 0)
+                    self.assertEqual(memory[self.labels["fixtureInvalidationBank"]], 14)
+                    self.assertEqual(memory[self.labels["fixtureInvalidationI"]], 4 if disabled else 0)
+                    self.assertEqual((memory[0], cpu.p & 4, cpu.sp), (2, 4 if disabled else 0, 255))
+                    self.assertEqual(memory[sp] | memory[sp + 1] << 8, stack)
+                    self.assertEqual((memory.addr, memory.mode, memory.ctrl, memory.fx), saved_vera)
+                    self.assertEqual(memory.vram, bytes(len(memory.vram)))
 
     def test_original_colors_transparency_and_neighbor_nibbles(self):
         pixels = [[0, 1, 2, 15, 1], [1, 0, 8, 1, 1], [4, 7, 1, 0, 12]]

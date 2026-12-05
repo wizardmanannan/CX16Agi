@@ -918,6 +918,17 @@ ViewTable viewtab[VIEW_TABLE_SIZE];
 #pragma bss-name (push, "BANKRAM0E")
 ViewTableMetadata viewTableMetadata[SPRITE_SLOTS];
 
+/* A cached cel's priority mask belongs to the position where it was drawn.
+** Keep the state of the last complete image, independently of motion flags.
+** This costs 9 RAM bytes per object and does not consume sprite VRAM.
+*/
+typedef struct SpriteRenderedState {
+	word xPos, yPos;
+	byte viewNum, loopNum, celNum, priority;
+	boolean valid;
+} SpriteRenderedState;
+SpriteRenderedState bESpriteRenderedStates[SPRITE_SLOTS];
+
 long nextSpriteAttribute;
 byte nextSpriteSlot;
 byte nextViewMetadataSlot;
@@ -961,6 +972,18 @@ FONT* font;
 
 extern void bESplitCel(Cel* cel);
 
+void bEInvalidateSpriteImage(byte entryNum)
+{
+	bESpriteRenderedStates[entryNum].valid = FALSE;
+}
+
+void bEInvalidateSpriteImages(void)
+{
+	byte i;
+	for (i = 0; i < SPRITE_SLOTS; i++)
+		bESpriteRenderedStates[i].valid = FALSE;
+}
+
 void bETerminateSpriteBuffer()
 {
 	*bESpritesUpdatedBufferPointer++ = 0;
@@ -984,6 +1007,7 @@ void bEResetViewTableMetadata()
 		viewTableMetadata[i].backBuffers = NULL;
 		viewTableMetadata[i].isOnBackBuffer = FALSE;
 		viewTableMetadata[i].backBufferSize = 0;
+		bESpriteRenderedStates[i].valid = FALSE;
 	}
 }
 void bEResetSpritePointers()
@@ -1028,6 +1052,7 @@ void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte
 #endif
 
 	metadata = viewTableMetadata[viewTabNo];
+	bESpriteRenderedStates[viewTabNo].valid = FALSE;
 
 	numberLoopVeraAddressPointers = localView->numberOfLoops;
 	numberVeraAddresses = maxVeraAddresses * localView->numberOfLoops;
@@ -1226,6 +1251,7 @@ boolean agiBlit(byte entryNum, boolean manageGraphicsGuard)
 	byte previousBank;
 	byte previousInterruptState = 0;
 	ViewTableMetadata localMetadata, tempMd;
+	SpriteRenderedState* renderedState;
 	VeraSpriteAddress* loopVeraAddresses;
 	VeraSpriteAddress loopVeraAddress, tempVeraAddress, loopSet = FALSE; //Put out here so it can be accessed by inline assembly without going via a C variable
 	boolean isAllocated = FALSE;
@@ -1328,7 +1354,22 @@ boolean agiBlit(byte entryNum, boolean manageGraphicsGuard)
 	RAM_BANK = localMetadata.viewTableMetadataBank;
 	loopVeraAddress = loopVeraAddresses[localView.maxVeraSlots * localViewTab.currentCel];
 
-	_assmByte = ((localViewTab.flags & MOTION > 0) && localViewTab.direction > 0) || localViewTab.staleCounter || localMetadata.isOnBackBuffer;
+	RAM_BANK = SPRITE_METADATA_BANK;
+	renderedState = &bESpriteRenderedStates[entryNum];
+	// A clean, stationary fresh front is already complete. Do not reserve an
+	// unused back for it; a later state change can allocate one when needed.
+	if (celRendered && !localViewTab.staleCounter && !localMetadata.isOnBackBuffer &&
+		(!(localViewTab.flags & MOTION) || !localViewTab.direction) &&
+		(localViewTab.flags & (UPDATE | CYCLING)) != (UPDATE | CYCLING))
+		goto publishRenderedFront;
+	// Reuse an unchanged front image, but never a mask from another cel,
+	// position or priority. A displayed back still needs its final front pass.
+	_assmByte = celRendered || localViewTab.staleCounter || localMetadata.isOnBackBuffer ||
+		!renderedState->valid || renderedState->viewNum != viewNum ||
+		renderedState->loopNum != localViewTab.currentLoop ||
+		renderedState->celNum != localViewTab.currentCel ||
+		renderedState->xPos != localViewTab.xPos || renderedState->yPos != localViewTab.yPos ||
+		renderedState->priority != localViewTab.priority;
 	isAnimated = _assmByte;
 
 	asm("lda %v", _assmByte);
@@ -1467,16 +1508,7 @@ initialise:
 		if (!bEAllocateSpriteMemory(&localLoop, localView.maxVeraSlots))
 		{
 			if (celRendered)
-			{
-				// bESetLoop already rendered every piece at the current position
-				// and priority. Present that complete front while deferred frees
-				// make room for a back buffer on a later frame.
-				isAnimated = FALSE;
-				localMetadata.isOnBackBuffer = FALSE;
-				RAM_BANK = SPRITE_METADATA_BANK;
-				viewTableMetadata[entryNum] = localMetadata;
-				goto splitLoop;
-			}
+				goto publishRenderedFront;
 			goto finishBlit;
 		}
 
@@ -1487,6 +1519,8 @@ initialise:
 	}
 
 	memCpyBankedBetween((byte*)localMetadata.backBuffers, localMetadata.viewTableMetadataBank, (byte*)bEBulkAllocatedAddresses, SPRITE_METADATA_BANK, localView.maxVeraSlots * sizeof(VeraSpriteAddress));
+	if (celRendered)
+		goto publishRenderedFront;
 	RAM_BANK = localMetadata.viewTableMetadataBank;
 	loopVeraAddress = localMetadata.backBuffers[0];
 
@@ -1500,6 +1534,8 @@ initialise:
 	goto saveMetadata;
 
 invert:
+	if (celRendered)
+		goto publishRenderedFront;
 	_assmByte = localMetadata.isOnBackBuffer;
 	asm("lda #$1");
 	asm("eor %v", _assmByte);
@@ -1520,6 +1556,15 @@ switchToBackBuffer:
 	SET_VERA_ADDRESS_ZP(loopVeraAddress, VERA_ADDRESS, VERA_ADDRESS_HIGH);
 	_assmByte = localLoop.allocationWidth;
 	bEClearVeraSprite(localLoop.allocationWidth, localLoop.allocationHeight);
+	goto saveMetadata;
+
+publishRenderedFront:
+	// bESetLoop already cleared and rendered every front piece at the current
+	// position and priority. Keep any reserved back buffer for the next redraw;
+	// publishing this front also handles a failed back-buffer allocation.
+	isAnimated = FALSE;
+	localMetadata.isOnBackBuffer = FALSE;
+	RAM_BANK = SPRITE_METADATA_BANK;
 saveMetadata:
 	viewTableMetadata[entryNum] = localMetadata;
 
@@ -1839,6 +1884,21 @@ updateBufferPointer:
 	asm("jmp %g", splitLoop);
 
 endBlit:
+	if (isAnimated || celRendered)
+	{
+		// Commit only after every piece completed. Allocation failures must
+		// retain both the old image signature and any outstanding redraws.
+		RAM_BANK = SPRITE_METADATA_BANK;
+		renderedState->xPos = localViewTab.xPos;
+		renderedState->yPos = localViewTab.yPos;
+		renderedState->viewNum = viewNum;
+		renderedState->loopNum = localViewTab.currentLoop;
+		renderedState->celNum = localViewTab.currentCel;
+		renderedState->priority = localViewTab.priority;
+		renderedState->valid = TRUE;
+		if (localViewTab.staleCounter)
+			--localViewTab.staleCounter;
+	}
 	setViewTab(&localViewTab, entryNum);
 	blitSucceeded = TRUE;
 

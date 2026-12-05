@@ -12,7 +12,8 @@ import tempfile
 import unittest
 
 from py65.devices.mpu65c02 import MPU
-from test_add_to_pic import default_priority_table, encode_rows, put_maps, reference
+from test_add_to_pic import (default_priority_table, encode_rows, put_maps, reference,
+                             sprite_invalidation_fixture)
 import test_picture_irq as irq
 
 
@@ -100,7 +101,7 @@ _b5RefreshBuffer:
 _b9PreComputedPriority: .res 256, 0
 .export _b9PreComputedPriority
 '''
-    return source
+    return source + sprite_invalidation_fixture()
 
 
 def video_state(memory):
@@ -308,6 +309,10 @@ class PictureGraphicsIrqTests(unittest.TestCase):
         self.assertEqual(cpu.p & 4, 4 if disabled else 0)
         self.assertEqual(irq.word(memory, self.labels["c_sp"]), STACK)
         self.assertEqual(irq.word(memory, self.labels["_pictureIrqDepth"]), 0)
+        self.assertEqual(memory[self.labels["fixtureAllInvalidations"]], 1)
+        self.assertEqual(memory[self.labels["fixtureInvalidationBank"]], 14)
+        self.assertEqual(irq.word(memory, self.labels["fixtureInvalidationDepth"]), 1)
+        self.assertEqual(memory[self.labels["fixtureInvalidationI"]], 4 if disabled else 0)
         if disabled:
             self.assertGreater(counts["attempts"], 0)
             self.assertEqual(counts["interrupts"], 0)

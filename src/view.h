@@ -84,6 +84,8 @@ extern void bCCalcObjMotion();
 #pragma wrapped-call (push, trampoline, SPRITE_UPDATED_BANK)
 extern void bEClearMetadata(byte entryNum);
 extern void bEClearSpriteAttributes();
+extern void bEInvalidateSpriteImage(byte entryNum);
+extern void bEInvalidateSpriteImages(void);
 SpriteAllocationSize bEGetSpriteAllocateSize(SpriteAttributeSize spriteAttributeSize);
 extern void bEClearVeraSprite(byte celWidth, byte celHeight);
 #pragma wrapped-call (pop)

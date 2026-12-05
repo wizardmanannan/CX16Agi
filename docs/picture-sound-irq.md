@@ -86,7 +86,7 @@ and [KERNAL IRQ epilogue](https://github.com/X16Community/x16-rom/blob/r49/kerna
 
 ## Validation
 
-The complete 32-source C/assembly build passes, as do all 55 regression
+The complete 32-source C/assembly build passes, as do all 65 regression
 tests. Run the tests with Python, `py65`, and a built cc65 toolchain
 (`cl65`, `cc65`, `ca65`, `ld65`, and `lib/cx16.lib`):
 
@@ -118,6 +118,10 @@ fresh-front fallback and both allocation-failure exits. Forty paired
 interrupted/uninterrupted cases compare VRAM, queue contents, memory counts,
 stacks and independent expected priority masks. Direct `b9CelToVera` cases
 also check the fastcall sprite-count argument and saved renderer opcode.
+
+The renderer also avoids repeated pixel conversion for completed fresh
+cels and unchanged parked objects. See [sprite render timing](sprite-render-timing.md)
+for the cache validity rules, memory footprint and native timing results.
 The temporary build uses the repository's optimization flags except for the
 historical `OptStackOps` name, which this official cc65 build does not expose.
 
