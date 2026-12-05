@@ -20,7 +20,16 @@ typedef enum {
     HIGHLIGHT_INVENTORY_ROW = 11
 } IRQ_COMMAND;
 
-extern unsigned int vSyncCounter; //Updated by IRQ every 60ms
+extern unsigned int vSyncCounter; //Updated by the 60 Hz VSYNC IRQ.
+
+/* Unbanked, nestable picture-update guard. begin returns the incoming I-bit
+** and leaves interrupts in that state. Pass its token to end after all VERA
+** work is complete. While guarded, IRQs service sound/time but defer graphics,
+** pending display commands and the KERNAL mouse/cursor handler.
+*/
+extern byte beginPictureUpdate(void);
+extern void endPictureUpdate(byte previousInterruptState);
+extern volatile unsigned int pictureIrqDepth;
 
 //Only to be called directly by bank 6
 extern void b6SetAndWaitForIrqStateAsm(IRQ_COMMAND state);

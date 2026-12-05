@@ -26,6 +26,10 @@ existing baseline-priority table, existing control pixels and optional
 control borders. It preserves the caller's RAM bank, interrupt state, VERA
 address ports, control register and FX control.
 
+Picture painting uses the nested [picture IRQ guard](picture-sound-irq.md),
+allowing sound and the AGI timer to advance while graphics IRQ work waits
+until the update is complete.
+
 ## Validation
 
 `tests/test_add_to_pic.py` compiles the production C routine and executes it

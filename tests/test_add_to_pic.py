@@ -35,6 +35,9 @@ def build(directory):
     subprocess.run([tool("ca65"), str(directory / "pictureCel.s"),
                     "-o", str(directory / "pictureCel.o")], check=True)
     fixture = directory / "fixture.s"
+    irq = (SRC / "irqAsm.s").read_text()
+    picture_guard = irq[irq.index(".export _beginPictureUpdate, _endPictureUpdate, _pictureIrqDepth"):
+                        irq.index(".macro CALL_CLEAR")]
     fixture.write_text('''.setcpu "65C02"
 .importzp ptr4, tmp4
 .import callptr4
@@ -57,7 +60,8 @@ _trampoline:
     rts
 .segment "DATA"
 savedA: .byte 0
-''')
+\n.segment "CODE"
+''' + picture_guard)
     config = directory / "fixture.cfg"
     config.write_text('''MEMORY {
  ZP: start=$20, size=$60, type=rw;
@@ -220,6 +224,8 @@ class AddToPicTests(unittest.TestCase):
         self.assertEqual(memory[0], 0x55)
         self.assertEqual((memory.addr, memory.mode, memory.ctrl, memory.fx), saved_vera)
         self.assertEqual(cpu.p & 4, 4 if irq_disabled else 0)
+        depth = self.labels["_pictureIrqDepth"]
+        self.assertEqual(memory[depth] | memory[depth + 1] << 8, 0)
         self.assertEqual(cpu.sp, 255)
         self.assertEqual(memory[sp] | memory[sp + 1] << 8, stack)
         return memory

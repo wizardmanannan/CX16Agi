@@ -51,7 +51,7 @@ static void picturePutPriority(int x, int y, byte priority)
 
 void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
 {
-    byte previousBank, savedControl, savedFx;
+    byte previousBank, savedControl, savedFx, previousInterruptState;
     byte port0Low, port0High, port0Bank, port1Low, port1High, port1Bank;
     byte* data;
     byte row, chunk, run, color, odd, packed, originalPriority, effectivePriority;
@@ -61,8 +61,7 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     if (cel->width == 0 || cel->height == 0)
         return;
 
-    asm("php");
-    asm("sei");
+    previousInterruptState = beginPictureUpdate();
     previousBank = RAM_BANK;
     savedControl = PICTURE_CTRL;
     PICTURE_CTRL = 0;
@@ -176,7 +175,7 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     PICTURE_FX_CTRL = savedFx;
     PICTURE_CTRL = savedControl;
     RAM_BANK = previousBank;
-    asm("plp");
+    endPictureUpdate(previousInterruptState);
 }
 
 #pragma code-name (pop)
