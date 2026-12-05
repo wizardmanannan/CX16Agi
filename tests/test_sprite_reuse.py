@@ -204,6 +204,10 @@ _bESpritesUpdatedBufferPointer: .word _bESpritesUpdatedBuffer
 .export _bDSpriteAllocTable, _bDBlocksBySizeFastLookup, _bEBulkAllocatedAddresses
 .export _spriteFreeBlocks, _spriteMemoryLow, BLOCKS_TO_FIND
 .export bEIsSpriteAllocationReferenced
+.export _bDMarkForDeletionIndex, _bDRunSpriteGarbageCollector
+.export bDMarkedForDeletionTableLow, bDMarkedForDeletionTableMiddle
+.export bDMarkedForDeletionTableHigh, bDMarkedForDeletionAllocationWidth
+.export bDMarkedForDeletionAllocationHeight
 '''
     asm = directory / "fixture.s"
     asm.write_text(source)
@@ -318,6 +322,97 @@ class SpriteReuseTests(unittest.TestCase):
             self.m[pointer] = self.m[pointer + 1] = 0
             pointer += 2
         self.word(self.labels["_bESpritesUpdatedBufferPointer"], pointer)
+
+    def discarded(self, entries=None):
+        old_bank = self.m[0]
+        self.m[0] = 13
+        fields = ("bDMarkedForDeletionTableLow", "bDMarkedForDeletionTableMiddle",
+                  "bDMarkedForDeletionTableHigh", "bDMarkedForDeletionAllocationWidth",
+                  "bDMarkedForDeletionAllocationHeight")
+        if entries is not None:
+            for i, (address, width, height) in enumerate(entries):
+                for name, value in zip(fields, (address, address >> 8, address >> 16, width, height)):
+                    self.m[self.labels[name] + i] = value
+            self.m[self.labels["_bDMarkForDeletionIndex"]] = len(entries)
+        result = []
+        for i in range(self.m[self.labels["_bDMarkForDeletionIndex"]]):
+            values = [self.m[self.labels[name] + i] for name in fields]
+            result.append((values[0] | values[1] << 8 | values[2] << 16, values[3], values[4]))
+        self.m[0] = old_bank
+        return result
+
+    def test_early_collection_frees_only_discarded_unreferenced_images(self):
+        addresses = self.allocate(32)
+        self.assertEqual(self.free(), 112)
+        entries = [(address, 64, 64) for address in addresses[:6]]
+        self.discarded(entries)
+        self.displayed(127, addresses[1])
+        self.queued([addresses[4]], terminate=True)
+        self.call("_collectUnreferencedSpriteGarbage")
+        self.assertEqual(self.discarded(), [entries[1], entries[4]])
+        self.assertEqual(self.free(), 368)
+        # The new split front and back now fit while both references survive.
+        self.assertEqual(self.call("bEAllocateSpriteMemory").a, 1)
+        self.allocate(2)
+        self.assertEqual(self.free(), 112)
+        self.assertTrue(all(address not in self.cel(3) for address in (addresses[1], addresses[4])))
+        self.assertEqual(self.m.vram_writes, 0)
+
+    def test_early_collection_retains_dimensions_for_later_gc(self):
+        large = self.allocate(2)
+        small = self.allocate(1, 8, 64)[0]
+        entries = [(large[0], 64, 64), (small, 8, 64), (large[1], 64, 64)]
+        self.discarded(entries)
+        self.queued([small], terminate=True)
+        self.call("_collectUnreferencedSpriteGarbage")
+        self.assertEqual(self.discarded(), [entries[1]])
+        self.assertEqual(self.free(), FREE_BLOCKS - 8)
+        self.queued([])  # The pending sprite was retired by a later update.
+        self.m[0] = 13
+        self.call("_bDRunSpriteGarbageCollector")
+        self.assertEqual(self.discarded(), [])
+        self.assertEqual(self.free(), FREE_BLOCKS)
+
+    def test_early_collection_preserves_caller_bank_zp_vera_and_irq(self):
+        address = self.allocate(1)[0]
+        self.discarded([(address, 64, 64)])
+        self.m.ram[2:0x20] = bytes(range(2, 0x20))
+        self.m[0] = 9
+        self.m.addr = [0x1FFFF, 0x12345]
+        self.m.mode = [0x18, 0x20]
+        self.m.ctrl = 0x0B
+        self.m.fx = 0xF7
+        before_zp = bytes(self.m.ram[:256])
+        before_vera = (list(self.m.addr), list(self.m.mode), self.m.ctrl, self.m.fx)
+        cpu = self.call("_collectUnreferencedSpriteGarbage", a=0x93, x=0x57, p=0x29)
+        self.assertEqual(bytes(self.m.ram[:256]), before_zp)
+        self.assertEqual((self.m.addr, self.m.mode, self.m.ctrl, self.m.fx), before_vera)
+        # PHP sets the stacked B bit; it is not a physical processor flag.
+        self.assertEqual((cpu.a, cpu.x, cpu.y, cpu.p & ~0x10, cpu.sp), (0x93, 0x57, 0, 0x29, 255))
+        self.assertEqual(self.free(), FREE_BLOCKS)
+
+    def test_early_collection_rejects_invalid_queue_count(self):
+        address = self.allocate(1)[0]
+        self.discarded([(address, 64, 64)])
+        self.m[0] = 13
+        self.m[self.labels["_bDMarkForDeletionIndex"]] = 101
+        before = bytes(self.m.bank(13))
+        free = self.free()
+        self.m[0] = 9
+        self.call("_collectUnreferencedSpriteGarbage")
+        self.assertEqual(bytes(self.m.bank(13)), before)
+        self.assertEqual(self.free(), free)
+        self.assertEqual(self.m[0], 9)
+
+    def test_early_collection_retains_all_images_for_invalid_update_queue(self):
+        addresses = self.allocate(2)
+        entries = [(address, 64, 64) for address in addresses]
+        self.discarded(entries)
+        self.word(self.labels["_bESpritesUpdatedBufferPointer"], self.labels["_bESpritesUpdatedBuffer"] + 1)
+        before = self.free()
+        self.call("_collectUnreferencedSpriteGarbage")
+        self.assertEqual(self.discarded(), entries)
+        self.assertEqual(self.free(), before)
 
     def test_normal_allocation_preserves_other_cached_cels(self):
         donor = self.allocate(2)

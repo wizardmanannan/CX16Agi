@@ -57,6 +57,36 @@ no cached donor, or every compatible image may still be in use. Such a
 request returns failure without publishing a zero or partially allocated
 cel. Donation across loops with different shapes is intentionally excluded.
 
+## View changes under memory pressure
+
+Changing an object's view discards its old cel cache and back buffers.
+Those allocations normally remain occupied until the deferred collector
+runs. The Christmas sleigh can need its replacement before that happens:
+the observed VIEW30 to VIEW33 transition had only 112 free blocks (3.5 KiB),
+while its new two-piece front required 128 blocks (4 KiB).
+
+After `bEClearMetadata`, `agiBlit` now calls the unbanked
+`collectUnreferencedSpriteGarbage` when `spriteMemoryLow` is set. This checks
+only allocations already queued for deletion. It immediately frees pieces
+that are absent from both the active hardware attributes and the pending
+update queue. Referenced pieces remain deferred, with their addresses and
+dimensions retained for the normal collector. The scan and frees run with
+interrupts disabled and preserve the caller's bank, zero page and VERA
+state. An invalid deletion count or update queue prevents unsafe frees.
+
+In the observed sleigh transition, four of the six discarded pieces could
+be freed immediately. That releases 8 KiB while retaining the two pieces
+still on screen, so the replacement front and back can both fit. The
+16 KiB warning and the same-object, same-loop cache-donation policy are
+unchanged.
+
+There is also a fallback when `bESetLoop` has rendered a complete new front
+but a separate back-buffer allocation fails. `agiBlit` publishes that fresh
+front for the current position and priority. A later update can allocate
+the back buffer after deferred frees. This fallback does not redraw a
+displayed image in place or publish an older cached image whose position
+and priority mask may be stale.
+
 ## Accounting and failure handling
 
 Successful allocations decrement the free-block counter. Actual frees and
@@ -96,15 +126,29 @@ The tests cover normal allocation, projected/exact warning boundaries
 (512 blocks versus 513), warning updates after allocation and freeing,
 multi-piece donation, displayed and queued references, incomplete donors,
 failure rollback, fragmentation, separate objects, VERA state preservation,
-and repeated cycling. A four-object case reserves the Christmas flight's
+and repeated cycling. Early-collection cases check selective freeing,
+retained dimensions, later deferred collection, caller-state preservation,
+invalid deletion counts and malformed pending updates. A four-object case
+reserves the Christmas flight's
 large back buffers and cycles its four-cel loops for 40 updates within the
 existing sprite pool. This is an allocation and ownership test, not a full
 Christmas game or live display test.
 
-The 16 KiB default was also checked in the official X16 emulator and ROM r49
-with 512 KiB RAM and an SD-card image containing the original Christmas card.
-The rooftop script ran through Santa's phases 0–5 and into room 4. Santa
-received both buffers and remained present in all 83 captured hardware
-states from his first display through his final rooftop movement; the
-reindeer and sleigh remained visible. This runtime check covers the rooftop
-sequence, not the rest of the card.
+The initial 16 KiB change was checked in the official X16 emulator and ROM
+r49 with 512 KiB RAM and an SD-card image containing the original Christmas
+card. Santa received both buffers and was present in all 83 sampled rooftop
+hardware states through the transition to room 4. Those samples did not
+cover every completed video frame. A subsequent normal-speed capture found
+the sleigh's brief gaps at view changes, which motivated the early-collection
+and fresh-front changes above.
+
+The combined fix was then replayed at normal speed on the same official
+r49/512 KiB/SD setup. All 397 consecutive completed rooftop frames were
+captured, covering VIEW14 to VIEW30 and VIEW30 to VIEW33 with no missing
+frames and no sleigh-body pixel errors. The free-block counter matched the
+allocation bitmap, and every active or queued sprite referenced allocated
+memory, in all 392 live-scene snapshots; five room-teardown snapshots were
+excluded from that ownership check. Santa had no unexpected hardware
+disappearance, and 37,895 visible pixel probes before his descent matched
+the original cels. The script reached room 4. This validates the reported
+rooftop sequence, not every room in the card.

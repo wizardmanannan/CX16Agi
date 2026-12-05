@@ -41,6 +41,9 @@ extern void bDRunSpriteGarbageCollector();
 //The low byte of the result is always zero and is therefore omitted from the stack
 #pragma wrapped-call (pop)
 
+/* Unbanked; retains discarded images still displayed or queued for display. */
+extern void collectUnreferencedSpriteGarbage(void);
+
 extern boolean bEAllocateSpriteMemoryBulk(SpriteAllocationSize width, SpriteAllocationSize height, byte number);
 
 #define MAX_BULK_ALLOCATED_SIZE 256

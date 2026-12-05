@@ -1227,6 +1227,7 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 	VeraSpriteAddress* loopVeraAddresses;
 	VeraSpriteAddress loopVeraAddress, tempVeraAddress, loopSet = FALSE; //Put out here so it can be accessed by inline assembly without going via a C variable
 	boolean isAllocated = FALSE;
+	boolean celRendered = FALSE;
 	byte splitCounter; //Store the SPLIT_COUNTER ZP in here as this makes it easier for C to access it 
 	byte isAnimated = FALSE;
 	SpriteAllocationSize allocationWidth, allocationHeight;
@@ -1257,6 +1258,8 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 		printf("switching to %d for entry %d\n", viewNum, entryNum);
 #endif
 		bEClearMetadata(entryNum);
+		if (spriteMemoryLow)
+			collectUnreferencedSpriteGarbage();
 		localViewTab.staleCounter = localLoop.numberOfCels;
 
 		bESetViewMetadata(&localView, &localViewTab, viewNum, entryNum);
@@ -1299,6 +1302,7 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 		{
 			RAM_BANK = previousBank;		return FALSE;
 		}
+		celRendered = TRUE;
 	}
 
 #ifdef VERBOSE_DEBUG_NO_BLIT_CACHE	
@@ -1455,6 +1459,17 @@ initialise:
 		viewsWithSpriteMem[entryNum] = TRUE;
 		if (!bEAllocateSpriteMemory(&localLoop, localView.maxVeraSlots))
 		{
+			if (celRendered)
+			{
+				// bESetLoop already rendered every piece at the current position
+				// and priority. Present that complete front while deferred frees
+				// make room for a back buffer on a later frame.
+				isAnimated = FALSE;
+				localMetadata.isOnBackBuffer = FALSE;
+				RAM_BANK = SPRITE_METADATA_BANK;
+				viewTableMetadata[entryNum] = localMetadata;
+				goto splitLoop;
+			}
 			RAM_BANK = previousBank;
 			return FALSE;
 		}
@@ -2445,8 +2460,6 @@ void b9SetView(byte viewNum, byte entryNum)
 
 void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int bCol)
 {
-	int i, j, trans, c, boxWidth;
-	byte calcYCoord;
 	View localView;
 	Loop localLoop;
 	Cel localCel;
@@ -2455,28 +2468,7 @@ void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int bCol)
 	getLoadedLoop(&localView, &localLoop, lNum);
 	getLoadedCel(&localLoop, &localCel, cNum);
 
-	calcYCoord = (y - localCel.height) + 1;
-
-	//printf("x and y are %p, %p, %d, %d. the height is %d %p\n", x, calcYCoord, x, calcYCoord, localCel.height, localCel.height);
-
-	b9CelToVera(&localCel, localLoop.celsBank, b8GetVeraPictureAddress(x, calcYCoord), bCol, BYTES_PER_ROW, x, calcYCoord, pNum, 1);
-
-	//TODO: Finish implementing the priority and control line stuff
-//
-//	for (i = 0; i < w; i++) {
-//		for (j = 0; j < h; j++) {
-//			c = localCell.bmp->line[j][i];
-//			if ((c != (trans + 1)) && (pNum >= priority->line[y + j][x + i])) {
-//				priority->line[y + j][x + i] = pNum;
-//				picture->line[y + j][x + i] = c;
-//			}
-//		}
-//	}
-//
-//	/* Maybe the box height only extends to the next priority band */
-//
-//	boxWidth = ((h >= 7) ? 7 : h);
-//	if (bCol < 4) rect(control, x, (y + h) - (boxWidth), (x + w) - 1, (y + h) - 1, bCol);
+	drawCelToPicture(&localCel, x, y, (byte)pNum, (byte)bCol);
 }
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM0A")

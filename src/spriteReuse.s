@@ -242,4 +242,129 @@ savedAddressBank:    .byte $0
 savedFxControl:      .byte $0
 .endproc
 
+; Release discarded images before a view change needs replacement buffers.
+; An image still displayed by VERA or named in the pending update queue stays
+; on the ordinary deferred-delete list. No live cache entry is considered.
+; This entry is unbanked and can be called with any RAM bank selected.
+.segment "CODE"
+.export _collectUnreferencedSpriteGarbage
+.proc _collectUnreferencedSpriteGarbage
+    php
+    sei
+    cld
+    pha
+    phx
+    phy
+    lda RAM_BANK
+    pha
+    lda sreg
+    pha
+    lda sreg + 1
+    pha
+    lda sreg2
+    pha
+    lda sreg2 + 1
+    pha
+    lda BLOCKS_TO_FIND
+    pha
+
+    lda #$0D
+    sta RAM_BANK
+    lda _bDMarkForDeletionIndex
+    cmp #NO_DELETION_SLOTS + 1
+    bcc validCount
+    jmp finish                     ; A damaged queue is never reclaimed.
+validCount:
+    sta count
+    stz readIndex
+    stz writeIndex
+    cmp #0
+    bne nextEntry
+    jmp finish
+
+nextEntry:
+    ldy readIndex
+    lda bDMarkedForDeletionTableLow,y
+    sta addressLow
+    lda bDMarkedForDeletionTableMiddle,y
+    sta addressMiddle
+    lda bDMarkedForDeletionTableHigh,y
+    sta sreg
+    lda #$0E
+    sta RAM_BANK
+    lda addressLow
+    ldx addressMiddle
+    jsr bEIsSpriteAllocationReferenced
+    sta referenced
+    lda #$0D
+    sta RAM_BANK
+    lda referenced
+    bne retainEntry
+
+    ldy readIndex
+    lda bDMarkedForDeletionAllocationHeight,y
+    tax
+    lda bDMarkedForDeletionAllocationWidth,y
+    clc
+    CALC_BLOCKS_TO_ALLOCATE
+    lda bDMarkedForDeletionTableHigh,y
+    sta sreg
+    lda bDMarkedForDeletionTableMiddle,y
+    tax
+    lda bDMarkedForDeletionTableLow,y
+    jsr bDDeleteAllocationAsmCall
+    bra advanceEntry
+
+retainEntry:
+    ldx readIndex
+    ldy writeIndex
+    lda bDMarkedForDeletionTableLow,x
+    sta bDMarkedForDeletionTableLow,y
+    lda bDMarkedForDeletionTableMiddle,x
+    sta bDMarkedForDeletionTableMiddle,y
+    lda bDMarkedForDeletionTableHigh,x
+    sta bDMarkedForDeletionTableHigh,y
+    lda bDMarkedForDeletionAllocationWidth,x
+    sta bDMarkedForDeletionAllocationWidth,y
+    lda bDMarkedForDeletionAllocationHeight,x
+    sta bDMarkedForDeletionAllocationHeight,y
+    inc writeIndex
+
+advanceEntry:
+    inc readIndex
+    lda readIndex
+    cmp count
+    bcs done
+    jmp nextEntry
+done:
+    lda writeIndex
+    sta _bDMarkForDeletionIndex
+
+finish:
+    pla
+    sta BLOCKS_TO_FIND
+    pla
+    sta sreg2 + 1
+    pla
+    sta sreg2
+    pla
+    sta sreg + 1
+    pla
+    sta sreg
+    pla
+    sta RAM_BANK
+    ply
+    plx
+    pla
+    plp
+    rts
+
+count:          .byte 0
+readIndex:      .byte 0
+writeIndex:     .byte 0
+addressLow:     .byte 0
+addressMiddle:  .byte 0
+referenced:     .byte 0
+.endproc
+
 .endif
