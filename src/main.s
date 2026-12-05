@@ -16,6 +16,7 @@
     .include "modulus.s"
     .include "soundAsm.s"
     .include "spriteAllocatorAsm.s"
+    .include "spriteReuse.s"
     .include "viewAsm.s"
     .include "init.s"
     .include "menuAsm.s"
@@ -135,4 +136,6 @@
     .export _bDMarkForDeletion
     .export _bDRunSpriteGarbageCollector
     .export _bDMarkForDeletionIndex
+    .export _spriteFreeBlocks
+    .export _spriteMemoryLow
 

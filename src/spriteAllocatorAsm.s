@@ -13,6 +13,17 @@ TOTAL_BLOCKS = 2304       ; The number of block MUST be a multiple of 256, so th
 SPRITE_ALLOC_TERMINATOR = $FF  ; Terminator value in allocation table.
 FAST_LOOKUP_SIZE = 130     ; Fast lookup table length for block counts
 
+; Keep this build-time override consistent with spriteAllocator.h.
+.ifndef SPRITE_MEMORY_LOW_BLOCKS
+SPRITE_MEMORY_LOW_BLOCKS = 256 ; Warn at or below 8 KiB free.
+.endif
+.assert SPRITE_MEMORY_LOW_BLOCKS >= 0 .and SPRITE_MEMORY_LOW_BLOCKS <= $FFFF, error, "Invalid sprite memory threshold"
+
+.segment "DATA"
+; These must be available regardless of the selected RAM bank.
+_spriteFreeBlocks: .word TOTAL_REAL_BLOCKS
+_spriteMemoryLow: .byte TOTAL_REAL_BLOCKS <= SPRITE_MEMORY_LOW_BLOCKS
+
 .segment "ZEROPAGE"                        ; Zero-page variables for speed
 LAST_BLOCK_CHECKED: .byte $0    ; Index of last block checked
 BLOCKS_CHECKED_COUNTER: .word $0 ; Counter to limit search iterations
@@ -28,7 +39,12 @@ ZP_HEIGHT = ZP_TMP_24 + 1
 ZP_NUMBER_TO_ALLOCATE = ZP_TMP_25
 ZP_ARRAY_COUNTER = ZP_TMP_25 + 1
 MAX_BULK_ALLOCATED_SIZE = 256
-;Puts the returned memory addresses into the _bEBulkAllocatedAddresses buffer. Note as the lower byte is always zero only the high and middle bytes (in that order) are pushed onto the stack
+MAX_BULK_ALLOCATED_SPRITES = MAX_BULK_ALLOCATED_SIZE / 4
+; Returns complete 32-bit VRAM addresses in _bEBulkAllocatedAddresses.
+; A failed request frees every piece allocated by that request and clears the
+; result buffer. A zero-count request succeeds without allocating anything.
+; Only ZP_TMP_24/25 and the allocator's own scratch are changed; ZP_TMP_28+
+; belongs to the caller and must remain intact.
 ;boolean bEAllocateSpriteMemoryBulk(SpriteAllocationSize width, SpriteAllocationSize height, byte number);
 _bEBulkAllocatedAddresses: .res MAX_BULK_ALLOCATED_SIZE, $0
 _bEAllocateSpriteMemoryBulk:
@@ -40,6 +56,24 @@ stx ZP_WIDTH
 bEAllocateSpriteMemoryBulkAsm:
 
 stz ZP_ARRAY_COUNTER
+lda ZP_NUMBER_TO_ALLOCATE
+bne @nonemptyRequest
+jmp @emptyRequest
+@nonemptyRequest:
+cmp #MAX_BULK_ALLOCATED_SPRITES + 1
+bcc @validCount
+jmp @invalidRequest
+@validCount:
+
+lda ZP_WIDTH
+jsr @validDimension
+bcs @validWidth
+jmp @invalidRequest
+@validWidth:
+lda ZP_HEIGHT
+jsr @validDimension
+bcs @loop
+jmp @invalidRequest
 
 @loop:
 lda ZP_WIDTH
@@ -80,7 +114,57 @@ lda #$1
 rts
 
 @returnFail:
-lda #$0
+; ZP_ARRAY_COUNTER counts the successful outputs before this failure. Walk
+; backwards so no partially allocated cel or back buffer leaks VRAM.
+lda ZP_ARRAY_COUNTER
+beq @invalidRequest
+@rollback:
+sec
+lda ZP_ARRAY_COUNTER
+sbc #4
+sta ZP_ARRAY_COUNTER
+tay
+lda _bEBulkAllocatedAddresses + 2,y
+sta sreg
+lda _bEBulkAllocatedAddresses + 1,y
+tax
+lda _bEBulkAllocatedAddresses,y
+TRAMPOLINE #$D, bDDeleteAllocationAsmCall
+lda ZP_ARRAY_COUNTER
+bne @rollback
+
+@invalidRequest:
+jsr @clearResults
+lda #0
+rts
+
+@emptyRequest:
+jsr @clearResults
+lda #1
+rts
+
+@clearResults:
+ldx #0
+lda #0
+@clearLoop:
+sta _bEBulkAllocatedAddresses,x
+inx
+bne @clearLoop
+rts
+
+@validDimension:
+cmp #8
+beq @valid
+cmp #16
+beq @valid
+cmp #32
+beq @valid
+cmp #64
+beq @valid
+clc
+rts
+@valid:
+sec
 rts
 
 
@@ -127,6 +211,20 @@ _bDFindFreeVramBlock:
 ; Optimistic mode is active by default when the memory hasn't being filled yet, we can freely allocate to the neighbouring block
 bDFindFreeVramBlock:
     CALC_BLOCKS_TO_ALLOCATE       ; Determine BLOCKS_TO_FIND
+    beq @invalidRequest
+    cmp #65
+    bcs @invalidRequest
+    dec
+    and BLOCKS_TO_FIND            ; Only nonzero powers of two are valid.
+    bne @invalidRequest
+    lda _spriteFreeBlocks + 1
+    bne @haveCapacity
+    lda _spriteFreeBlocks
+    cmp BLOCKS_TO_FIND
+    bcs @haveCapacity
+@invalidRequest:
+    jmp findFirstFreeVRamBlock_endFail
+@haveCapacity:
     ldx BLOCKS_TO_FIND            ; Load blocks to find
     dex                           ; Zero-based count
     findFirstFreeVRamBlock_optimisticSkip: ;If we are in optimistic mode skip straight to allocate
@@ -217,6 +315,16 @@ findFirstFreeVRamBlock_occupyLoop:
     dey
     bpl findFirstFreeVRamBlock_occupyLoop ; Loop
 
+    ; Commit accounting only after marking the successful allocation.
+    sec
+    lda _spriteFreeBlocks
+    sbc BLOCKS_TO_FIND
+    sta _spriteFreeBlocks
+    lda _spriteFreeBlocks + 1
+    sbc #0
+    sta _spriteFreeBlocks + 1
+    jsr bDUpdateSpriteMemoryLow
+
     inc findFreeVRamLowByteLoop + 1 ; Advance pointer past span
     bne findFirstFreeVRamBlock_calculateAddress ; If low didn't wrap
     inc findFreeVRamLowByteLoop + 2 ; Carry to high
@@ -260,21 +368,20 @@ tya                          ; Return address in sreg:sreg+1
 ;Required by C to be set to zero as a long is four bytes but we only need 3.
 stz sreg + 1
 
-ldy findFreeVRamLowByteLoop + 2
-cpy #>stopBeingOptimistic ;If the high byte of findFreeVRamLowByteLoop is less than the threshold then we can continue staying in optimistic mode 
-bcs findFreeVRamStopBeingOptimisticCheckAlreadyStopped
-rts
-
 findFreeVRamStopBeingOptimisticCheckAlreadyStopped:
 ldy findFirstFreeVRamBlock_optimisticSkip ;If optimistic mode is already turned off no need to waste cycles, return
-cmp #NOP_IMP
-bne findFreeVRamStopBeingOptimisticCheckLow
-rts
+cpy #NOP_IMP
+beq findFreeVRamOccupyReturn
+
+ldy findFreeVRamLowByteLoop + 2
+cpy #>stopBeingOptimistic
+bcc findFreeVRamOccupyReturn
+bne findFreeVRamStopBeingOptimistic ; A greater high byte is already past it.
 
 findFreeVRamStopBeingOptimisticCheckLow:
-ldy findFreeVRamLowByteLoop + 1 ;Now that we know that the high byte is greater than or equal to the threshold check the low byte
+ldy findFreeVRamLowByteLoop + 1
 cpy #<stopBeingOptimistic
-bcs findFreeVRamStopBeingOptimistic ;If it is less, return
+bcs findFreeVRamStopBeingOptimistic
 rts
 
 findFreeVRamStopBeingOptimistic:
@@ -286,6 +393,27 @@ findFreeVRamOccupyReturn:
 rts
 _bDResetSpriteTablePointer:
     RESET_SPRITE_TABLE_POINTER    ; Reset scanning pointer
+    lda #SPRITE_ALLOC_TERMINATOR
+    sta bDSpriteAllocTableTerminator
+    rts
+
+; Refresh the byte-sized warning after a committed allocation or free.
+; A/X/Y are scratch for callers of this internal helper.
+bDUpdateSpriteMemoryLow:
+    lda _spriteFreeBlocks + 1
+    cmp #>SPRITE_MEMORY_LOW_BLOCKS
+    bcc @low
+    bne @notLow
+    lda _spriteFreeBlocks
+    cmp #<SPRITE_MEMORY_LOW_BLOCKS
+    bcc @low
+    beq @low
+@notLow:
+    stz _spriteMemoryLow
+    rts
+@low:
+    lda #1
+    sta _spriteMemoryLow
     rts
 
 ; Re-enable optimistic skipping logic
@@ -316,300 +444,109 @@ _bDDeleteAllocation:
     tya ;low a                          ; Restore Y
 
 bDDeleteAllocationAsmCall:
-jmp @start                 ; Jump to clear routines
+    ; Ignore zero/invalid spans and unaligned addresses. This also makes a
+    ; duplicate deferred delete harmless to the free-block counter.
+    pha
+    lda BLOCKS_TO_FIND
+    beq @invalidPop
+    cmp #65
+    bcs @invalidPop
+    dec
+    and BLOCKS_TO_FIND
+    bne @invalidPop
+    pla
+    pha
+    and #BLOCK_SIZE - 1
+    bne @invalidPop
+    pla
+    bra @aligned
+@invalidPop:
+    pla
+    rts
 
-; Table of clear routines for large deletes (@1..@127 entries)
-@clearUnrolledInstructions:
-    .word $0    ; Entry 0, 1
-    .addr @1    ; Entry 0, 1
-    .addr @2    ; Entry 2, 3
-    .word 0     ; Entry 4, 5
-    .addr @4    ; Entry 6, 7
-    .word 0     ; Entry 8, 9
-    .word 0     ; Entry 10, 11
-    .word 0     ; Entry 12, 13
-    .addr @8    ; Entry 14, 15
-    .word 0     ; Entry 16, 17
-    .word 0     ; Entry 18, 19
-    .word 0     ; Entry 20, 21
-    .word 0     ; Entry 22, 23
-    .word 0     ; Entry 24, 25
-    .word 0     ; Entry 26, 27
-    .word 0     ; Entry 28, 29
-    .addr @16   ; Entry 30, 31
-    .word 0     ; Entry 32, 33
-    .word 0     ; Entry 34, 35
-    .word 0     ; Entry 36, 37
-    .word 0     ; Entry 38, 39
-    .word 0     ; Entry 40, 41
-    .word 0     ; Entry 42, 43
-    .word 0     ; Entry 44, 45
-    .word 0     ; Entry 46, 47
-    .word 0     ; Entry 48, 49
-    .word 0     ; Entry 50, 51
-    .word 0     ; Entry 52, 53
-    .word 0     ; Entry 54, 55
-    .word 0     ; Entry 56, 57
-    .word 0     ; Entry 58, 59
-    .word 0     ; Entry 60, 61
-    .addr @32   ; Entry 62, 63
-    .word 0     ; Entry 64, 65
-    .word 0     ; Entry 66, 67
-    .word 0     ; Entry 68, 69
-    .word 0     ; Entry 70, 71
-    .word 0     ; Entry 72, 73
-    .word 0     ; Entry 74, 75
-    .word 0     ; Entry 76, 77
-    .word 0     ; Entry 78, 79
-    .word 0     ; Entry 80, 81
-    .word 0     ; Entry 82, 83
-    .word 0     ; Entry 84, 85
-    .word 0     ; Entry 86, 87
-    .word 0     ; Entry 88, 89
-    .word 0     ; Entry 90, 91
-    .word 0     ; Entry 92, 93
-    .word 0     ; Entry 94, 95
-    .word 0     ; Entry 96, 97
-    .word 0     ; Entry 98, 99
-    .word 0     ; Entry 100, 101
-    .word 0     ; Entry 102, 103
-    .word 0     ; Entry 104, 105
-    .word 0     ; Entry 106, 107
-    .word 0     ; Entry 108, 109
-    .word 0     ; Entry 110, 111
-    .word 0     ; Entry 112, 113
-    .word 0     ; Entry 114, 115
-    .word 0     ; Entry 116, 117
-    .word 0     ; Entry 118, 119
-    .word 0     ; Entry 120, 121
-    .word 0     ; Entry 122, 123
-    .word 0   ; Entry 124, 125
-    .addr @64   ; Entry 126, 127
+@aligned:
+    ; Subtract the pool base from the 24-bit VRAM address.
+    sec
+    sbc #<SPRITE_START
+    tay
+    txa
+    sbc #>SPRITE_START
+    tax
+    lda sreg
+    sbc #0
+    bcc @invalid
+    cmp #2
+    bcs @invalid
+    sta sreg
 
-;Expects CALC_BLOCKS_TO_ALLOCATE to be called first
-;Address in a/x/sreg
-@start:
-sec
-sbc #<SPRITE_START
-tay
-txa
-sbc #>SPRITE_START
-tax
-lda sreg
-sbc #$0
-sta sreg
+    ; Convert the byte offset to a block index (24-bit value / 32).
+    lsr sreg
+    txa
+    ror
+    tax
+    tya
+    ror
+    tay
+    .repeat 4
+        txa
+        lsr
+        tax
+        tya
+        ror
+        tay
+    .endrepeat
+    sty sreg2
+    stx sreg2 + 1
 
-clc
-lda sreg
-lsr
-txa
-ror
-tax
-tya
-ror
-tay
+    ; The exclusive end of the span must remain inside the real pool.
+    clc
+    tya
+    adc BLOCKS_TO_FIND
+    tay
+    txa
+    adc #0
+    cmp #>TOTAL_REAL_BLOCKS
+    bcc @inRange
+    bne @invalid
+    cpy #<TOTAL_REAL_BLOCKS
+    bcc @inRange
+    beq @inRange
+@invalid:
+    rts
 
-.repeat 3
-clc
-txa
-lsr
-tax
-tya
-ror
-tay
-.endrepeat
+@inRange:
+    clc
+    lda sreg2
+    adc #<_bDSpriteAllocTable
+    sta sreg
+    lda sreg2 + 1
+    adc #>_bDSpriteAllocTable
+    sta sreg + 1
 
-clc
-txa
-lsr
-tax
-tya
-ror
-
-clc
-adc #<_bDSpriteAllocTable
-sta sreg
-txa
-adc #>_bDSpriteAllocTable
-sta sreg + 1
-
-lda BLOCKS_TO_FIND
-cmp #16
-bcs @largeDelete
-jmp @smallDelete
-
-@largeDelete:
-asl
-tax
-lda #$0
-ldy @clearUnrolledInstructions,x
-sty sreg2
-ldy @clearUnrolledInstructions + 1,x
-sty sreg2 + 1
-; @continue:
-; ply
-; plx
-; pla
-; plp
-
-
-jmp (sreg2)
-
-@64:
-    ldy #63
-    sta (sreg),y
-    ldy #62
-    sta (sreg),y
-    ldy #61
-    sta (sreg),y
-    ldy #60
-    sta (sreg),y
-    ldy #59
-    sta (sreg),y
-    ldy #58
-    sta (sreg),y
-    ldy #57
-    sta (sreg),y
-    ldy #56
-    sta (sreg),y
-    ldy #55
-    sta (sreg),y
-    ldy #54
-    sta (sreg),y
-    ldy #53
-    sta (sreg),y
-    ldy #52
-    sta (sreg),y
-    ldy #51
-    sta (sreg),y
-    ldy #50
-    sta (sreg),y
-    ldy #49
-    sta (sreg),y
-    ldy #48
-    sta (sreg),y
-    ldy #48
-    sta (sreg),y
-    ldy #47
-    sta (sreg),y
-    ldy #46
-    sta (sreg),y
-    ldy #45
-    sta (sreg),y
-    ldy #44
-    sta (sreg),y
-    ldy #43
-    sta (sreg),y
-    ldy #42
-    sta (sreg),y
-    ldy #41
-    sta (sreg),y
-    ldy #40
-    sta (sreg),y
-    ldy #39
-    sta (sreg),y
-    ldy #38
-    sta (sreg),y
-    ldy #39
-    sta (sreg),y
-    ldy #38
-    sta (sreg),y
-    ldy #37
-    sta (sreg),y
-    ldy #36
-    sta (sreg),y
-    ldy #35
-    sta (sreg),y
-    ldy #34
-    sta (sreg),y
-    ldy #33
-    sta (sreg),y
-    ldy #32
-    sta (sreg),y
-@32:
-    ldy #31
-    sta (sreg),y
-    ldy #30
-    sta (sreg),y
-    ldy #29
-    sta (sreg),y
-    ldy #28
-    sta (sreg),y
-    ldy #27
-    sta (sreg),y
-    ldy #26
-    sta (sreg),y
-    ldy #25
-    sta (sreg),y
-    ldy #24
-    sta (sreg),y
-    ldy #23
-    sta (sreg),y
-    ldy #22
-    sta (sreg),y
-    ldy #21
-    sta (sreg),y
-    ldy #20
-    sta (sreg),y
-    ldy #19
-    sta (sreg),y
-    ldy #18
-    sta (sreg),y
-    ldy #17
-    sta (sreg),y
-    ldy #16
-    sta (sreg),y
-
-@16:
-    ldy #15
-    sta (sreg),y
-    ldy #14
-    sta (sreg),y
-    ldy #13
-    sta (sreg),y
-    ldy #12
-    sta (sreg),y
-    ldy #11
-    sta (sreg),y
-    ldy #10
-    sta (sreg),y
-    ldy #9
-    sta (sreg),y
-    ldy #8
-    sta (sreg),y
-
-@8:
-    ldy #7
-    sta (sreg),y
-    ldy #6
-    sta (sreg),y
-    ldy #5
-    sta (sreg),y
-    ldy #4
-    sta (sreg),y
-
-@4:
-    ldy #3
-    sta (sreg),y
-    ldy #2
-    sta (sreg),y
-
-@2:
-    ldy #1
-    sta (sreg),y
-
-@1:
-    ldy #0
-    sta (sreg),y
-rts
-@smallDelete:
-    tay                           ; Y = block count
-    dey                           ; Count-1
-    lda #$0                        ; Clear value
-@smallDeleteLoop:
-    sta (sreg),y                 ; Clear table entry
+    ; Count occupied-to-free transitions, not the requested span size. The
+    ; old unrolled stores could not distinguish duplicate or partial frees.
+    ldx #0
+    ldy BLOCKS_TO_FIND
     dey
-    bpl @smallDeleteLoop
+@freeLoop:
+    lda (sreg),y
+    beq @nextBlock
+    lda #0
+    sta (sreg),y
+    inx
+@nextBlock:
+    dey
+    bpl @freeLoop
+    txa
+    beq @return
+    clc
+    adc _spriteFreeBlocks
+    sta _spriteFreeBlocks
+    lda _spriteFreeBlocks + 1
+    adc #0
+    sta _spriteFreeBlocks + 1
+    jsr bDUpdateSpriteMemoryLow
+@return:
     rts
 
 

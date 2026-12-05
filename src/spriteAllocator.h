@@ -6,12 +6,21 @@
 
 #define VRAM_START 0xEA00 //Base VRAM address
 #define VRAM_SIZE 69120 //Total available VRAM for sprites
-#define BLOCK_SIZE 32 //8x8 block size(64 bytes)
+#define BLOCK_SIZE 32 //8x8 block size at 4 bits per pixel
 
 #define TOTAL_REAL_BLOCKS (VRAM_SIZE / BLOCK_SIZE)
 #define TOTAL_BLOCKS 2304
 #define SPRITE_ALLOC_TERMINATOR 0xFF
 #define FAST_LOOKUP_SIZE 130
+
+/* Keep this build-time override consistent with spriteAllocatorAsm.s. */
+#ifndef SPRITE_MEMORY_LOW_BLOCKS
+#define SPRITE_MEMORY_LOW_BLOCKS 256 /* 8 KiB of free 32-byte blocks */
+#endif
+
+/* Unbanked DATA: these remain readable while another RAM bank is selected. */
+extern volatile unsigned int spriteFreeBlocks;
+extern volatile boolean spriteMemoryLow;
 
 typedef enum {
 	SPR_SIZE_8 = 8,
@@ -35,5 +44,6 @@ extern void bDRunSpriteGarbageCollector();
 extern boolean bEAllocateSpriteMemoryBulk(SpriteAllocationSize width, SpriteAllocationSize height, byte number);
 
 #define MAX_BULK_ALLOCATED_SIZE 256
+#define MAX_BULK_ALLOCATED_SPRITES (MAX_BULK_ALLOCATED_SIZE / sizeof(VeraSpriteAddress))
 
 #endif

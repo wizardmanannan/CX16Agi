@@ -1455,6 +1455,7 @@ initialise:
 		viewsWithSpriteMem[entryNum] = TRUE;
 		if (!bEAllocateSpriteMemory(&localLoop, localView.maxVeraSlots))
 		{
+			RAM_BANK = previousBank;
 			return FALSE;
 		}
 

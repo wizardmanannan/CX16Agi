@@ -709,6 +709,9 @@ VIEW_TABLE_METADATA_BANK = ZP_TMP_37
 VIEW_TABLE_CURRENT_CEL  = ZP_TMP_37 + 1
 CEL_BANK                = ZP_TMP_38
 LOOP_BANK               = ZP_TMP_39
+REUSE_CEL_POINTER       = ZP_TMP_40
+REUSE_BLOCKS            = ZP_TMP_41
+REUSE_ADDRESS           = ZP_TMP_42
 
 .segment "BANKRAM0E"
 ; Lookup table: index -> sprite size in pixels (8,16,32,64)
@@ -718,6 +721,41 @@ bEAllocateWidthToSpriteSize: .byte 8,16,32,64
 ; Entry point for sprite memory allocation
 ; -----------------------------------------------------------------------------
 bEAllocateSpriteMemory:
+    ; Prefer another cached cel of this object/loop when this complete cel
+    ; would leave the pool at or below the low-memory reserve. Attribute
+    ; sizes are exponents: an 8x8 image needs one 32-byte block.
+    lda MAX_VERA_SLOTS
+    sta REUSE_BLOCKS
+    stz REUSE_BLOCKS + 1
+    clc
+    lda ALLOCATION_WIDTH
+    adc ALLOCATION_HEIGHT
+    tax
+    beq @checkReserve
+@countBlocks:
+    asl REUSE_BLOCKS
+    rol REUSE_BLOCKS + 1
+    dex
+    bne @countBlocks
+@checkReserve:
+    sec
+    lda _spriteFreeBlocks
+    sbc REUSE_BLOCKS
+    tay
+    lda _spriteFreeBlocks + 1
+    sbc REUSE_BLOCKS + 1
+    bcc @tryReuse
+    cmp #>SPRITE_MEMORY_LOW_BLOCKS
+    bcc @tryReuse
+    bne @allocate
+    cpy #<SPRITE_MEMORY_LOW_BLOCKS
+    bcc @tryReuse
+    beq @tryReuse
+    bra @allocate
+@tryReuse:
+    jsr bETryReuseCel
+    bne success
+@allocate:
     lda MAX_VERA_SLOTS
     sta ZP_NUMBER_TO_ALLOCATE
 
@@ -731,12 +769,131 @@ bEAllocateSpriteMemory:
     
     jsr bEAllocateSpriteMemoryBulkAsm
     bne success
-    jmp restoreBank
+    ; A fragmented pool can fail above the reserve. The bulk allocator has
+    ; rolled back any partial result, so a compatible donor is still safe.
+    jsr bETryReuseCel
+    bne success
+    lda #FALSE
+    rts
 
 success:
     jmp copyAddresses
 
+.segment "CODE"
+
+; Transfer a whole cached cel into the bulk result buffer. The address array
+; belongs to this ViewTable entry and this loop, so every donor has exactly
+; the requested width, height and number of pieces. Never borrow back buffers
+; or another object's cache. Keep interrupts disabled through the reference
+; checks and ownership transfer; VERA may still be displaying an older cel.
+bETryReuseCel:
+    php
+    sei
+    lda RAM_BANK
+    pha
+
+    lda MAX_VERA_SLOTS
+    bne @checkSize
+    jmp @notFound
+@checkSize:
+    cmp #MAX_BULK_ALLOCATED_SIZE / 4
+    bcc @startScan
+    jmp @notFound
+@startScan:
+    asl
+    asl
+    sta reuseBytesPerCel
+    lda LOOP_VERA_ADDRESS
+    sta REUSE_CEL_POINTER
+    lda LOOP_VERA_ADDRESS + 1
+    sta REUSE_CEL_POINTER + 1
+    stz reuseCel
+
+@nextCel:
+    lda reuseCel
+    cmp NUMBER_OF_CELS
+    bcc @checkCel
+    jmp @notFound
+@checkCel:
+    cmp VIEW_TABLE_CURRENT_CEL
+    beq @advanceCel
+    stz reuseByte
+
+@checkPiece:
+    lda VIEW_TABLE_METADATA_BANK
+    sta RAM_BANK
+    ldy reuseByte
+    lda (REUSE_CEL_POINTER),y
+    sta REUSE_ADDRESS
+    iny
+    lda (REUSE_CEL_POINTER),y
+    sta REUSE_ADDRESS + 1
+    iny
+    lda (REUSE_CEL_POINTER),y
+    sta sreg
+    ora REUSE_ADDRESS
+    ora REUSE_ADDRESS + 1
+    beq @advanceCel             ; Only complete cached cels are donors.
+
+    lda #SPRITE_ALLOCATOR_BANK
+    sta RAM_BANK
+    lda REUSE_ADDRESS
+    ldx REUSE_ADDRESS + 1
+    jsr bEIsSpriteAllocationReferenced
+    bne @advanceCel             ; Includes displayed AND queued images.
+
+    clc
+    lda reuseByte
+    adc #4
+    sta reuseByte
+    cmp reuseBytesPerCel
+    bcc @checkPiece
+
+    ; All pieces passed before any owner is changed. The allocator bitmap
+    ; and free-block counter stay unchanged: these blocks remain allocated.
+    ldy #0
+@transfer:
+    lda VIEW_TABLE_METADATA_BANK
+    sta RAM_BANK
+    lda (REUSE_CEL_POINTER),y
+    tax
+    lda #0
+    sta (REUSE_CEL_POINTER),y
+    lda #SPRITE_ALLOCATOR_BANK
+    sta RAM_BANK
+    txa
+    sta _bEBulkAllocatedAddresses,y
+    iny
+    cpy reuseBytesPerCel
+    bcc @transfer
+    ldx #TRUE
+    bra @return
+
+@advanceCel:
+    clc
+    lda REUSE_CEL_POINTER
+    adc reuseBytesPerCel
+    sta REUSE_CEL_POINTER
+    bcc @samePage
+    inc REUSE_CEL_POINTER + 1
+@samePage:
+    inc reuseCel
+    jmp @nextCel
+
+@notFound:
+    ldx #FALSE
+@return:
+    pla
+    sta RAM_BANK
+    plp
+    txa
     rts
+
+reuseCel: .byte 0
+reuseByte: .byte 0
+reuseBytesPerCel: .byte 0
+
+.segment "BANKRAM0E"
 
 ; -----------------------------------------------------------------------------
 ; Copy from temporary Golden RAM work area into _bEToBlitCelArray
@@ -809,11 +966,11 @@ setLoop:
     GET_STRUCT_8_STORED_OFFSET _offsetOfAllocationWidth,  LOOP, ALLOCATION_WIDTH
     GET_STRUCT_8_STORED_OFFSET _offsetOfAllocationHeight, LOOP, ALLOCATION_HEIGHT
 
+    GET_STRUCT_8_STORED_OFFSET _offsetOfNumberOfCels, LOOP, NUMBER_OF_CELS
     GET_STRUCT_16_STORED_OFFSET _offsetOfCels, LOOP, CEL
     GET_STRUCT_8_STORED_OFFSET  _offsetOfCelsBank, LOOP, CEL_BANK
     sta RAM_BANK
 
-    GET_STRUCT_8_STORED_OFFSET _offsetOfNumberOfCels, LOOP, NUMBER_OF_CELS
     GET_STRUCT_8_STORED_OFFSET _offsetOfCurrentCel, VIEW_TAB, VIEW_TABLE_CURRENT_CEL 
 
     ; Calculate pointer to current Cel structure
