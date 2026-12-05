@@ -2603,11 +2603,15 @@ b9ObjectList: .res VIEW_TABLE_SIZE * 2
 ;   Notes:
 ;       - Uses a lightweight insertion-sort style (bubble) algorithm, efficient for small
 ;         numbers of on-screen objects.
-;       - Interrupts are disabled during the critical sorting and list-building phase.
+;       - Sound and timer IRQs remain available while graphics IRQ work is deferred.
+;         The complete sprite queue is terminated before graphics IRQs can resume.
 ;       - Calls into the AGI engine for actual blitting (_agiBlit).
 ; =============================================================================
 
 b9UpdateObjects:
+
+        jsr _beginPictureUpdate
+        pha                             ; Preserve the caller's I state for the whole batch
 
         stz UPDATE_OBJ_NUM_OBJS         ; Reset number of objects to update this frame
 
@@ -2616,8 +2620,6 @@ b9UpdateObjects:
         sta loopMethodToCall + 1
         lda #>b9PrepareUpdateObjectsList
         sta loopMethodToCall + 2
-
-        sei                             ; Disable interrupts during critical update
 
         ; Populate b9ObjectList with all objects that have the DRAWN flag set
         lda #DRAWN
@@ -2691,7 +2693,8 @@ b9UpdateObjects:
 
 @exit:
         JSRFAR _bETerminateSpriteBuffer, SPRITE_UPDATES_BANK
-        REENABLE_INTERRUPTS             ; Re-enable interrupts
+        pla
+        jsr _endPictureUpdate           ; The entire sprite queue is ready to commit
         rts
 
 

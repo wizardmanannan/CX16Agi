@@ -277,6 +277,8 @@ sendIrqCommand: .byte $0
 
 ;As above except it will never change to 0
 currentIrqState: .byte $0
+.export _lastMainLoopCounter
+_lastMainLoopCounter:
 lastMainLoopCounter: .byte $FF
 _vSyncCounter: .word $0
 debugVSyncCounter: .word $0

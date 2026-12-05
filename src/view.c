@@ -1086,6 +1086,7 @@ byte bECreateSpritePalette(byte transparentColor, PaletteGetResult* palleteGetRe
 	byte i;
 	byte paletteColourLow, paletteColourHigh, paletteBlackLow, paletteBlackHigh;
 	byte paletteSlot;
+	byte previousInterruptState;
 	long paletteWriteAddress;
 
 #ifdef VERBOSE_GET_PALETTE
@@ -1106,7 +1107,7 @@ byte bECreateSpritePalette(byte transparentColor, PaletteGetResult* palleteGetRe
 
 	if (*palleteGetResult == Allocated)
 	{
-		asm("sei");
+		previousInterruptState = beginPictureUpdate();
 		SET_VERA_ADDRESS(PALETTE_START, 0, 1);
 
 		SET_VERA_ADDRESS_ABSOLUTE(paletteWriteAddress, 1, 1);
@@ -1144,7 +1145,7 @@ byte bECreateSpritePalette(byte transparentColor, PaletteGetResult* palleteGetRe
 		}
 
 		SET_VERA_ADDRESS(PALETTE_START, 0, 1); //Setting back to channel zero as if we don't printf can screw up our memory. This is a possible framework bug
-		REENABLE_INTERRUPTS();
+		endPictureUpdate(previousInterruptState);
 	}
 
 	return paletteSlot;
@@ -1215,7 +1216,7 @@ extern void bEClearMetadata(byte maxVeraAddresses);
 /***************************************************************************
 ** agi_blit
 ***************************************************************************/
-boolean agiBlit(byte entryNum, boolean disableInterupts)
+boolean agiBlit(byte entryNum, boolean manageGraphicsGuard)
 {
 	ViewTable localViewTab;
 	View localView, previousView;
@@ -1223,17 +1224,23 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 	Cel localCel, tempCel;
 	byte viewNum, i;
 	byte previousBank;
+	byte previousInterruptState = 0;
 	ViewTableMetadata localMetadata, tempMd;
 	VeraSpriteAddress* loopVeraAddresses;
 	VeraSpriteAddress loopVeraAddress, tempVeraAddress, loopSet = FALSE; //Put out here so it can be accessed by inline assembly without going via a C variable
 	boolean isAllocated = FALSE;
 	boolean celRendered = FALSE;
+	boolean blitSucceeded = FALSE;
 	byte splitCounter; //Store the SPLIT_COUNTER ZP in here as this makes it easier for C to access it 
 	byte isAnimated = FALSE;
 	SpriteAllocationSize allocationWidth, allocationHeight;
 	byte combinedSpriteAllocationSize;
 
 	previousBank = RAM_BANK;
+	// b9UpdateObjects owns the guard for the complete queue when this is FALSE.
+	// Direct callers must guard allocation and cel conversion as well as blitting.
+	if (manageGraphicsGuard)
+		previousInterruptState = beginPictureUpdate();
 	RAM_BANK = SPRITE_METADATA_BANK;
 
 
@@ -1300,7 +1307,7 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 #endif
 		if (!bESetLoop(&localViewTab, &localMetadata, &localView, loopVeraAddresses, entryNum))
 		{
-			RAM_BANK = previousBank;		return FALSE;
+			goto finishBlit;
 		}
 		celRendered = TRUE;
 	}
@@ -1470,8 +1477,7 @@ initialise:
 				viewTableMetadata[entryNum] = localMetadata;
 				goto splitLoop;
 			}
-			RAM_BANK = previousBank;
-			return FALSE;
+			goto finishBlit;
 		}
 
 		localMetadata.isOnBackBuffer = TRUE;
@@ -1523,11 +1529,6 @@ splitLoop:
 
 setSpritesUpdatedBank:
 	RAM_BANK = SPRITE_UPDATED_BANK;
-
-	if (disableInterupts)
-	{
-		asm("sei");
-	}
 
 	WRITE_INT_VAR_TO_ASSM((unsigned int)bESpritesUpdatedBufferPointer, ZP_SPRITE_STORE_PTR);
 
@@ -1839,14 +1840,13 @@ updateBufferPointer:
 
 endBlit:
 	setViewTab(&localViewTab, entryNum);
+	blitSucceeded = TRUE;
 
-	if (disableInterupts)
-	{
-		REENABLE_INTERRUPTS();
-	}
-
+finishBlit:
 	RAM_BANK = previousBank;
-	return TRUE;
+	if (manageGraphicsGuard)
+		endPictureUpdate(previousInterruptState);
+	return blitSucceeded;
 }
 
 #pragma code-name (push, "BANKRAM09")

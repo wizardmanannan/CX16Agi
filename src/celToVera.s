@@ -13,6 +13,11 @@ _loopHeaderBuffer: .res LOOP_HEADER_BUFFER_SIZE
 NO_MARGIN = 4
 ;void b9CelToVera(Cel* localCel, byte celBank, long veraAddress, byte bCol, byte drawingAreaWidth, byte x, byte y, byte pNum, byte noVeraSlots)
 _b9CelToVera:
+pha                             ; Preserve the fastcall noVeraSlots argument
+jsr _beginPictureUpdate
+tax                             ; Keep the incoming I token while recovering A
+pla
+phx                             ; Save the token below the renderer's stack data
 sta NO_SPLIT_SEGMENTS 
 jsr popa
 sta P_NUM
@@ -34,7 +39,6 @@ jsr popax
 sta CEL_ADDR
 stx CEL_ADDR + 1
 
-sei
 lda celToVeraLowRam_skipBasedOnPriority
 pha
 lda #LDX_ABS
@@ -44,7 +48,8 @@ sta CEL_TO_VERA_IS_FORWARD_DIRECTION
 jsr _celToVera
 pla
 sta celToVeraLowRam_skipBasedOnPriority
-REENABLE_INTERRUPTS
+pla
+jsr _endPictureUpdate
 rts
 
 .segment "BANKRAM0E"

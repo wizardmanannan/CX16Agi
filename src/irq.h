@@ -21,6 +21,7 @@ typedef enum {
 } IRQ_COMMAND;
 
 extern unsigned int vSyncCounter; //Updated by the 60 Hz VSYNC IRQ.
+extern volatile byte lastMainLoopCounter; //Acknowledged by the ordinary graphics IRQ.
 
 /* Unbanked, nestable picture-update guard. begin returns the incoming I-bit
 ** and leaves interrupts in that state. Pass its token to end after all VERA
