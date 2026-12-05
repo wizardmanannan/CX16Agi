@@ -15,7 +15,7 @@
 
 /* Keep this build-time override consistent with spriteAllocatorAsm.s. */
 #ifndef SPRITE_MEMORY_LOW_BLOCKS
-#define SPRITE_MEMORY_LOW_BLOCKS 256 /* 8 KiB of free 32-byte blocks */
+#define SPRITE_MEMORY_LOW_BLOCKS 512 /* 16 KiB of free 32-byte blocks */
 #endif
 
 /* Unbanked DATA: these remain readable while another RAM bank is selected. */

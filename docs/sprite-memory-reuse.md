@@ -2,7 +2,7 @@
 
 The sprite allocator counts **free 32-byte blocks**. `spriteFreeBlocks` starts
 at 2,160 blocks (69,120 bytes) and `spriteMemoryLow` becomes true at or below
-`SPRITE_MEMORY_LOW_BLOCKS`, which defaults to **256 blocks / 8 KiB**.
+`SPRITE_MEMORY_LOW_BLOCKS`, which defaults to **512 blocks / 16 KiB**.
 Both values live in unbanked RAM and are declared in `spriteAllocator.h`.
 For a byte count, use a 32-bit expression:
 
@@ -16,7 +16,7 @@ The warning is an internal flag. It does not draw a message over the game.
 
 On a cel cache miss, `bEAllocateSpriteMemory` in `viewAsm.s` calculates the
 space needed for **all pieces of the cel**. If a fresh allocation would leave
-8 KiB or less free, it first looks for another cached cel belonging to the
+16 KiB or less free, it first looks for another cached cel belonging to the
 **same ViewTable object and the same loop**. Staying within that loop gives
 the donor exactly the same allocation width, height and number of pieces.
 
@@ -43,6 +43,14 @@ If there is no safe donor, normal allocation is still allowed. The reserve
 is a preference for reuse, not a hard allocation limit. Allocation failure
 also tries donation, which covers fragmentation above the warning level.
 Back buffers and other objects' caches are never donation candidates.
+
+The 16 KiB warning starts reuse early enough for the Christmas card's rooftop
+Santa. With the previous 8 KiB setting, the landed reindeer and sleigh kept
+64 KiB allocated. Santa's first 2 KiB cel fitted, leaving only 1.5 KiB for
+his separate 2 KiB back buffer. That allocation failed, so moving frames
+were omitted from the sprite-update queue. Reusing older reindeer cels
+earlier makes room for Santa's cel and back buffer without changing donor
+ownership or overwriting displayed images.
 
 This policy does not guarantee that every scene fits: a new object may have
 no cached donor, or every compatible image may still be in use. Such a
@@ -84,10 +92,19 @@ Install `py65`, put `ca65` and `ld65` on `PATH` (or set `CC65_BIN`), then run:
 python -m unittest discover -s tests -p 'test_sprite_reuse.py' -v
 ```
 
-The tests cover normal allocation, projected/exact warning boundaries,
+The tests cover normal allocation, projected/exact warning boundaries
+(512 blocks versus 513), warning updates after allocation and freeing,
 multi-piece donation, displayed and queued references, incomplete donors,
 failure rollback, fragmentation, separate objects, VERA state preservation,
 and repeated cycling. A four-object case reserves the Christmas flight's
 large back buffers and cycles its four-cel loops for 40 updates within the
 existing sprite pool. This is an allocation and ownership test, not a full
 Christmas game or live display test.
+
+The 16 KiB default was also checked in the official X16 emulator and ROM r49
+with 512 KiB RAM and an SD-card image containing the original Christmas card.
+The rooftop script ran through Santa's phases 0–5 and into room 4. Santa
+received both buffers and remained present in all 83 captured hardware
+states from his first display through his final rooftop movement; the
+reindeer and sleigh remained visible. This runtime check covers the rooftop
+sequence, not the rest of the card.

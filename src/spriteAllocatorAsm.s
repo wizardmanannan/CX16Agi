@@ -15,7 +15,7 @@ FAST_LOOKUP_SIZE = 130     ; Fast lookup table length for block counts
 
 ; Keep this build-time override consistent with spriteAllocator.h.
 .ifndef SPRITE_MEMORY_LOW_BLOCKS
-SPRITE_MEMORY_LOW_BLOCKS = 256 ; Warn at or below 8 KiB free.
+SPRITE_MEMORY_LOW_BLOCKS = 512 ; Warn at or below 16 KiB free.
 .endif
 .assert SPRITE_MEMORY_LOW_BLOCKS >= 0 .and SPRITE_MEMORY_LOW_BLOCKS <= $FFFF, error, "Invalid sprite memory threshold"
 

@@ -330,7 +330,7 @@ class SpriteReuseTests(unittest.TestCase):
         self.assertEqual(self.free(), before - 128)
 
     def test_projected_warning_reuses_complete_cel_without_counter_change(self):
-        addresses = self.allocate(29)  # 304 blocks free; a cel would leave176.
+        addresses = self.allocate(25)  # 560 blocks free; a cel would leave432.
         self.cel(0, addresses[:2])
         self.assertEqual(self.m[self.labels["_spriteMemoryLow"]], 0)
         before = self.free()
@@ -414,14 +414,46 @@ class SpriteReuseTests(unittest.TestCase):
         self.assertEqual(self.free(), before)
 
     def test_exact_reserve_boundary_prefers_reuse(self):
-        addresses = self.allocate(27)
+        addresses = self.allocate(23)
         self.allocate(1, 64, 32)
         self.allocate(1, 32, 32)
-        self.assertEqual(self.free(), 384)
+        self.assertEqual(self.free(), 640)
         self.cel(0, addresses[:2])
         self.assertEqual(self.call("bEAllocateSpriteMemory").a, 1)
         self.assertEqual(self.cel(0), [0, 0])
-        self.assertEqual(self.free(), 384)  # Fresh128blocks would leave256.
+        self.assertEqual(self.free(), 640)  # Fresh128blocks would leave512.
+
+    def test_one_block_above_projected_reserve_allocates_without_reuse(self):
+        addresses = self.allocate(23)
+        self.allocate(1, 64, 32)
+        for height in (64, 32, 16, 8):
+            self.allocate(1, 8, height)
+        self.assertEqual(self.free(), 641)
+        self.cel(0, addresses[:2])
+        self.assertEqual(self.call("bEAllocateSpriteMemory").a, 1)
+        self.assertEqual(self.cel(0), addresses[:2])
+        self.assertTrue(all(self.cel(3)))
+        self.assertEqual(self.free(), 513)
+        self.assertEqual(self.m[self.labels["_spriteMemoryLow"]], 0)
+
+    def test_warning_edges_follow_allocation_and_actual_free(self):
+        self.allocate(25)
+        self.allocate(1, 64, 32)
+        for height in (64, 32, 16, 8):
+            self.allocate(1, 8, height)
+        self.assertEqual(self.free(), 513)
+        self.assertEqual(self.m[self.labels["_spriteMemoryLow"]], 0)
+
+        address = self.allocate(1, 8, 8)[0]
+        self.assertEqual(self.free(), 512)
+        self.assertEqual(self.m[self.labels["_spriteMemoryLow"]], 1)
+
+        self.m[0] = 13
+        self.m[self.labels["BLOCKS_TO_FIND"]] = 1
+        self.m[2] = address >> 16
+        self.call("bDDeleteAllocationAsmCall", address & 255, address >> 8 & 255)
+        self.assertEqual(self.free(), 513)
+        self.assertEqual(self.m[self.labels["_spriteMemoryLow"]], 0)
 
     def test_fragmentation_above_warning_uses_fallback_donor(self):
         donor = self.allocate(2)
@@ -468,7 +500,7 @@ class SpriteReuseTests(unittest.TestCase):
             for slot, address in enumerate(pending, 1):
                 self.displayed(slot, address)
             self.queued([])
-        self.assertGreaterEqual(self.free(), 256)
+        self.assertGreaterEqual(self.free(), 512)
         self.assertLessEqual((FREE_BLOCKS - self.free()) * 32, 69120)
 
     def test_reference_scan_preserves_vera_state_and_ignores_inactive_slots(self):
