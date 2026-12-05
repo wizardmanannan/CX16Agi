@@ -1160,14 +1160,15 @@ b2Rindirect:
       @var2: .byte $0
       @result: .byte $0
     @start:         
-         GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @var1
-         INC_CODE
-         GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @var2
+         ; rassignv(destination, index): vars[destination] = vars[vars[index]].
+         ; The destination is a literal variable number. Only the two
+         ; operands advance the code window; the indirect lookup does not.
+         LOAD_CODE_WIN_CODE
+         sta @var1
          INC_CODE
          GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @var2
          INC_CODE
          GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @result, @var2
-         INC_CODE
 
          SET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @result, @var1
 
