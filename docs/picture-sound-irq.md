@@ -86,7 +86,7 @@ and [KERNAL IRQ epilogue](https://github.com/X16Community/x16-rom/blob/r49/kerna
 
 ## Validation
 
-The complete 32-source C/assembly build passes, as do all 52 regression
+The complete 32-source C/assembly build passes, as do all 55 regression
 tests. Run the tests with Python, `py65`, and a built cc65 toolchain
 (`cl65`, `cc65`, `ca65`, `ld65`, and `lib/cx16.lib`):
 
@@ -200,3 +200,63 @@ either view transition. All picture and priority maps matched the resource
 reference, and all 115 Santa-descent buffers had the correct chimney mask.
 The allocator counter and hardware/pending sprite references remained
 valid in all 392 live-scene snapshots. The script reached room 4.
+
+## Remaining held note: sound-buffer lookahead
+
+After the sprite IRQ fix, a remaining audible pause during moving reindeer
+was traced to sound preprocessing. The IRQ continued to advance, but one
+melody note had an incorrect duration in the loaded resource.
+
+`bBReadAhead` and `bBCopyAhead` previously used `bankedData + 500` whenever
+the current byte was at the end of a 500-byte work buffer. That address is
+correct for the first window only. Later windows read or write the start of
+the second window again.
+
+For the Christmas card's SOUND2, converting the frequency that straddles
+resource offsets 1507/1508 instead read offset 508. Writing the converted
+high byte back then changed the earlier note's duration at offset 508 from
+7 to 83 ticks. The original native replay held that melody note for 76 extra
+ticks while the reindeer kept moving and sound IRQs kept running.
+
+Both helpers now address the next window with:
+
+```c
+bufferStatus->bankedData
+    + bufferStatus->bufferCounter * LOCAL_WORK_AREA_SIZE
+```
+
+`b5RefreshBuffer` increments `bufferCounter` after selecting the current
+window, so this expression identifies the following window. The current
+window's flush stops before that byte, and the next refresh reads it back.
+The correction preserves the original note durations and changes no playback
+timing or sprite allocation policy.
+
+`tests/test_sound_precompute.py` executes the complete linked production
+preprocessor, refresh helpers, banked copying and arithmetic on synthetic
+resources. It checks every converted byte, preserved duration and untouched
+surrounding memory for a short sound, the later-window frequency collision,
+and a channel terminator split across a later buffer boundary. The previous
+published build reproduces the 7-to-83 corruption on the same synthetic
+input; the corrected build passes all three tests.
+
+The expanded native baseline trace covered the entire active SOUND2 window:
+all 1,907 video frames advanced VSYNC. The largest observed pending-VSYNC age
+was 1.44 ms, measured using emulated CPU cycles and the VERA beam rather than
+host wall time. This is a sampled observation, not an exhaustive latency bound.
+The melody's 83-tick hold occurred while IRQs and reindeer motion continued.
+
+In the corrected native r49 replay, all 2,946 loaded SOUND2 bytes match an
+independent conversion of the original resource, and all 586 note durations
+are preserved. At the same frame and VSYNC as the baseline witness, the
+previously corrupted note loads 7 ticks while all four actors move left.
+It advances to the following note at VSYNC 4551 instead of 4627, removing
+exactly the 76 unintended ticks. The full active SOUND2 window again records
+1,907 video frames and 1,907 VSYNC ticks.
+
+The corrected replay reaches room 4 with the sprite queue bounded at 65
+bytes and no more than one unacknowledged iteration. All 327 captured rooftop
+frames pass the sleigh and picture/priority checks; all 92 captured Santa
+descent masks and 322 live allocation/reference snapshots pass. The finer
+audio sampling missed three frame captures after the sleigh transitions,
+so these are sampled checks, not a claim of consecutive capture. Both sleigh
+transitions and their surrounding frames were captured completely.
