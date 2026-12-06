@@ -565,6 +565,7 @@ bDMarkedForDeletionAllocationHeight: .res NO_DELETION_SLOTS
 sty sreg
 
 ldy _bDMarkForDeletionIndex
+cpy #NO_DELETION_SLOTS
 bcs @end
 
 sta bDMarkedForDeletionTableLow,y

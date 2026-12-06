@@ -48,7 +48,7 @@ byte priorityBase = DEFAULT_PRIORITY_BASE;
 #define NO_PRIORITIES (MAX_SPRITE_PRIORITY - MIN_SPRITE_PRIORITY)
 
 #define BYTES_PER_SPRITE_UPDATE 7
-#define SPRITE_UPDATED_BUFFER_SIZE  VIEW_TABLE_SIZE * BYTES_PER_SPRITE_UPDATE * 2
+#define SPRITE_UPDATED_BUFFER_SIZE 256
 extern byte bESpritesUpdatedBuffer[SPRITE_UPDATED_BUFFER_SIZE];
 
 //These views are believed to have sprite memory allocated. It is possible for the value to be falsely true, but not falsely false. 
@@ -1028,7 +1028,7 @@ void bEResetSpritesUpdatedBuffer()
 void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte viewTabNo)
 {
 	byte i;
-	byte maxVeraAddresses;
+	unsigned int maxVeraAddresses;
 	ViewTableMetadata metadata;
 	int numberLoopVeraAddressPointers;
 	int numberVeraAddresses;
@@ -1221,6 +1221,7 @@ boolean bEAllocateSpriteMemory(Loop* localLoop, byte noToBlit)
 extern void celToVera();
 extern void bECelToVeraBackwards();
 extern void bECalculateBytesPerRow(byte celWidth);
+extern void bECalculateCelSegment(void);
 
 extern boolean bESetLoop(ViewTable* localViewTab, ViewTableMetadata* localMetadata, View* localView, VeraSpriteAddress* loopVeraAddresses, byte entryNum);
 
@@ -1282,6 +1283,12 @@ boolean agiBlit(byte entryNum, boolean manageGraphicsGuard)
 	getLoadedView(&localView, viewNum);
 	getLoadedLoop(&localView, &localLoop, localViewTab.currentLoop);
 	getLoadedCel(&localLoop, &localCel, localViewTab.currentCel);
+
+	// Publish complete cels only, leaving room for the queue terminator.
+	// The IRQ uses an 8-bit byte index into this 256-byte buffer.
+	if ((unsigned int)(bESpritesUpdatedBufferPointer - bESpritesUpdatedBuffer) >
+		SPRITE_UPDATED_BUFFER_SIZE - 2 - (unsigned int)localCel.splitSegments * BYTES_PER_SPRITE_UPDATE)
+		goto finishBlit;
 
 	localMetadata = viewTableMetadata[entryNum];
 
@@ -1570,6 +1577,8 @@ saveMetadata:
 
 splitLoop:
 	splitCounter = *((byte*)SPLIT_COUNTER);
+	*((byte*)CEL_WIDTH) = localCel.width;
+	bECalculateCelSegment();
 	RAM_BANK = localMetadata.viewTableMetadataBank;
 
 setSpritesUpdatedBank:
@@ -1775,6 +1784,8 @@ yPos: _assmByte = (byte)localViewTab.yPos;
 	asm("sta %w", Y_VAL);
 
 	asm("clc");
+	asm("adc %w", SPLIT_Y_OFFSET);
+	asm("clc");
 	asm("adc #%w", STARTING_ROW);
 	asm("sta (%w),y", ZP_SPRITE_STORE_PTR);
 
@@ -1870,11 +1881,6 @@ celToVeraBackwards:
 	bECelToVeraBackwards();
 updateBufferPointer:
 	bESpritesUpdatedBufferPointer += BYTES_PER_SPRITE_UPDATE;
-
-	asm("clc");
-	asm("lda #%w", SPR_SIZE_64 / 2);
-	asm("adc %w", SPLIT_OFFSET);
-	asm("sta %w", SPLIT_OFFSET);
 
 	asm("lda %w", SPLIT_COUNTER);
 	asm("cmp %w", NO_SPLIT_SEGMENTS);
@@ -2237,26 +2243,6 @@ void setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopH
 }
 
 
-byte b9VeraSlotsForWidthOrHeight(byte widthOrHeight)
-{
-	byte i;
-
-	for (i = 1; i <= MAX_SPRITES_ROW_OR_COLUMN_SIZE; i++)
-	{
-		if (widthOrHeight <= SPR_SIZE_64 * i)
-		{
-			return  i;
-		}
-	}
-
-	printf("H/W too big\n");
-
-	exit(0);
-
-	return 0;
-}
-
-
 #define POSITION_OF_CEL_WIDTH 0
 #define POSITION_OF_CEL_HEIGHT 1
 #define POSTION_OF_CEL_TRANSPARENCY_AND_MIRRORING 2
@@ -2389,9 +2375,15 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 					localLoop.allocationHeight = SPR_ATTR_16;
 				}
 
-				localCel.veraSlotsWidth = b9VeraSlotsForWidthOrHeight(localCel.width * 2);
-				localCel.veraSlotsHeight = b9VeraSlotsForWidthOrHeight(localCel.height);
+				// Count in AGI pixels: doubling an 8-bit width truncated large cels.
+				localCel.veraSlotsWidth = localCel.width ? ((localCel.width - 1) >> 5) + 1 : 1;
+				localCel.veraSlotsHeight = localCel.height ? ((localCel.height - 1) >> 6) + 1 : 1;
 				localCel.splitSegments = localCel.veraSlotsWidth * localCel.veraSlotsHeight;
+				if (localCel.splitSegments > MAX_SPLIT_PIECES)
+				{
+					printf("Too many sprite pieces\n");
+					exit(0);
+				}
 
 #ifdef VERBOSE_LOAD_VIEWS
 				printf("The viewNum is %d\n", viewNum);
@@ -2410,7 +2402,7 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 					localView.maxVeraSlots = currentCelVeraSlots;
 				}
 
-				if (!localCel.splitCelPointers && localCel.veraSlotsWidth > 1 && localCel.veraSlotsHeight == 1) //We currently don't support split by height sprites. TODO change this boolean once we do
+				if (!localCel.splitCelPointers && localCel.splitSegments > 1)
 				{
 					bESplitCel(&localCel);
 				}

@@ -53,6 +53,7 @@ IS_ON_BACKBUFFER = ZP_TMP_25 + 1
 
 ;Used in agiBlit marked so they don't get overwritten
 SPLIT_OFFSET = ZP_TMP_26
+SPLIT_Y_OFFSET = ZP_TMP_26 + 1
 ZP_SPRITE_STORE_PTR = ZP_TMP_27
 
 ;Color must be loaded into A

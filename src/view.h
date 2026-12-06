@@ -20,7 +20,8 @@
 #include "movement.h"
 
 #define MAX_JOINED_SPRITES 6
-#define MAX_SPRITES_ROW_OR_COLUMN_SIZE 4
+// Same-bank split pointer tables hold 16 row-major pieces.
+#define MAX_SPLIT_PIECES 16
 #define PALETTE_NOT_SET 255
 
 extern byte* var;

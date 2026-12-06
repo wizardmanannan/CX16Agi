@@ -221,6 +221,7 @@ lda (VIEW_ADDRESS),y
 ldy sreg
 jsr mul8x8to16
 sta MAX_VERA_ADDRESSES
+stx MAX_VERA_ADDRESSES + 1
 ; MAX_VERA_ADDRESSES = maxVeraSlots * maxCels
 ; (total number of VERA address slots used by this view)
 
@@ -326,31 +327,32 @@ sta CELS_POINTER
 ; Load the 2-byte pointer to the cel vera-address array for this loop
 ; (high byte first because we are walking the array backward)
 
+sty LOOP_BYTE_COUNTER
+; Advance the loop pointer even when this loop has no address array.
+
 ora CELS_POINTER + 1
-beq endCels
+bne :+
+jmp endCels
+:
 ; If both bytes are zero, this loop has no cels → skip to next loop
 
-sty LOOP_BYTE_COUNTER
-; Save the updated counter for the next loop
-
 lda MAX_VERA_ADDRESSES
-ldy #$4 ;Times the number of vera address bytes
-jsr mul8x8to8
-dec
 sta MAX_VERA_ADDRESSES_COUNTER
-; MAX_VERA_ADDRESSES_COUNTER = (maxVeraSlots * maxCels * 4) - 1
-; (byte index of the last byte of the last 4-byte VERA address)
+lda MAX_VERA_ADDRESSES + 1
+sta MAX_VERA_ADDRESSES_COUNTER + 1
+ora MAX_VERA_ADDRESSES_COUNTER
+beq endCels
+; Count addresses, not an 8-bit byte offset: a split view's cel table
+; can cross a page even when only a few cels are cached.
 
 cels:
-; Walk the 4-byte VERA addresses for this loop’s cels (reverse order)
+; Walk every 4-byte VERA address with a full 16-bit pointer.
 
 lda VIEW_MD_BANK
 sta RAM_BANK
 ; Ensure metadata bank is active
 
-ldy MAX_VERA_ADDRESSES_COUNTER
-dey
-
+ldy #2
 lda (CELS_POINTER),y
 sta TO_DELETE_HIGH
 dey
@@ -358,12 +360,16 @@ lda (CELS_POINTER),y
 sta TO_DELETE_MID
 dey 
 lda (CELS_POINTER),y
-dey
 sta TO_DELETE_LOW
-sty MAX_VERA_ADDRESSES_COUNTER
-; Load the next 4-byte VERA address (high → mid → low) into the three ZP temps
-; and leave Y pointing at the next address’s last byte
 
+clc
+lda CELS_POINTER
+adc #4
+sta CELS_POINTER
+bcc :+
+inc CELS_POINTER + 1
+:
+lda TO_DELETE_LOW
 ora TO_DELETE_MID
 beq checkForZero
 ; Quick test: if low|mid == 0, go check the high byte as well
@@ -382,8 +388,13 @@ MARK_FOR_DELETION ALLOCATION_WIDTH, ALLOCATION_HEIGHT
 
 moreCelsCheck:
 lda MAX_VERA_ADDRESSES_COUNTER
-bpl cels
-; Continue while the byte counter is still >= 0
+bne :+
+dec MAX_VERA_ADDRESSES_COUNTER + 1
+:
+dec MAX_VERA_ADDRESSES_COUNTER
+lda MAX_VERA_ADDRESSES_COUNTER
+ora MAX_VERA_ADDRESSES_COUNTER + 1
+bne cels
 
 endCels:
 ; Finished all cels for this loop
@@ -523,8 +534,9 @@ TO_DELETE_MID = ZP_TMP_30 + 1
 TO_DELETE_HIGH = ZP_TMP_31
 ENTRY_NUM = ZP_TMP_31 + 1
 LOOP_BYTE_COUNTER = ZP_TMP_32
-MAX_VERA_ADDRESSES =  ZP_TMP_32 + 1
-MAX_VERA_ADDRESSES_COUNTER = ZP_TMP_33
+MAX_VERA_ADDRESSES = ZP_TMP_29 ; 16-bit address count per loop
+; FINAL_LOOP_OFFSET is no longer needed once the first loop is selected.
+MAX_VERA_ADDRESSES_COUNTER = ZP_TMP_40 ; 16-bit remaining address count
 VIEW_MD_BANK = ZP_TMP_33 + 1
 LOOP_VERA_ADDRESS_POINTER = ZP_TMP_34
 CELS_POINTER = ZP_TMP_35
@@ -955,11 +967,11 @@ setLoop:
 
     ; Calculate pointer to current Loop structure
     ldy _sizeOfLoop
-    jsr mul8x8to8
+    jsr mul8x8to16
     clc
     adc LOOP
     sta LOOP
-    lda #$0
+    txa
     adc LOOP + 1
     sta LOOP + 1
 
@@ -975,11 +987,11 @@ setLoop:
 
     ; Calculate pointer to current Cel structure
     ldy _sizeOfCel
-    jsr mul8x8to8
+    jsr mul8x8to16
     clc
     adc CEL
     sta CEL
-    lda #$0
+    txa
     adc CEL + 1
     sta CEL + 1
 
@@ -997,45 +1009,37 @@ setLoop:
 ; Copy allocated VERA sprite addresses (as 4-byte C longs) 
 ; into the loop's address array
 ; -----------------------------------------------------------------------------
-copyAddresses:  
-    ; === ADDRESS CALCULATION FOR THE CURRENT CEL ===
-    ;
-    ; We need the starting byte offset for the group of addresses belonging
-    ; to the current cel. Each cel has MAX_VERA_SLOTS addresses.
-    ;
-    ; Desired slot index = MAX_VERA_SLOTS * currentCel
-    ;
-    ; Because we copy backwards, we actually want the *last* address in that group:
-    ;     last_slot = MAX_VERA_SLOTS * currentCel + (MAX_VERA_SLOTS - 1)
-    ;
-    ; The code computes this using a small optimisation trick:
-    ;
-    ;   A = MAX_VERA_SLOTS * currentCel
-    ;   A = A + MAX_VERA_SLOTS          → MAX_VERA_SLOTS * (currentCel + 1)
-    ;   A = A - 1                       → MAX_VERA_SLOTS * currentCel + (MAX_VERA_SLOTS - 1)
-    ;
-    ; Why (currentCel + 1) - 1 ?
-    ; It's a common 6502 trick to avoid extra instructions or using another register
-    ; when preparing a descending loop. It saves bytes and cycles.
-
+copyAddresses:
+    ; Advance the destination to this cel's complete group with 16-bit
+    ; arithmetic. Only the offset within one group belongs in Y; keeping
+    ; the whole loop's offset there wrapped after 64 address entries.
     lda MAX_VERA_SLOTS
     ldy VIEW_TABLE_CURRENT_CEL
-    jsr mul8x8to8               ; A = MAX_VERA_SLOTS * currentCel
-
+    jsr mul8x8to16
+    sta REUSE_CEL_POINTER
+    stx REUSE_CEL_POINTER + 1
+    asl REUSE_CEL_POINTER
+    rol REUSE_CEL_POINTER + 1
+    asl REUSE_CEL_POINTER
+    rol REUSE_CEL_POINTER + 1
     clc
-    adc MAX_VERA_SLOTS          ; A = MAX_VERA_SLOTS * (currentCel + 1)
-    dec                         ; A = MAX_VERA_SLOTS * currentCel + (MAX_VERA_SLOTS - 1)
-    asl                         ; ×2
-    asl                         ; ×4  (4 bytes per C long)
-    adc #$3                     ; +3 to point at the last byte of the 4-byte long
-    tay                         ; Y = final byte offset for backwards write
+    lda LOOP_VERA_ADDRESS
+    adc REUSE_CEL_POINTER
+    sta LOOP_VERA_ADDRESS
+    lda LOOP_VERA_ADDRESS + 1
+    adc REUSE_CEL_POINTER + 1
+    sta LOOP_VERA_ADDRESS + 1
 
-    ; Set up X as source index into the bulk allocation buffer (3 bytes per address)
+    ; X is the first byte of the final source address; Y is its last byte
+    ; in the destination. The supported 16-piece group occupies 64 bytes.
     lda MAX_VERA_SLOTS
     dec
     asl
     asl
     tax
+    clc
+    adc #3
+    tay
 
 copyAddressesLoop:
     ; Load one 3-byte VERA address from bulk allocator.

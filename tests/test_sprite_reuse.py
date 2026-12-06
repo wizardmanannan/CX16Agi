@@ -100,7 +100,7 @@ def build(directory):
     )
     view = (SRC / "viewAsm.s").read_text()
     wrapper = view[view.index("bEAllocateWidthToSpriteSize:"):view.index("bECopyToCelArray:")]
-    copy = view[view.index("copyAddresses:  "):view.index("celCopy:")]
+    copy = view[view.index("copyAddresses:"):view.index("celCopy:")]
     helper = (SRC / "spriteReuse.s").read_text()
     source = r'''.setcpu "65C02"
 sreg = $02
@@ -183,13 +183,22 @@ callptr4:
     jmp (ptr4)
 trampolineA: .byte 0
 mul8x8to8:
+    jsr mul8x8to16
+    rts
+; Match the production helper's A/Y -> A/X unsigned16-bit contract.
+; The full linked vertical tests exercise its actual VERA multiplier path.
+mul8x8to16:
     sta multiplyOperand
     lda #0
+    ldx #0
     cpy #0
     beq multiplyDone
 multiplyLoop:
     clc
     adc multiplyOperand
+    bcc :+
+    inx
+:
     dey
     bne multiplyLoop
 multiplyDone:
@@ -277,11 +286,17 @@ class SpriteReuseTests(unittest.TestCase):
         return self.word(self.labels["_spriteFreeBlocks"])
 
     def call(self, name, a=0, x=0, p=0x24):
+        # The real bESetLoop receives the loop-table base anew from its C
+        # caller on every call. Its successful copy advances a private ZP
+        # pointer to the chosen cel; keep the fixture's persistent base separate.
+        loop_base = self.word(0x86) if name == "bEAllocateSpriteMemory" else None
         cpu = MPU(memory=self.m, pc=self.labels[name])
         cpu.a, cpu.x, cpu.p = a, x, p
         cpu.stPushWord(0x3FFE)
         for _ in range(1000000):
             if cpu.pc == 0x3FFF:
+                if loop_base is not None:
+                    self.word(0x86, loop_base)
                 return cpu
             cpu.step()
         self.fail(f"{name} did not return (PC={cpu.pc:04x}, bank={self.m[0]})")

@@ -5,34 +5,50 @@ SHOWOBJ_INC = 1
 
 .segment "BANKRAM11"
 
-; First reserved show.obj sprite-attribute slot (8 bytes each).
-SHOW_OBJ_ATTRIBUTE_ADDRESS = $1FFE0
-; How many of those slots CLEAR_OBJ will disable.
-MAX_SHOW_OBJ_SPLIT_SPRITES = $4
+; The normal update queue holds at most 36 sprites. Reserve the final 16
+; hardware slots for show.obj, enough for a full 160x168 AGI image.
+MAX_SHOW_OBJ_SPLIT_SPRITES = 16
+SHOW_OBJ_ATTRIBUTE_ADDRESS = $20000 - MAX_SHOW_OBJ_SPLIT_SPRITES * 8
 
 ; VRAM addresses >> 5, one 16-bit entry per Vera slot. Filled by C;
 ; written here as sprite attrs 0–1.
-_b11ShowObjSpriteAddressShifted: .res 2 * MAX_SPRITES_ROW_OR_COLUMN_SIZE
+_b11ShowObjSpriteAddressShifted: .res 2 * MAX_SHOW_OBJ_SPLIT_SPRITES
 ; Sprite attr 7: H-size << 6 | W-size << 4 | palette. Packed in C.
 _b11ShowObjSprAttr7: .byte $0
-; Pixel position of slot 0. Extra slots step X by SPR_SIZE_64.
+; Pixel position of the first source piece.
 _b11ShowObjX: .word $0
 _b11ShowObjY: .byte $0
-; Number of Vera slots C allocated. ASL'd below into a byte index.
+; Number of pieces, columns, and horizontal hardware flip.
 _b11VeraSlots: .byte $0
+.export _b11ShowObjColumns, _b11ShowObjFlip
+_b11ShowObjColumns: .byte $0
+_b11ShowObjFlip: .byte $0
+showObjStartX: .word $0
+showObjColumn: .byte $0
+showObjAddressBytes: .byte $0
 
 
 ; Program the show.obj sprite attributes from the C globals.
 ; Entered via b6SetAndWaitForIrqState(SHOW_OBJ).
 b11ShowObjIrqHandler:
-; VERA port 0 at $1FFE0, increment 1 — walk attrs byte by byte.
-SET_VERA_ADDRESS_IMMEDIATE SHOW_OBJ_ATTRIBUTE_ADDRESS, #$0,#$1
-
-; Slot count is a count of 16-bit addresses; double it so CPY can
-; compare against Y stepping 2 bytes at a time through the table.
 lda _b11VeraSlots
+beq @return
+cmp #MAX_SHOW_OBJ_SPLIT_SPRITES + 1
+bcs @return
 asl
-sta _b11VeraSlots
+sta showObjAddressBytes
+lda _b11ShowObjColumns
+beq @return
+lda _b11ShowObjX
+sta showObjStartX
+lda _b11ShowObjX + 1
+sta showObjStartX + 1
+stz showObjColumn
+bra @start
+@return:
+rts
+@start:
+SET_VERA_ADDRESS_IMMEDIATE SHOW_OBJ_ATTRIBUTE_ADDRESS, #$0,#$1
 
 ldy #$0
 @slotsLoop:
@@ -50,8 +66,10 @@ sta VERA_data0
 lda _b11ShowObjY
 sta VERA_data0
 stz VERA_data0
-; Attr 6: $0C = enabled, 4bpp, z-depth on top.
-lda #$C
+; Attr 6: enabled on top, preserving horizontal mirror.
+lda _b11ShowObjFlip
+and #1
+ora #$C
 sta VERA_data0
 ; Attr 7: size bits + palette from C.
 lda _b11ShowObjSprAttr7
@@ -61,10 +79,36 @@ sta VERA_data0
 iny
 iny
 
-cpy _b11VeraSlots
+cpy showObjAddressBytes
 beq @end
 
-; Next split slot sits SPR_SIZE_64 pixels to the right.
+inc showObjColumn
+lda showObjColumn
+cmp _b11ShowObjColumns
+bne @nextColumn
+stz showObjColumn
+lda showObjStartX
+sta _b11ShowObjX
+lda showObjStartX + 1
+sta _b11ShowObjX + 1
+clc
+lda _b11ShowObjY
+adc #SPR_SIZE_64
+sta _b11ShowObjY
+bra @slotsLoop
+
+@nextColumn:
+lda _b11ShowObjFlip
+beq @forward
+sec
+lda _b11ShowObjX
+sbc #SPR_SIZE_64
+sta _b11ShowObjX
+lda _b11ShowObjX + 1
+sbc #0
+sta _b11ShowObjX + 1
+bra @slotsLoop
+@forward:
 clc
 lda _b11ShowObjX
 adc #SPR_SIZE_64
@@ -73,7 +117,7 @@ lda _b11ShowObjX + 1
 adc #$0
 sta _b11ShowObjX + 1
 
-bra @slotsLoop
+jmp @slotsLoop
 
 @end:
 rts
