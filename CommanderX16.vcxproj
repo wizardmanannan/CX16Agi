@@ -32,7 +32,7 @@
     <None Include="src\spriteIrqHandler.s" />
     <None Include="src\spriteMemoryManagerAsm.s" />
     <None Include="src\viewAsm.s" />
-    <None Include="src\x16.inc" />
+    <None Include="src\x16.s" />
     <None Include="test.bat" />
     <None Include="tools\New folder\DivisionTableCreater\DivisionTableCreater\bin\Debug\net7.0\DIV31.BIN" />
     <None Include="tools\New folder\DivisionTableCreater\DivisionTableCreater\bin\Debug\net7.0\DIV32.BIN" />

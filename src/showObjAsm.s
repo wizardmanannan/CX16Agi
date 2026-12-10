@@ -1,4 +1,4 @@
-.include "x16.inc"
+.include "x16.s"
 
 .ifndef SHOWOBJ_INC
 SHOWOBJ_INC = 1
