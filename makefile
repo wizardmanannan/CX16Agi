@@ -217,6 +217,7 @@ SOURCES := $(wildcard $(SRCDIR)/*.c)
 SOURCES += $(wildcard $(SRCDIR)/*.C)
 SOURCES += $(SRCDIR)/main.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
+SOURCES += $(SRCDIR)/load/volume/stagedRead.s
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
@@ -291,10 +292,10 @@ vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -o $@ $<
 
-vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
+vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume
 
 $(TARGETOBJDIR)/%.o: %.s | $(TARGETOBJDIR)
-	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
 
 vpath %.asm $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
 

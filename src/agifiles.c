@@ -25,10 +25,11 @@
 
 #pragma rodata-name (push, "BANKRAM06")
 const char B6_OPEN_FLAGS[] = ",S,R";
-const char B6_FILE_AND_FLAGS[] = "%s%s";
 const char B6_FILE_FLAGS[] = "rb";
 const char B6_NO_FILE[] = "no file : % s.\n";
 static const char B6_INVALID_DIR[] = "Invalid directory file: %s.\n";
+static const char B6_INVALID_VOL[] = "Invalid VOL header: %s.\n";
+static const char B6_INVALID_PAYLOAD[] = "Invalid VOL payload: %s.\n";
 const char B6_LOG_DIR[] = "logdir";
 const char B6_PIC_DIR[] = "picdir";
 const char B6_VIEW_DIR[] = "viewdir";
@@ -110,21 +111,30 @@ void printMessagesFromOffsets(AGIFile* AGIData)
 #pragma code-name (push, "BANKRAM06")
 byte b6Cbm_openForSeeking(const char* fileName)
 {
-	byte lfn = SEQUENTIAL_LFN;
+	/* agi.cx16.spritedebug is the longest built-in name. */
+	enum { maxNameLength = 20 };
+	char fileNameAndFlags[maxNameLength + sizeof B6_OPEN_FLAGS];
+	byte length;
+	byte openError;
 
-	char fileNameAndFlags[FILE_NAME_SIZE + 4];
-	byte sec_addr = FILE_OPEN_ADDRESS;
-
-	sprintf(&fileNameAndFlags[0], B6_FILE_AND_FLAGS, &fileName[0], B6_OPEN_FLAGS);
+	for (length = 0; length <= maxNameLength; ++length) {
+		if ((fileNameAndFlags[length] = fileName[length]) == '\0')
+			break;
+	}
+	if (length > maxNameLength)
+		return 0;
+	memcpy(fileNameAndFlags + length, B6_OPEN_FLAGS, sizeof B6_OPEN_FLAGS);
 
 #ifdef VERBOSE
 	printf("Attempting to load file %s", fileNameAndFlags);
 #endif // VERBOSE
 
 
-	cbm_open(lfn, FILE_DEVICE, sec_addr, fileNameAndFlags);
+	openError = cbm_open(SEQUENTIAL_LFN, FILE_DEVICE, FILE_OPEN_ADDRESS, fileNameAndFlags);
+	if (openError == 5)
+		cbm_close(SEQUENTIAL_LFN); /* The KERNAL reserved the LFN before trying the device. */
 
-	return lfn;
+	return openError ? 0 : SEQUENTIAL_LFN;
 }
 
 int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
@@ -346,49 +356,67 @@ void b6InitFiles()
 	b6LoadAGIDirs();
 }
 
-byte* b6ReadFileContentsIntoBankedRam(int size, byte* bank)
+B6ResourceLoadStatus b6ResourceLoadStatus;
+
+#ifdef __CC65__
+#include "load/volume/read.h"
+
+#pragma code-name (push, "CODE")
+boolean b6VolumeReadError(void)
 {
-	byte* result;
-	int i;
-	int copySize;
-	int debug;
-	result = b10BankedAlloc(size, bank);
-	memsetBanked(result, 0, size, *bank);
-#ifdef VERBOSE
-	printf("Attempting to code data of size %d to %p\n", size, result);
-#endif
-
-	for (i = 0; i < size; i = i + LOCAL_WORK_AREA_SIZE)
-	{
-		if (i + LOCAL_WORK_AREA_SIZE > size)
-		{
-			copySize = size - i;
-
-#ifdef VERBOSE
-			printf("CopySize is %d, size is %d and i is %d \n", copySize, size, i);
-#endif
+	b6ResourceLoadStatus = B6_RESOURCE_LOAD_READ_ERROR;
+	return FALSE;
+}
+#pragma code-name (pop)
+#else
+static boolean b6ReadExactly(byte* buffer, unsigned int size)
+{
+	int count;
+	while (size) {
+		count = cbm_read(SEQUENTIAL_LFN, buffer, size);
+		if (count <= 0 || (unsigned int)count > size) {
+			b6ResourceLoadStatus = B6_RESOURCE_LOAD_READ_ERROR;
+			return FALSE;
 		}
-		else
-		{
-			copySize = LOCAL_WORK_AREA_SIZE;
-#ifdef VERBOSE
-			printf("CopySize is %d\n", copySize);
-#endif
-		}
-
-		cbm_read(SEQUENTIAL_LFN, &GOLDEN_RAM[LOCAL_WORK_AREA_START], copySize);
-
-#ifdef VERBOSE
-		printf("result + i %p. i %d\n", result + i, i);
-#endif
-		memCpyBanked(result + i, &GOLDEN_RAM[LOCAL_WORK_AREA_START], *bank, copySize);
+		buffer += count;
+		size -= count;
 	}
+	return TRUE;
+}
 
-#ifdef VERBOSE
-	memCpyBanked(&debug, &result[0], *bank, 1);
-	printf("Data is in bank %d at address %p and the first byte is %p and the size is %d \n", *bank, &result[0], debug, size);
-#endif // VERBOSE
+static boolean b6ReadStagedVolume(byte* destination, byte bank, unsigned int size)
+{
+	while (size) {
+		unsigned int chunk = size > LOCAL_WORK_AREA_SIZE ? LOCAL_WORK_AREA_SIZE : size;
+		if (!b6ReadExactly(GOLDEN_RAM_WORK_AREA, chunk))
+			return FALSE;
+		memCpyBanked(destination, GOLDEN_RAM_WORK_AREA, bank, chunk);
+		destination += chunk;
+		size -= chunk;
+	}
+	return TRUE;
+}
+#endif
 
+static byte* b6ReadFileContentsIntoBankedRam(unsigned int size, byte* bank)
+{
+	byte *result;
+
+	if (!size)
+		return NULL;
+	if (size > LARGE_SIZE) {
+		b6ResourceLoadStatus = B6_RESOURCE_LOAD_CAPACITY_LIMIT;
+		return NULL;
+	}
+	result = b10TryBankedAlloc((int)size, bank);
+	if (!result) {
+		b6ResourceLoadStatus = B6_RESOURCE_LOAD_NO_MEMORY;
+		return NULL;
+	}
+	if (!b6ReadStagedVolume(result, *bank, size)) {
+		b10BankedDealloc(result, *bank);
+		return NULL;
+	}
 	return result;
 }
 
@@ -432,93 +460,46 @@ byte* b6ReadFileContentsIntoBankedRam(int size, byte* bank)
 //	}
 //}
 
-unsigned int b6GetPositionOfFirstMessage(AGIFile* AGIData)
+#pragma code-name (push, "CODE")
+static boolean decodeLogicMessages(byte* section, unsigned int size, unsigned int tableSize, byte bank)
 {
-	return AGIData->noMessages * NO_BYTES_PER_MESSAGE;
-}
+	unsigned int i, offset, lastOffset = 0;
+	byte key = 0;
+	boolean valid = TRUE;
+#ifdef __CX16__
+	byte previousBank = RAM_BANK;
+	RAM_BANK = bank;
+#else
+	(void)bank;
+#endif
 
-boolean b6SeekAndCheckSignature(char* fileName, AGIFilePosType* location)
-{
-	boolean result = TRUE, signatureValidationPassed;
-	const byte EXPECT_SIG_1 = 0x12;
-	const byte EXPECTED_SIG_2 = 0x34;
-
-	byte currentByte;
-
-#ifdef VERBOSE_DISPLAY_MESSAGES
-	printf("----Attempting to open %s for seeking data\n", fileName);
-#endif // VERBOSE_DISPLAY_MESSAGES
-
-	b6Cx16_fseek(FILE_OPEN_ADDRESS, location->filePos);
-
-	cbm_read(SEQUENTIAL_LFN, &currentByte, 1);
-	signatureValidationPassed = currentByte == 0x12;
-
-	cbm_read(SEQUENTIAL_LFN, &currentByte, 1);
-	signatureValidationPassed = signatureValidationPassed & currentByte == 0x34;
-
-	if (!signatureValidationPassed) {  /* All AGI data files start with 0x1234 */
-#ifdef VERBOSE
-		printf("Fail Sig. Validation %s.\n", location->fileNum);
-#endif // VERBOSE
-		result = FALSE;
+	/* AGI offsets are relative to the two-byte size preceding the table. */
+	for (i = tableSize; i < size; ++i) {
+		section[i] ^= avisDurgan[key];
+		if (!section[i])
+			lastOffset = i + 2;
+		if (++key == sizeof avisDurgan)
+			key = 0;
 	}
-
-#ifdef VERBOSE
-	printf("PS\n");
-#endif // VERBOSE
-
-	return result;
-}
-
-byte b6SeekAndReadLogicIntoMemory(AGIFile* AGIData, int resType)
-{
-	byte currentByte, bank;
-	unsigned char byte1, byte2, volNum;
-
-
-	cbm_read(SEQUENTIAL_LFN, &currentByte, 1);
-	volNum = currentByte;
-
-	cbm_read(SEQUENTIAL_LFN, &currentByte, 1);
-	byte1 = currentByte;
-
-	cbm_read(SEQUENTIAL_LFN, &currentByte, 1);
-	byte2 = currentByte;
-
-	AGIData->totalSize = (unsigned int)(byte1)+(unsigned int)(byte2 << 8);
-
-	if (resType == LOGIC)
-	{
-#ifdef VERBOSE
-		printf("volNum:%d byte1:%p, byte2:%p, size:%d\n", volNum, byte1, byte2, (unsigned int)(byte1)+(unsigned int)(byte2 << 8));
-#endif // VERBOSE
-		cbm_read(SEQUENTIAL_LFN, &currentByte, 1);
-		byte1 = currentByte;
-
-		cbm_read(SEQUENTIAL_LFN, &currentByte, 1);
-		byte2 = currentByte;
-
-		AGIData->codeSize = byte1 + byte2 * 256;
-
-		AGIData->code = b6ReadFileContentsIntoBankedRam(AGIData->codeSize, &bank);
+	for (i = 0; i < tableSize; i += NO_BYTES_PER_MESSAGE) {
+		word address;
+		offset = section[i] | ((unsigned int)section[i + 1] << 8);
+		if (!offset)
+			continue;
+		if (offset < tableSize + 2 || offset > lastOffset) {
+			valid = FALSE;
+			break;
+		}
+		address = (word)(uintptr_t)(section + (offset - 2));
+		section[i] = (byte)address;
+		section[i + 1] = (byte)(address >> 8);
 	}
-	else
-	{
-		AGIData->code = b6ReadFileContentsIntoBankedRam(AGIData->totalSize, &bank);
-	}
-	return bank;
-
+#ifdef __CX16__
+	RAM_BANK = previousBank;
+#endif
+	return valid;
 }
-
-
-
-//https://www.liquisearch.com/what_is_avis_durgan
-void b6XOrAvisDurgan(byte* toXOR, unsigned int* avisPos)
-{
-	*toXOR ^= avisDurgan[*avisPos];
-	*avisPos = (*avisPos + 1) % 11;
-}
+#pragma code-name (pop)
 
 /**************************************************************************
 ** loadAGIFile
@@ -536,18 +517,21 @@ void b6XOrAvisDurgan(byte* toXOR, unsigned int* avisPos)
 ** In both cases the format that is easier to deal with is returned.
 **************************************************************************/
 
-void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
+static boolean b6LoadVolume(int resType, AGIFilePosType* location, AGIFile* AGIData, boolean fatal)
 {
-#define SEPARATOR 0
-
-	unsigned int avisPos = 0, i, j = 0, k = 1, bufferSize = 0, offset;
-	unsigned char byte1, byte2;
-	byte lfn;
+	unsigned int codeSize, messageSize, tableSize;
+	byte header[5];
 	byte* wholeMessageSectionData;
-	byte** offsetPointer;
-	boolean lastCharacterSeparator = TRUE;
+	boolean payloadFailure = FALSE;
 	char fileName[FILE_NAME_SIZE];
 
+	b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_RESOURCE;
+	fileName[0] = '\0';
+	if (!AGIData)
+		goto failedBeforeOpen;
+	memset(AGIData, 0, sizeof *AGIData);
+	if (!location || (unsigned int)resType > SOUND)
+		goto failedBeforeOpen;
 #ifdef VERBOSE
 		printf("Attempting to load resource %d from location %d file %d\n", resType, location->filePos, location->fileNum);
 #endif // VERBOSE
@@ -556,8 +540,11 @@ void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 #ifdef VERBOSE
 			printf("Could not find requested AGI file, as the filePos is empty.\n");
 #endif // VERBOSE
-		exit(0);
+		b6ResourceLoadStatus = B6_RESOURCE_LOAD_MISSING_RESOURCE;
+		goto failedBeforeOpen;
 	}
+	if (location->fileNum > 15 || location->filePos > EMPTY)
+		goto failedBeforeOpen;
 
 	sprintf(&fileName[0], B6_VOL, location->fileNum);
 
@@ -577,11 +564,38 @@ void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 		}
 #endif // VERBOSE
 
-	lfn = b6Cbm_openForSeeking(&fileName[0]);
+	if (!b6Cbm_openForSeeking(&fileName[0])) {
+		b6ResourceLoadStatus = B6_RESOURCE_LOAD_MISSING_VOLUME;
+		goto failedBeforeOpen;
+	}
+	if (b6Cx16_fseek(FILE_OPEN_ADDRESS, location->filePos)) {
+		b6ResourceLoadStatus = B6_RESOURCE_LOAD_READ_ERROR;
+		goto failed;
+	}
+	if (!b6ReadExactly(header, sizeof header) || header[0] != 0x12 || header[1] != 0x34)
+		goto failed;
 
-	b6SeekAndCheckSignature(&fileName[0], location);
-
-	AGIData->codeBank = b6SeekAndReadLogicIntoMemory(AGIData, resType);
+	payloadFailure = TRUE;
+	AGIData->totalSize = header[3] | ((unsigned int)header[4] << 8);
+	codeSize = AGIData->totalSize;
+	if (resType == LOGIC) {
+		if (codeSize < 5 || !b6ReadExactly(header, 2))
+			goto failed;
+		AGIData->codeSize = header[0] | ((unsigned int)header[1] << 8);
+		if (AGIData->codeSize > codeSize - 5)
+			goto failed;
+		messageSize = codeSize - AGIData->codeSize - 5;
+		if (messageSize > LARGE_SIZE) {
+			b6ResourceLoadStatus = B6_RESOURCE_LOAD_CAPACITY_LIMIT;
+			goto failed;
+		}
+		codeSize = AGIData->codeSize;
+	}
+	else
+		AGIData->codeSize = codeSize;
+	AGIData->code = b6ReadFileContentsIntoBankedRam(codeSize, &AGIData->codeBank);
+	if (!AGIData->code)
+		goto failed;
 
 #ifdef VERBOSE
 		printf("Loaded resource type %d into bank %d address %p size %d\n", resType, AGIData->codeBank, AGIData->code, AGIData->totalSize);
@@ -589,70 +603,24 @@ void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 
 
 	if (resType == LOGIC) {
-		cbm_read(SEQUENTIAL_LFN, &byte1, 1);
-		AGIData->noMessages = byte1;
-
-		cbm_read(SEQUENTIAL_LFN, &byte1, 1);
-		cbm_read(SEQUENTIAL_LFN, &byte2, 1);
-
-		wholeMessageSectionData = b6ReadFileContentsIntoBankedRam(AGIData->totalSize - AGIData->codeSize - 5, &AGIData->messageBank);
+		if (!b6ReadExactly(header, 3))
+			goto failed;
+		AGIData->noMessages = header[0];
+		tableSize = AGIData->noMessages * NO_BYTES_PER_MESSAGE;
+		if (AGIData->noMessages ?
+			(tableSize > messageSize || (header[1] | ((unsigned int)header[2] << 8)) != messageSize + 2) :
+			messageSize != 0)
+			goto failed;
+		if (!messageSize)
+			goto done;
+		wholeMessageSectionData = b6ReadFileContentsIntoBankedRam(messageSize, &AGIData->messageBank);
+		if (!wholeMessageSectionData)
+			goto failed;
 		AGIData->messagePointers = (byte**)&wholeMessageSectionData[0];
 
-		AGIData->messageData = &wholeMessageSectionData[b6GetPositionOfFirstMessage(AGIData)];
-
-#ifdef VERBOSE
-		printf("\nTrying to iterate from %d to %d\n", getMessageSectionSize);
-#endif
-		offsetPointer = AGIData->messagePointers;
-
-		for (i = 0; i < getMessageSectionSize; i = i + LOCAL_WORK_AREA_SIZE) {
-			if (i + LOCAL_WORK_AREA_SIZE < getMessageSectionSize)
-			{
-				bufferSize = LOCAL_WORK_AREA_SIZE;
-			}
-			else
-			{
-				bufferSize = (getMessageSectionSize - i);
-			}
-
-			memCpyBanked(&GOLDEN_RAM_WORK_AREA[0], &AGIData->messageData[i], AGIData->messageBank, bufferSize);
-			for (j = 0; j < bufferSize; j++)
-			{
-				b6XOrAvisDurgan(&GOLDEN_RAM_WORK_AREA[j], &avisPos);
-
-
-#ifdef VERBOSE_DISPLAY_MESSAGES_PRE_COPY_BACK
-				printf("%c", GOLDEN_RAM_WORK_AREA[j]);
-				if (!GOLDEN_RAM_WORK_AREA[j]) {
-					printf("\n");
-				}
-#endif 
-
-				if (lastCharacterSeparator)
-				{
-					lastCharacterSeparator = FALSE;
-
-					offset = (unsigned int)&AGIData->messageData[i + j];
-					 memCpyBanked(offsetPointer, &offset, AGIData->messageBank, 2);
-					
-					do
-					{
-#ifdef VERBOSE_DISPLAY_OFFSETS
-
-						printf("%d offsetPointer is %p and offsetPointer == true is %d \n", k, offset, offset > 0 == TRUE);
-						k++;
-#endif // VERBOSE_DISPLAY_OFFSETS
-						offsetPointer++;
-
-						memCpyBanked(&offset, offsetPointer, AGIData->messageBank, 2);
-
-					} while (offset == 0 && offsetPointer < (byte**)&AGIData->messageData[0]); //So that null message offsets are skipped
-				}
-
-				lastCharacterSeparator = GOLDEN_RAM_WORK_AREA[j] == SEPARATOR;
-			}
-			memCpyBanked(&AGIData->messageData[i], &GOLDEN_RAM_WORK_AREA[0], AGIData->messageBank, bufferSize);
-		}
+		AGIData->messageData = wholeMessageSectionData + tableSize;
+		if (!decodeLogicMessages(wholeMessageSectionData, messageSize, tableSize, AGIData->messageBank))
+			goto failed;
 
 #ifdef VERBOSE_DISPLAY_MESSAGES
 		printMessages(AGIData);
@@ -720,11 +688,40 @@ void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 		printf("Now closing the file\n");
 #endif // VERBOSE
 
-	cbm_close(lfn);
+done:
+	cbm_close(SEQUENTIAL_LFN);
 #ifdef VERBOSE
 	//printf("File closed");
 #endif // VERBOSE
+	b6ResourceLoadStatus = B6_RESOURCE_LOAD_OK;
+	return TRUE;
 
+failed:
+	cbm_close(SEQUENTIAL_LFN);
+	if (AGIData->messagePointers)
+		b10BankedDealloc((byte*)AGIData->messagePointers, AGIData->messageBank);
+	if (AGIData->code)
+		b10BankedDealloc(AGIData->code, AGIData->codeBank);
+	memset(AGIData, 0, sizeof *AGIData);
+
+failedBeforeOpen:
+	if (fatal) {
+		if (b6ResourceLoadStatus == B6_RESOURCE_LOAD_MISSING_RESOURCE)
+			exit(0);
+		printf(payloadFailure ? B6_INVALID_PAYLOAD : B6_INVALID_VOL, fileName);
+		exit(EXIT_FAILURE);
+	}
+	return FALSE;
+}
+
+boolean b6TryLoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
+{
+	return b6LoadVolume(resType, location, AGIData, FALSE);
+}
+
+void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
+{
+	b6LoadVolume(resType, location, AGIData, TRUE);
 }
 #pragma code-name (pop)
 
