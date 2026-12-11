@@ -28,6 +28,7 @@ const char B6_OPEN_FLAGS[] = ",S,R";
 const char B6_FILE_AND_FLAGS[] = "%s%s";
 const char B6_FILE_FLAGS[] = "rb";
 const char B6_NO_FILE[] = "no file : % s.\n";
+static const char B6_INVALID_DIR[] = "Invalid directory file: %s.\n";
 const char B6_LOG_DIR[] = "logdir";
 const char B6_PIC_DIR[] = "picdir";
 const char B6_VIEW_DIR[] = "viewdir";
@@ -127,7 +128,9 @@ byte b6Cbm_openForSeeking(const char* fileName)
 }
 
 int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
-	int8_t result = 0, status = 0, chkin = 0;
+	unsigned char openError;
+	char status[41];
+	int length;
 #define SETNAM 0xFFBD
 	static struct cmd {
 		char p;
@@ -142,7 +145,7 @@ int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
 #endif
 
 	// open command channel to DOS and send P command.
-	// P u8 u32 (no spaces) u8 is LFN to seek(), and u32 = offset.
+	// P u8 u32 (no spaces): secondary address and little-endian offset.
 	cmd.p = 'p';
 	cmd.lfn = channel;
 	cmd.offset = offset;
@@ -154,13 +157,19 @@ int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
 	__asm__("ldx #<%v", cmd);
 	__asm__("ldy #>%v", cmd);
 	__asm__("jsr %w", SETNAM);
-	cbm_k_setlfs(15, 8, 15);
-	cbm_k_open(); // this sends the CMD bytes..
-
-	cbm_k_close(15); // close the command channel
-
-	return 0;
-	// TODO: ERROR HANDLING!!!!!
+	cbm_k_setlfs(15, FILE_DEVICE, 15);
+	openError = cbm_k_open();
+	if (openError) {
+		// Device-not-present leaves a logical file entry in the KERNAL.
+		if (openError == 5)
+			cbm_k_close(15);
+		return -1;
+	}
+	// OPEN reports transport errors. DOS returns the command result on 15.
+	length = cbm_read(15, status, sizeof status);
+	cbm_k_close(15);
+	return length < 4 || status[0] != '0' || status[1] != '0' ||
+		status[2] != ',' || status[length - 1] != 0x0d ? -1 : 0;
 }
 
 /***************************************************************************
@@ -172,32 +181,24 @@ int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
 void b6LoadAGIDir(int dirNum, const char* fName, int* count)
 {
 	FILE* fp;
-	unsigned char byte1, byte2, byte3;
-	unsigned char address[4] = { 0,0,0,0 };
+	int byte1, byte2, byte3;
 	AGIFilePosType tempPos;
-	int value;
 
 	if ((fp = fopen(fName, B6_FILE_FLAGS)) == NULL) {
 		printf(B6_NO_FILE, fName);
 		exit(0);
 	}
 
-	while (!feof(fp)) {
-		byte1 = fgetc(fp);
-		byte2 = fgetc(fp);
-		byte3 = fgetc(fp);
+	while ((byte1 = fgetc(fp)) != EOF) {
+		if (*count >= NO_DIRECTORY_ENTRYS ||
+			(byte2 = fgetc(fp)) == EOF || (byte3 = fgetc(fp)) == EOF) {
+			goto invalidDirectory;
+		}
 
 		tempPos.fileNum = ((byte1 & 0xF0) >> 4);
-
-		address[3] = 0;
-		address[2] = byte1 & 0x0F;
-		address[1] = byte2;
-		address[0] = byte3;
-
-
-		memcpy(&tempPos.filePos, &address[0], 4);
-
-		value = tempPos.filePos;
+		/* An all-FF record still occupies its ID and decodes to EMPTY. */
+		tempPos.filePos = ((unsigned long)(byte1 & 0x0F) << 16) |
+			((unsigned int)byte2 << 8) | byte3;
 
 		switch (dirNum) {
 		case 0:
@@ -238,7 +239,16 @@ void b6LoadAGIDir(int dirNum, const char* fName, int* count)
 		(*count)++;
 	}
 
+	if (ferror(fp)) {
+		goto invalidDirectory;
+	}
 	fclose(fp);
+	return;
+
+invalidDirectory:
+	fclose(fp);
+	printf(B6_INVALID_DIR, fName);
+	exit(EXIT_FAILURE);
 }
 
 /***************************************************************************
