@@ -216,6 +216,7 @@ override PROGRAM := $(PROGRAM).$(TARGETLIST)
 SOURCES := $(wildcard $(SRCDIR)/*.c)
 SOURCES += $(wildcard $(SRCDIR)/*.C)
 SOURCES += $(SRCDIR)/main.s
+SOURCES += $(SRCDIR)/bankedCopy.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
