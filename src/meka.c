@@ -186,6 +186,7 @@ void b6Interpret()
     flag[2] = FALSE;   //The player has issued a command line
     flag[4] = FALSE;   //The 'said' command has accepted the input
     b7PollKeyboard();
+    b6DismissLoadingScreen();
     //if (controlMode == PROGRAM_CONTROL)
     //   dirnOfEgo = var[6];
     //else
@@ -223,7 +224,7 @@ void b6Interpret()
         flag[2] = FALSE;
         var[9] = 0;
 
-        if (!hasEnteredNewRoom)
+        if (!hasEnteredNewRoom && !loadingScreenInputBlocked)
         {
             flag[5] = 0;
         }
@@ -339,6 +340,7 @@ void b6Initialise()
     b6TellMeTheAddressPlease();
     bFInitPaletteManager();
     b1InitControllers();
+    b6DisplayLoadingScreen();
 }
 
 
@@ -381,6 +383,10 @@ void main()
 #endif // VERBOSE
             b6Interpret();
             mainLoopCounter++;
+            if (loadingScreenInputBlocked && !loadingScreenDisplayed) {
+                b6PresentLoadedFrame(screenMode == AGI_TEXT ? PRESENT_TEXT : NORMAL);
+                flag[5] = FALSE;
+            }
         }
     }
 }

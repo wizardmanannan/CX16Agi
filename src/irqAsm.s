@@ -217,6 +217,7 @@ SHOW_OBJ = 8
 CLEAR_OBJ = 9
 SET_BACKGROUND = 10
 HIGHLIGHT_INVENTORY_ROW = 11
+IRQ_CMD_PRESENT_TEXT = 12
 
 
 LAYER_0_1_SPRITES_ENABLE = $71
@@ -254,6 +255,8 @@ sta RAM_BANK
 jsr bBSoundHandler
 
 @handleDisplayInputLine:
+lda _loadingScreenInputBlocked
+bne @checkMainLoopCounter
 lda #PARSER_BANK
 sta RAM_BANK
 jsr b7HandleInputLine
@@ -309,9 +312,14 @@ jmp @resetSetIrqState
 
 @normal:
 lda #LAYER_0_1_SPRITES_ENABLE
+ldy #IRQ_CMD_NORMAL
+bra @setGraphicsVideo
+@prepareGraphics:
+lda #LAYER_0_1_SPRITES_DISABLE
+ldy #IRQ_CMD_BLACKSCREEN
+@setGraphicsVideo:
 sta VERA_dc_video
-lda #IRQ_CMD_NORMAL
-sta currentIrqState
+sty currentIrqState
 
 lda #DISPLAY_SCALE_GRAPHICS
 sta VERA_dc_hscale
@@ -331,6 +339,10 @@ bra @resetSetIrqState
 
 @textOnly:
 lda #LAYER_0_SPRITES_DISABLE_1_ENABLE
+bra @setTextVideo
+@prepareText:
+lda #LAYER_0_1_SPRITES_DISABLE
+@setTextVideo:
 sta VERA_dc_video
 
 ; lda #$FF
@@ -342,6 +354,9 @@ lda #DISPLAY_SCALE_TEXT_V
 sta VERA_dc_vscale
 
 
+lda sendIrqCommand
+cmp #IRQ_CMD_PRESENT_TEXT
+beq @resetSetIrqState
 lda _b3TextModeTileByte
 jsr _b3InitLayer1Mapbase
 lda #TILE_BYTE_2
@@ -411,9 +426,12 @@ jmp (default_irq_vector)
 .addr @clearObj
 .addr @setBackground
 .addr @highlightInventoryRow
+.addr @textOnly
+.addr @prepareText
+.addr @prepareGraphics
 
 
-@jmpTableBank: .byte $0, $0, TEXT_BANK, $0, TEXT_BANK, $0,$0,$0,$0,$0,GRAPHICS_BANK,OBJECT_BANK ;In order of IRQ_CMDS
+@jmpTableBank: .byte $0, $0, TEXT_BANK, $0, TEXT_BANK, $0,$0,$0,$0,$0,GRAPHICS_BANK,OBJECT_BANK,TEXT_BANK,TEXT_BANK,$0 ;In order of IRQ_CMDS
 @previousRamBank: .byte $0
 
 .endif ; IRQ_INC

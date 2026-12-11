@@ -25,6 +25,7 @@
     .include "objectAsm.s"
     .include "stringFormatAsm.s"
     .include "timerAsm.s"
+    .include "loadingScreen/lifecycle/state.s"
     
     .export _executeLogic
     .export _b6InitInterpreter

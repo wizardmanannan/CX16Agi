@@ -3,10 +3,11 @@
 #include "irq.h"
 #include "textLayer.h"
 
-extern boolean loadingScreenDisplayed;
+#include "loadingScreen/lifecycle/state.h"
 
 #pragma wrapped-call (push, trampoline, LOADING_SCREEN_CODE_BANK)
-void b6DisplayLoadingScreen();
-void b6DismissLoadingScreen();
+void b6DisplayLoadingScreen(void);
+void b6DismissLoadingScreen(void);
+void b6PresentLoadedFrame(IRQ_COMMAND state);
 #pragma wrapped-call (pop)
 #endif

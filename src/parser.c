@@ -10,6 +10,7 @@
 #define  PROGRAM_CONTROL  1
 
 #include "parser.h"
+#include "loadingScreen.h"
 
 #define NUM_STRINGS 12
 #define STRING_LENGTH 40
@@ -188,6 +189,15 @@ void b7PollKeyboard()
 	flag[2] = FALSE;
 	flag[4] = FALSE;
 	var[9] = 0;
+	if (loadingScreenInputBlocked) {
+		lastKey = 0;
+		strPos = 0;
+		b7CurrentInputStr[0] = 0;
+		do {
+			GET_IN(ch);
+		} while (ch);
+		return;
+	}
 
 	//b1ProcessString(temp, PARSER_BANK, outputString );
 	gx = 0;
