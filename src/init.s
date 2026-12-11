@@ -5,7 +5,7 @@ INIT_INC =1
 .include "debug.s"
 .include "irqAsm.s"
 .include "graphicsAsm.s"
-.include "x16.inc"
+.include "x16.s"
 
 ; Import required C variables
 .import _logicEntryAddressesLow

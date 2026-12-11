@@ -1,6 +1,5 @@
 #include "helpers.h"
 //#define VERBOSE
-//#define VERBOSE_CPY_CHECK
 //#define VERBOSE_MEMSET_CHECK
 
 boolean debugStop = FALSE;
@@ -186,26 +185,13 @@ void strCpyBankedBetween(byte* dest, byte bankDst, byte* src, byte bankSrc)
 	memCpyBankedBetween(dest, bankDst, src, bankSrc, strLenBanked(src, bankSrc) + 1);
 }
 
-void* memCpyBanked(byte* dest, byte* src, byte bank, size_t len)
-{
-	byte previousRamBank = RAM_BANK;
-	void* returnVal;
-
-	RAM_BANK = bank;
-
-	returnVal = memcpy(dest, src, len);
-
 #ifdef VERBOSE_CPY_CHECK
-	if (enableHelpersDebugging)
-	{
-		printf("Attempting to copy to %p from %p on bank %p length %d and the first byte is %p\n", dest, src, bank, len, *src);
-	}
-#endif 
-
-	RAM_BANK = previousRamBank;
-
-	return returnVal;
+void bankedCopyVerbose(byte* dest, byte* src, byte bank, size_t len)
+{
+	printf("Attempting to copy to %p from %p on bank %u length %u and the first byte is %u\n",
+		(void*)dest, (void*)src, (unsigned)bank, len, (unsigned)*src);
 }
+#endif
 
 void memsetBanked(void* _Dst, int _Val, size_t _Size, byte bank)
 {
@@ -216,23 +202,6 @@ void memsetBanked(void* _Dst, int _Val, size_t _Size, byte bank)
 	memset(_Dst, _Val, _Size);
 
 	RAM_BANK = previousRamBank;
-}
-
-void memCpyBankedBetween(byte* dest, byte bankDst, byte* src, byte bankSrc, size_t len)
-{
-#define BUFFER_SIZE 50
-	int i;
-	int copyAmount = 0;
-	byte buffer[BUFFER_SIZE];
-
-	for (i = 0; i < len; i += BUFFER_SIZE)
-	{
-		copyAmount = (i + BUFFER_SIZE <= len) ? BUFFER_SIZE : len - i;
-
-		memCpyBanked(buffer, src + i, bankSrc, copyAmount);
-		memCpyBanked(dest + i, buffer, bankDst, copyAmount);
-	}
-
 }
 
 void copyStringFromBanked(char* src, char* dest, int start, int chunk, byte sourceBank, boolean convertFromAsciiByteToPetscii)

@@ -1,5 +1,5 @@
-.include "x16.inc"
-.include "x16.inc"
+.include "x16.s"
+.include "x16.s"
 
 ; This code is an assembly language implementation of various logic commands,
 ; functions, and macros for a game engine.

@@ -1,4 +1,4 @@
-.include "x16.inc"
+.include "x16.s"
 
 .ifndef STATUSBAR_INC
 STATUSBAR_INC = 1
