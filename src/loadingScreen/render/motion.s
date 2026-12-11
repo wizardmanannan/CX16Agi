@@ -1,0 +1,102 @@
+; Advance the loader once per VSYNC, preserving VERA for the interrupted code.
+; Boot hooks the KERNAL IRQ until the game takes over frame dispatch.
+
+; Zero from load, not from BSS clearing: teardown reads them even if no intro ran.
+.segment "DATA"
+kernalIrq: .word 0              ; The hooked vector; high byte 0 when unhooked.
+_b6LoadingIntroLeft: .byte 0    ; Intro steps still to show; 0 once it is over.
+WATER_INTERVAL = 12             ; Idle frames per water highlight change.
+waterTicks: .byte $FF           ; Negative while the loader does not own this colour.
+
+.segment "CODE"
+
+_b6LoadingFrame:
+    lda barStep
+    cmp #BAR_STEPS
+    bcc @work
+    lda _b6LoadingIntroLeft
+    bne @work
+    lda waterTicks
+    bmi @idle
+    dec waterTicks
+    beq @work
+@idle:
+    rts
+@work:
+    ; The interrupted code may be mid-transfer: hand VERA back as it was.
+    lda $9F25
+    pha
+    stz $9F25
+    lda $9F20
+    pha
+    lda $9F21
+    pha
+    lda $9F22
+    pha
+    lda _b6LoadingIntroLeft
+    beq @bar
+    jsr introStep
+@bar:
+    ldx barStep
+    cpx #BAR_STEPS
+    bcc @ease
+    lda waterTicks
+    bne @restore
+    ldx #WATER_INTERVAL
+    stx waterTicks
+    lda #$12                    ; Colour 9, low byte. Keep VERA on that byte for the write.
+    sta $9F20
+    lda #$FA
+    sta $9F21
+    lda #$01
+    sta $9F22
+    lda $9F23
+    eor #$21                    ; Alternate two nearby shades of reflected light.
+    sta $9F23
+    bra @restore
+.include "loadingScreen/progress/ease.s"
+@restore:
+    pla
+    sta $9F22
+    pla
+    sta $9F21
+    pla
+    sta $9F20
+    pla
+    sta $9F25
+    rts
+
+; The KERNAL's interrupt while the loader runs before the game's own handler.
+loadingIrq:
+    lda $9F27
+    lsr                         ; VSYNC
+    bcc @chain
+    jsr _b6LoadingFrame
+@chain:
+    jmp (kernalIrq)
+
+; void b6VeraStopLoadingFrame(void): give the KERNAL its interrupt back.
+; void b6VeraFinishLoadingIntro(void): show full colour now.
+; The fade's code is in the startup image, so it must finish before that goes.
+_b6VeraStopLoadingFrame:
+    php
+    sei
+    lda kernalIrq+1
+    beq finishLoadingFade
+    sta IRQVec+1
+    lda kernalIrq
+    sta IRQVec
+    stz kernalIrq+1
+    bra finishLoadingFade
+_b6VeraFinishLoadingIntro:
+    php
+    sei
+finishLoadingFade:
+    lda _b6LoadingIntroLeft
+    beq @done
+    stz _b6LoadingIntroLeft         ; Every effect restores the plain picture at step zero.
+    jsr drawIntroStep
+@done:
+    plp
+    rts
+

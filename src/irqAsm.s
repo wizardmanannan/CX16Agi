@@ -9,6 +9,7 @@ IRQ_INC = 1
 
 .import _mainLoopCounter
 .import _menuDirty
+.import _b6LoadingFrame
 
 .macro SEND_IRQ_COMMAND command, vSyncToCheck
 sei
@@ -287,6 +288,11 @@ sta RAM_BANK
 jsr bEHandleSpriteUpdates
 
 @sendIrqCommand:
+lda _loadingScreenDisplayed
+beq @dispatchIrqCommand
+jsr _b6LoadingFrame
+
+@dispatchIrqCommand:
 lda sendIrqCommand
 tax
 

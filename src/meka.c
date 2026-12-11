@@ -185,6 +185,7 @@ void b6Interpret()
     LOGICEntry logicEntry;
     flag[2] = FALSE;   //The player has issued a command line
     flag[4] = FALSE;   //The 'said' command has accepted the input
+    b6UpdateLoadingScreenProgress(100);
     b7PollKeyboard();
     b6DismissLoadingScreen();
     //if (controlMode == PROGRAM_CONTROL)
@@ -341,6 +342,7 @@ void b6Initialise()
     bFInitPaletteManager();
     b1InitControllers();
     b6DisplayLoadingScreen();
+    b6UpdateLoadingScreenProgress(75);
 }
 
 

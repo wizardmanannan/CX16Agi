@@ -1,4 +1,5 @@
 #include "memoryManager.h"
+extern void _BANKRAM3F_SIZE__[];
 MemoryArea* _memoryAreas;
 int _noSegments;
 //#define VERBOSE
@@ -104,6 +105,20 @@ void bInitBankedRamInit()
 		}
 	}
 
+	fp = fopen("agi.cx16.3f", "rb");
+	if (fp == NULL)
+	{
+		puts("Cannot open loading-screen bank");
+		exit(EXIT_FAILURE);
+	}
+	RAM_BANK = 0x3F;
+	if (fread(&BANK_RAM[0], 1, (size_t)_BANKRAM3F_SIZE__, fp) != (size_t)_BANKRAM3F_SIZE__)
+	{
+		fclose(fp);
+		puts("Incomplete loading-screen bank");
+		exit(EXIT_FAILURE);
+	}
+	fclose(fp);
 	RAM_BANK = previousRamBank;
 }
 #pragma code-name (pop)

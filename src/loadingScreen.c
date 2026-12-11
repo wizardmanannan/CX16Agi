@@ -1,21 +1,30 @@
 #include "loadingScreen.h"
 #include "parser.h"
-#define LOADING_BOX_SIZE 18
+#include "loadingScreen/render/vera.h"
 
-#pragma rodata-name (push, "BANKRAM06")
-const char B6_LOADING_TEXT[] = "loading . . . .";
-#pragma rodata-name (pop)
+extern void b6InitInput(void);
+extern boolean menuDirty;
+
+#define STATUS_BAR_CODE_BANK 0x10
+#pragma wrapped-call (push, trampoline, STATUS_BAR_CODE_BANK)
+extern void b10InvalidateStatusBar(void);
+#pragma wrapped-call (pop)
 
 #pragma code-name (push, "BANKRAM06")
 void b6DisplayLoadingScreen(void)
 {
 	if (b6LoadingScreenBegin(TRUE))
 	{
-		b6SetAndWaitForIrqStateAsm(BLANK_SCREEN);
-		b3InitLayer1Mapbase(TILE_BYTE_2);
+		b6VeraDrawLoadingScreen(TRUE);
+	}
+}
 
-		b6SetAndWaitForIrqStateAsm(TEXT_ONLY);
-		b3DisplayMessageBox((char*)B6_LOADING_TEXT, LOADING_SCREEN_CODE_BANK, MAX_ROWS_DOWN / 2 - FIRST_TEXT_ROW, MAX_CHAR_ACROSS / 2 - (LOADING_BOX_SIZE / 2), TEXTBOX_PALETTE_NUMBER, LOADING_BOX_SIZE, FALSE, FIRST_TEXT_ROW);
+void b6UpdateLoadingScreenProgress(byte progress)
+{
+	b6VeraPollLoadingQuit();
+	if (b6LoadingScreenUpdateProgress(progress))
+	{
+		b6VeraUpdateLoadingScreenProgress(progress);
 	}
 }
 
@@ -23,8 +32,15 @@ void b6DismissLoadingScreen(void)
 {
 	if (loadingScreenDisplayed)
 	{
-		b6SetAndWaitForIrqStateAsm(BLANK_SCREEN);
-		b3InitLayer1Mapbase(TILE_BYTE_2);
+		b6VeraHideLoadingScreen();
+		b6VeraPrepareTextLayer();
+		b6VeraResetTextMap();
+		b10InvalidateStatusBar();
+		menuDirty = TRUE;
+		asm("sei");
+		b6InitInput();
+		REENABLE_INTERRUPTS();
+		b3SetTextColor(15, 0);
 		b6LoadingScreenHide();
 		b6LoadingScreenSurfaceReleased();
 	}

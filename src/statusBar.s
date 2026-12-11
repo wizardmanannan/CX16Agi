@@ -133,6 +133,11 @@ TEXT_TO_PAD = IRQ_TMP_2 + 1             ; Remaining padding spaces to print
 STATUS_BAR_SREG = IRQ_TMP_3             ; Temporary register for flag checks
 
 b10StatusBarShowing: .byte $0           ; Flag: is status bar currently displayed?
+.export _b10InvalidateStatusBar
+_b10InvalidateStatusBar:
+stz b10StatusBarShowing
+rts
+
 
 ; ================================================================
 ; b10PrintStatusBarString
