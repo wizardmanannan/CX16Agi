@@ -1,10 +1,13 @@
 #include "showObj.h"
+#include <string.h>
 
-extern unsigned int b11ShowObjSpriteAddressShifted[MAX_SPRITES_ROW_OR_COLUMN_SIZE];
+extern unsigned int b11ShowObjSpriteAddressShifted[MAX_SPLIT_PIECES];
 extern byte b11ShowObjSprAttr7;
 extern int b11ShowObjX;
 extern byte b11ShowObjY;
 extern byte b11VeraSlots;
+extern byte b11ShowObjColumns;
+extern byte b11ShowObjFlip;
 
 
 #pragma code-name (push, "BANKRAM11")
@@ -12,10 +15,9 @@ extern byte b11VeraSlots;
  *
  * Loads view objNum, allocates VERA sprite VRAM for loop 0 / cel 0
  * (one block per Vera slot if the cel is split), blits the pixel data,
- * then asks the IRQ to program sprite attributes at $1FFE0
- * (b11ShowObjIrqHandler). Split slots are a horizontal strip: each extra
- * slot is SPR_SIZE_64 to the right of the previous. Parked at the bottom
- * centre of the picture area.
+ * then asks the IRQ to program the last 16 sprite attributes. Pieces are
+ * in row-major source order, with horizontal mirroring applied by VERA.
+ * The full image is parked at the bottom centre of the picture area.
  *
  * After the description box and Enter/Esc, CLEAR_OBJ deactivates those
  * sprite slots; allocations, view, and any extra palette are then released.
@@ -26,9 +28,10 @@ void b11ShowObj(byte objNum)
    Loop localLoop;
    Cel localCel;
    SpriteAllocationSize spriteAllocationWidth, spriteAllocationHeight;
-   VeraSpriteAddress spriteAddress[MAX_SPRITES_ROW_OR_COLUMN_SIZE];
+   VeraSpriteAddress spriteAddress[MAX_SPLIT_PIECES];
    PaletteGetResult paletteGetResult;
    byte palette = 0, i, ch;
+   byte pieces, previousInterruptState;
    boolean outOfSpriteMemory = FALSE;
 
 
@@ -38,6 +41,8 @@ void b11ShowObj(byte objNum)
    getLoadedView(&localView, objNum);
    getLoadedLoop(&localView, &localLoop, 0);   /* show.obj always uses loop 0 */
    getLoadedCel(&localLoop, &localCel, 0);     /* and cel 0 */
+   pieces = localCel.splitSegments;
+   memset(spriteAddress, 0, sizeof(spriteAddress));
 
    /* AGI allocation size -> VERA sprite size enum for the allocator. */
    spriteAllocationWidth = bEGetSpriteAllocateSize(localLoop.allocationWidth);
@@ -47,7 +52,8 @@ void b11ShowObj(byte objNum)
     * >>5 form is what the IRQ writes into sprite attrs 0–1.
     * A failed alloc sets outOfSpriteMemory and leaves later entries 0.
     */
-   for (i = 0; i < localView.maxVeraSlots && !outOfSpriteMemory; i++)
+   previousInterruptState = beginPictureUpdate();
+   for (i = 0; i < pieces && !outOfSpriteMemory; i++)
    {
       spriteAddress[i] = bDFindFreeVramBlock(spriteAllocationWidth, spriteAllocationHeight);
       b11ShowObjSpriteAddressShifted[i] = spriteAddress[i] >> 5;
@@ -58,22 +64,15 @@ void b11ShowObj(byte objNum)
 
    if (!outOfSpriteMemory)
    {
-      /* Split-cel blit helper expects SPLIT_COUNTER starting at 1. */
-      if (localView.maxVeraSlots > 1)
+      for (i = 0; i < pieces; i++)
       {
-         *((byte*)SPLIT_COUNTER) = 1;
-      }
-
-      for (i = 0; i < localView.maxVeraSlots; i++)
-      {
-         asm("sei");
+         *((byte*)SPLIT_COUNTER) = i + 1;
 
          /* Clear this slot's VRAM before writing the cel pixels. */
          SET_VERA_ADDRESS_ZP(spriteAddress[i], VERA_ADDRESS, VERA_ADDRESS_HIGH);
          bEClearVeraSprite(localLoop.allocationWidth, localLoop.allocationHeight);
-         REENABLE_INTERRUPTS();
 
-         if (localView.maxVeraSlots > 1)
+         if (pieces > 1)
          {
             /* Bank + segment table for the current slice of a split cel. */
             *((byte*)(SPLIT_CEL_BANK)) = localCel.splitCelBank;
@@ -83,20 +82,17 @@ void b11ShowObj(byte objNum)
          /* Blit this slot into the VRAM just reserved.
           * MAX_PRIORITY so the close-up sits above the picture.
           */
-         b9CelToVera(&localCel, localLoop.celsBank, spriteAddress[i], MAX_PRIORITY, spriteAllocationWidth / 2, 0, 0, MAX_PRIORITY, localView.maxVeraSlots);
-
-         if (localView.maxVeraSlots > 1)
-         {
-            (*((byte*)SPLIT_COUNTER))++;
-         }
+         b9CelToVera(&localCel, localLoop.celsBank, spriteAddress[i], MAX_PRIORITY, spriteAllocationWidth / 2, 0, 0, MAX_PRIORITY, pieces);
       }
 
-      /* Left edge of slot 0. The IRQ adds SPR_SIZE_64 per extra slot,
-       * so a split object is a left-to-right strip of 64-pixel sprites.
-       * Y is the bottom of the picture area (204-based). Bottom centre.
-       */
+      /* Position of the first source piece; the IRQ advances columns and
+       * starts a new row every veraSlotsWidth pieces. */
       b11ShowObjX = PICTURE_WIDTH - localCel.width;
+      if (localCel.flipped)
+         b11ShowObjX += localCel.width * 2 - spriteAllocationWidth;
       b11ShowObjY = 204 - localCel.height;
+      b11ShowObjColumns = localCel.veraSlotsWidth;
+      b11ShowObjFlip = localCel.flipped;
 
       /* Attr 7 written by the IRQ: H-size << 6 | W-size << 4 | palette. */
       b11ShowObjSprAttr7 = localLoop.allocationHeight << 6 | localLoop.allocationWidth << 4 | localLoop.palette;
@@ -104,9 +100,11 @@ void b11ShowObj(byte objNum)
       /* Slot count. The IRQ ASLs this so it can CPY against a byte index
        * into the 16-bit _b11ShowObjSpriteAddressShifted table.
        */
-      b11VeraSlots = localView.maxVeraSlots;
-      b6SetAndWaitForIrqState(SHOW_OBJ);
+      b11VeraSlots = pieces;
    }
+   endPictureUpdate(previousInterruptState);
+   if (!outOfSpriteMemory)
+      b6SetAndWaitForIrqState(SHOW_OBJ);
 
    /* Shown even if sprite allocation failed. */
    b3DisplayMessageBox(localView.description, localView.codeBlockBank, AUTO_CALC_ROW, AUTO_CALC_COLUMN, TEXTBOX_PALETTE_NUMBER, DEFAULT_BOX_WIDTH, TRUE, FIRST_TEXT_ROW);
@@ -119,7 +117,7 @@ void b11ShowObj(byte objNum)
 
    b3ClearLastPlacedText();
    /* Zeros the enable byte of up to MAX_SHOW_OBJ_SPLIT_SPRITES
-    * attributes at $1FFE0. Harmless if they were never programmed.
+    * reserved attributes. Harmless if they were never programmed.
     */
    b6SetAndWaitForIrqState(CLEAR_OBJ); //Doesn't matter is we clear the sprite attributes if we didn't display anything due to out of memory; this just deactivates sprites, which will have no effect if they were never displayed
 
@@ -128,7 +126,7 @@ void b11ShowObj(byte objNum)
     * Outside the success path: a multi-slot object can allocate some
     * blocks and then fail.
     */
-   for (i = 0; i < localView.maxVeraSlots; i++)  //We might have enough memory to allocate one part of the object but not the other; this is why this is not inside the if (!outOfSpriteMemory)
+   for (i = 0; i < pieces; i++)  //A failed allocation may leave a partial group to free.
    {
       if (spriteAddress[i])
       {

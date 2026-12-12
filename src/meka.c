@@ -381,6 +381,11 @@ void main()
 #endif // VERBOSE
             b6Interpret();
             mainLoopCounter++;
+            // Rendering may span several sound-only VSYNCs. Let the ordinary
+            // IRQ display this completed batch before another can append to
+            // the sprite queue. Interrupts remain enabled during this wait.
+            while (lastMainLoopCounter != mainLoopCounter) {
+            }
         }
     }
 }

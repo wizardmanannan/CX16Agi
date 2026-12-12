@@ -13,6 +13,11 @@ _loopHeaderBuffer: .res LOOP_HEADER_BUFFER_SIZE
 NO_MARGIN = 4
 ;void b9CelToVera(Cel* localCel, byte celBank, long veraAddress, byte bCol, byte drawingAreaWidth, byte x, byte y, byte pNum, byte noVeraSlots)
 _b9CelToVera:
+pha                             ; Preserve the fastcall noVeraSlots argument
+jsr _beginPictureUpdate
+tax                             ; Keep the incoming I token while recovering A
+pla
+phx                             ; Save the token below the renderer's stack data
 sta NO_SPLIT_SEGMENTS 
 jsr popa
 sta P_NUM
@@ -34,7 +39,6 @@ jsr popax
 sta CEL_ADDR
 stx CEL_ADDR + 1
 
-sei
 lda celToVeraLowRam_skipBasedOnPriority
 pha
 lda #LDX_ABS
@@ -44,7 +48,8 @@ sta CEL_TO_VERA_IS_FORWARD_DIRECTION
 jsr _celToVera
 pla
 sta celToVeraLowRam_skipBasedOnPriority
-REENABLE_INTERRUPTS
+pla
+jsr _endPictureUpdate
 rts
 
 .segment "BANKRAM0E"
@@ -432,6 +437,10 @@ GET_STRUCT_8_STORED_OFFSET _offsetOfCelTrans, CEL_ADDR, CEL_TRANS
 
 CLEAR_VERA VERA_ADDRESS, TOTAL_ROWS, VERA_BYTES_PER_ROW, #$0
 
+; Each segment starts from the whole cel's position. The backwards wrapper
+; and the split renderer both adjust X_VAL for the segment being drawn.
+lda X_VAL
+pha
 lda Y_VAL
 pha
 
@@ -451,6 +460,8 @@ jsr _bECelToVeraBackwards
 @restoreStack:
 pla
 sta Y_VAL
+pla
+sta X_VAL
 
 @checkSplitLoop:
 
@@ -497,6 +508,50 @@ rts
 
 
 .segment "CODE"
+
+; A split piece covers at most 32 AGI pixels by 64 rows. Keep the pointer
+; table in source order, left to right within each row of pieces. The width
+; stays in AGI pixels so cels wider than 127 do not overflow when doubled.
+; Input: CEL_WIDTH, one-based SPLIT_COUNTER. Output: X/Y offsets in pixels
+; (AGI pixels for X). Clobbers A, X and CEL_TO_VERA_GENERAL_TMP only.
+.export _bECalculateCelSegment
+.proc _bECalculateCelSegment
+    lda CEL_WIDTH
+    dec
+    lsr
+    lsr
+    lsr
+    lsr
+    lsr
+    inc
+    sta CEL_TO_VERA_GENERAL_TMP
+    lda SPLIT_COUNTER
+    dec
+    ldx #0
+nextRow:
+    cmp CEL_TO_VERA_GENERAL_TMP
+    bcc foundColumn
+    sec
+    sbc CEL_TO_VERA_GENERAL_TMP
+    inx
+    bra nextRow
+foundColumn:
+    asl
+    asl
+    asl
+    asl
+    asl
+    sta SPLIT_OFFSET
+    txa
+    asl
+    asl
+    asl
+    asl
+    asl
+    asl
+    sta SPLIT_Y_OFFSET
+    rts
+.endproc
 
 .macro READ_NEXT_BYTE
 .local @increment
@@ -578,6 +633,7 @@ sta RAM_BANK
 
 GET_STRUCT_8_STORED_OFFSET _offsetOfCelHeight, CEL_ADDR, CEL_HEIGHT ;Load required attributes from cel
 GET_STRUCT_8_STORED_OFFSET _offsetOfCelTrans, CEL_ADDR, CEL_TRANS
+GET_STRUCT_8_STORED_OFFSET _offsetOfCelWidth, CEL_ADDR, CEL_WIDTH
 
 lda NO_SPLIT_SEGMENTS ;If the cel is non split then we get the cel data from the bitmap
 cmp #$1
@@ -589,6 +645,23 @@ GET_STRUCT_8_STORED_OFFSET _offsetOfBmpBank, CEL_ADDR, BMP_BANK
 bra celToVeraLowRam_start
 
 celToVeraLowRam_split:
+
+jsr _bECalculateCelSegment
+
+; Each stream contains only this piece's rows. Drawing the whole cel height
+; here would overrun its VERA allocation and read into the next RLE stream.
+sec
+lda CEL_HEIGHT
+sbc SPLIT_Y_OFFSET
+cmp #65
+bcc celToVeraLowRam_pieceHeight
+lda #64
+celToVeraLowRam_pieceHeight:
+sta CEL_HEIGHT
+clc
+lda Y_VAL
+adc SPLIT_Y_OFFSET
+sta Y_VAL
 
 lda SPLIT_COUNTER ;The counter would have being set by the calling method
 dec
@@ -605,6 +678,23 @@ sta BMP_DATA
 iny
 lda (SPLIT_CEL_SEGMENTS), y
 sta BMP_DATA + 1
+
+; The backwards wrapper has already moved X_VAL to the whole cel's right
+; edge. Mirroring reverses columns within each row, never the row order.
+lda CEL_TO_VERA_IS_FORWARD_DIRECTION
+beq celToVeraLowRam_splitBackwardsX
+
+clc
+lda X_VAL
+adc SPLIT_OFFSET
+sta X_VAL
+bra celToVeraLowRam_start
+
+celToVeraLowRam_splitBackwardsX:
+sec
+lda X_VAL
+sbc SPLIT_OFFSET
+sta X_VAL
 
 celToVeraLowRam_start:
 lda CEL_TRANS

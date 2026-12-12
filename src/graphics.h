@@ -86,8 +86,9 @@ typedef struct Cel {
 	byte* bmp;
 	byte bitmapBank;
 	boolean flipped;
-	byte** splitCelPointers; //Some cels may have sprites that larger than the maximum 64x64 the CX16 allows. 
-	//In this case the sprite is split and this array points to the places in the bmp where the indiviual segments are.  If the cel is not large enough this value is null. Note if split the cel data may be on a different bank to the view file data, hence the bank
+	// Row-major RLE pieces, each at most 32 AGI pixels by 64 rows. The
+	// pointer table and its streams share splitCelBank; NULL for one piece.
+	byte** splitCelPointers;
 	byte splitCelBank;
 	byte splitSegments; //If this is not split it will be 1
 	byte veraSlotsWidth;

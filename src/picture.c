@@ -8,6 +8,7 @@
 **************************************************************************/
 
 #include "picture.h"
+#include "irq.h"
 //#define TEST_LINE_DRAW
 //#define TEST_PRIORITY_DRAW_LINES;
 
@@ -482,11 +483,11 @@ boolean showPicCalled = FALSE;
 **
 **  pLen = length of PICTURE data
 **************************************************************************/
-extern boolean disableIrq;
 void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum)
 {
 	unsigned long i;
 	byte action, returnedAction = 0;
+	byte previousInterruptState;
 	boolean stillDrawing = TRUE;
 	PictureFile loadedPicture;
 	byte** data;
@@ -494,6 +495,8 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	BufferStatus localBufferStatus;
 	BufferStatus* bufferStatus = &localBufferStatus;
 	boolean cleanPic = TRUE;
+
+	previousInterruptState = beginPictureUpdate();
 
 	picDrawEnabled = FALSE;
 	priDrawEnabled = FALSE;
@@ -518,10 +521,8 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	b5RefreshBuffer(bufferStatus);
 
 	if (okToClearScreen) {
-		asm("sei");
 		b6Clear();
 	}
-	asm("sei");
 
 #ifdef TEST_PRIORITY_DRAW_LINES
 	b8TestAsmPlotPriHLineFast();
@@ -628,9 +629,8 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 
 	b11SplitPriority();
 
-	REENABLE_INTERRUPTS(); //Loading screen stays on until showPic command
-
 	showPicCalled = FALSE;
+	endPictureUpdate(previousInterruptState); //Loading screen stays on until showPic command
 }
 
 void b6InitPictures()
@@ -700,11 +700,13 @@ void b6DiscardPictureFile(int picFileNum)
 
 void b6ShowPicture()
 {
+	byte previousInterruptState;
+
 	if (showPicCalled)
 	{
-		asm("sei");
+		previousInterruptState = beginPictureUpdate();
 		b3InitLayer1Mapbase(TILE_BYTE_2);
-		asm("cli");
+		endPictureUpdate(previousInterruptState);
 	}
 	showPicCalled = TRUE;
 }

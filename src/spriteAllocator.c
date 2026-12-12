@@ -291,6 +291,12 @@ extern byte bDMarkForDeletionIndex;
 void bDResetSpriteMemoryManager()
 {
 	memset(bDSpriteAllocTable, 0, TOTAL_REAL_BLOCKS);
+	spriteFreeBlocks = TOTAL_REAL_BLOCKS;
+#if TOTAL_REAL_BLOCKS <= SPRITE_MEMORY_LOW_BLOCKS
+	spriteMemoryLow = TRUE;
+#else
+	spriteMemoryLow = FALSE;
+#endif
 	bDResetSpriteTablePointer();
 	bDReenableOptimisticMode();
 	bDMarkForDeletionIndex = 0; //Resets the garbage collector

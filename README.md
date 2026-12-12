@@ -33,13 +33,12 @@ High Level Things Completed:
 - Interpreter
 - Inventory
 - Text boxes
-- Horizontal split sprites
+- Horizontal and vertical split sprites
   
 
 High Level Things To Be Done:
 - Load and save
 - String interpolation
-- Vertical split sprites
 - Screen shaking
 - Support for games with resources larger than 8k
 - Support for AGI 3 games which compress resources

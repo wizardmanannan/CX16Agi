@@ -198,6 +198,49 @@ rts
 
 .segment "CODE"
 
+; A picture update allows the caller's normal IRQ state to remain enabled,
+; but restricts those IRQs to sound and timekeeping. The returned token keeps
+; nested callers (including a caller already inside an IRQ) from enabling
+; interrupts that were disabled on entry.
+.export _beginPictureUpdate, _endPictureUpdate, _pictureIrqDepth
+_pictureIrqDepth: .word 0
+
+_beginPictureUpdate:
+    php
+    sei
+    pla
+    and #$04
+    tay
+    inc _pictureIrqDepth
+    bne @restore
+    inc _pictureIrqDepth + 1
+@restore:
+    tya
+    bne @done
+    cli
+@done:
+    rts
+
+; A = the I-bit token returned by beginPictureUpdate (cc65 byte fastcall).
+_endPictureUpdate:
+    tax
+    sei
+    lda _pictureIrqDepth
+    ora _pictureIrqDepth + 1
+    beq @restore
+    lda _pictureIrqDepth
+    bne @decrementLow
+    dec _pictureIrqDepth + 1
+@decrementLow:
+    dec _pictureIrqDepth
+@restore:
+    txa
+    and #$04
+    bne @done
+    cli
+@done:
+    rts
+
 
 .macro CALL_CLEAR
 lda #GRAPHICS_BANK
@@ -234,6 +277,8 @@ sendIrqCommand: .byte $0
 
 ;As above except it will never change to 0
 currentIrqState: .byte $0
+.export _lastMainLoopCounter
+_lastMainLoopCounter:
 lastMainLoopCounter: .byte $FF
 _vSyncCounter: .word $0
 debugVSyncCounter: .word $0
@@ -242,6 +287,17 @@ custom_irq_handler: ;For some reason the jmpTableBank seems disused and we are t
 lda RAM_BANK
 sta @previousRamBank 
 
+lda _pictureIrqDepth
+ora _pictureIrqDepth + 1
+beq @normalIrq
+lda VERA_isr
+and #VSYNC_BIT
+bne @hasPictureVsync
+jmp @pictureReturn
+@hasPictureVsync:
+jmp @pictureVsync
+
+@normalIrq:
 ; continue to default IRQ handler
 lda VERA_isr
 and #VSYNC_BIT
@@ -398,6 +454,81 @@ sta RAM_BANK
 jmp (default_irq_vector)
 ; RTI will happen after jump
 
+@pictureVsync:
+; FX cache reads can have accumulator side effects. Leave all cache bytes,
+; cache indices and multiplier state untouched: turn FX off around PSG I/O.
+lda VERA_ctrl
+sta @pictureControl
+lda #4
+sta VERA_ctrl
+lda VERA_fx_ctrl
+sta @pictureFx
+stz VERA_fx_ctrl
+
+stz VERA_ctrl
+lda VERA_addr_low
+sta @pictureAddress0
+lda VERA_addr_high
+sta @pictureAddress0 + 1
+lda VERA_addr_bank
+sta @pictureAddress0 + 2
+lda #1
+sta VERA_ctrl
+lda VERA_addr_low
+sta @pictureAddress1
+lda VERA_addr_high
+sta @pictureAddress1 + 1
+lda VERA_addr_bank
+sta @pictureAddress1 + 2
+
+lda #SOUND_BANK
+sta RAM_BANK
+jsr bBSoundHandler
+inc _vSyncCounter
+bne @pictureTimer
+inc _vSyncCounter + 1
+@pictureTimer:
+lda #TIMER_BANK
+sta RAM_BANK
+jsr b6TimerTick
+
+stz VERA_ctrl
+lda @pictureAddress0
+sta VERA_addr_low
+lda @pictureAddress0 + 1
+sta VERA_addr_high
+lda @pictureAddress0 + 2
+sta VERA_addr_bank
+lda #1
+sta VERA_ctrl
+lda @pictureAddress1
+sta VERA_addr_low
+lda @pictureAddress1 + 1
+sta VERA_addr_high
+lda @pictureAddress1 + 2
+sta VERA_addr_bank
+lda #4
+sta VERA_ctrl
+lda @pictureFx
+sta VERA_fx_ctrl
+lda @pictureControl
+sta VERA_ctrl
+
+lda #VSYNC_BIT
+sta VERA_isr
+
+@pictureReturn:
+; The r49 ROM dispatcher already built the CBM A/X/Y IRQ frame. Its normal
+; handler also scans the mouse/cursor and uses shared graphics temporaries,
+; so defer that handler together with our graphics work until the guard ends.
+; The engine enables only VERA VSYNC; a non-VSYNC entry does no picture I/O.
+lda @previousRamBank
+sta RAM_BANK
+ply
+plx
+pla
+rti
+
 @jmpTableIrq: ;In order of IRQ_CMDS
 .addr @vSyncCounter
 .addr @blankScreen
@@ -415,6 +546,10 @@ jmp (default_irq_vector)
 
 @jmpTableBank: .byte $0, $0, TEXT_BANK, $0, TEXT_BANK, $0,$0,$0,$0,$0,GRAPHICS_BANK,OBJECT_BANK ;In order of IRQ_CMDS
 @previousRamBank: .byte $0
+@pictureControl: .byte 0
+@pictureFx: .byte 0
+@pictureAddress0: .res 3
+@pictureAddress1: .res 3
 
 .endif ; IRQ_INC
 

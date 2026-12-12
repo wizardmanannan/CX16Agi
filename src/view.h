@@ -20,7 +20,8 @@
 #include "movement.h"
 
 #define MAX_JOINED_SPRITES 6
-#define MAX_SPRITES_ROW_OR_COLUMN_SIZE 4
+// Same-bank split pointer tables hold 16 row-major pieces.
+#define MAX_SPLIT_PIECES 16
 #define PALETTE_NOT_SET 255
 
 extern byte* var;
@@ -60,6 +61,9 @@ extern void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int
 extern void b9CelToVera(Cel* localCel, byte celBank, long veraAddress, byte bCol, byte drawingAreaWidth, byte x, byte y, byte pNum, byte noVeraSlots);
 #pragma wrapped-call (pop)
 
+/* localCel is in unbanked RAM; x/y are AGI coordinates with y at the base. */
+void drawCelToPicture(Cel* localCel, int x, int y, byte priority, byte border);
+
 #pragma wrapped-call (push, trampoline, VIEW_CODE_BANK_2)
 extern void bAPopulatePrecomputedPriorityTable();
 extern void bAResetSpriteMemory(boolean clearBuffer);
@@ -81,6 +85,8 @@ extern void bCCalcObjMotion();
 #pragma wrapped-call (push, trampoline, SPRITE_UPDATED_BANK)
 extern void bEClearMetadata(byte entryNum);
 extern void bEClearSpriteAttributes();
+extern void bEInvalidateSpriteImage(byte entryNum);
+extern void bEInvalidateSpriteImages(void);
 SpriteAllocationSize bEGetSpriteAllocateSize(SpriteAttributeSize spriteAttributeSize);
 extern void bEClearVeraSprite(byte celWidth, byte celHeight);
 #pragma wrapped-call (pop)
