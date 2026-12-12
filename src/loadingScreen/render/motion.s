@@ -6,21 +6,22 @@
 kernalIrq: .word 0              ; The hooked vector; high byte 0 when unhooked.
 _b6LoadingIntroLeft: .byte 0    ; Intro steps still to show; 0 once it is over.
 WATER_INTERVAL = 12             ; Idle frames per water highlight change.
-waterTicks: .byte $FF           ; Negative while the loader does not own this colour.
+waterTicks: .byte $FF           ; Shared by water and bell. Negative disables both.
 
 .segment "CODE"
 
 _b6LoadingFrame:
+    ; The bell swings even when the fill is stationary or easing.
+    lda waterTicks
+    bmi @checkBar
+    dec waterTicks
+    beq @work
+@checkBar:
     lda barStep
     cmp #BAR_STEPS
     bcc @work
     lda _b6LoadingIntroLeft
     bne @work
-    lda waterTicks
-    bmi @idle
-    dec waterTicks
-    beq @work
-@idle:
     rts
 @work:
     ; The interrupted code may be mid-transfer: hand VERA back as it was.
@@ -37,11 +38,24 @@ _b6LoadingFrame:
     beq @bar
     jsr introStep
 @bar:
+    lda waterTicks
+    bne @move
+    lda loadingPicture
+    cmp #WINTER
+    bne @water
+    lda #4
+    sta waterTicks
+    lda winterPhase
+    and #7
+    inc
+    sta winterPhase
+    jsr drawWinterMarker
+@move:
     ldx barStep
     cpx #BAR_STEPS
     bcc @ease
-    lda waterTicks
-    bne @restore
+    bra @restore
+@water:
     ldx #WATER_INTERVAL
     stx waterTicks
     lda #$12                    ; Colour 9, low byte. Keep VERA on that byte for the write.
@@ -53,7 +67,7 @@ _b6LoadingFrame:
     lda $9F23
     eor #$21                    ; Alternate two nearby shades of reflected light.
     sta $9F23
-    bra @restore
+    bra @move
 .include "loadingScreen/progress/ease.s"
 @restore:
     pla

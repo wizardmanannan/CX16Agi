@@ -37,7 +37,10 @@ generateBarEdges:
     rts
 
 .segment "CODE"
-; The picture already contains the empty track. Put the sword at its start.
+.include "loadingScreen/progress/winter.s"
+
+; The picture already contains the empty track.
+.export startLoadingBar
 startLoadingBar:
     php
     sei
@@ -46,6 +49,13 @@ startLoadingBar:
     stz barNow
     stz barCells
     stz $9F25
+    lda loadingPicture
+    cmp #WINTER
+    bne :+
+    jsr startWinterMarker
+    plp
+    rts
+:
     ldx #<SPRITE_0
     stx $9F20
     ldx #>SPRITE_0
@@ -110,8 +120,13 @@ _b6VeraDrawLoadingBar:
     beq @marker              ; At 200, the next cell belongs to the picture.
     eor #$9F                 ; Width 1..7 selects tile 158..152.
     sta $9F23
-    ; Only the marker's x moves; Start wrote the rest of its attributes.
 @marker:
+    lda loadingPicture
+    cmp #WINTER
+    bne :+
+    jsr drawWinterMarker
+    bra showMarkerOnLoader
+:   ; Only the sword's x moves.
     tya
     clc
     adc #BAR_COLUMN * 8 - MARKER_WIDTH

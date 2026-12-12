@@ -136,6 +136,19 @@ _b6VeraHideLoadingScreen:
     stz $9F23
     dex
     bne @clear
+    lda loadingPicture
+    cmp #WINTER
+    bne @done
+    lda #$20                    ; $CD20..$CF9F, before the game's font.
+    sta $9F20
+    ldx #128
+@frames:
+    .repeat 5
+    stz $9F23
+    .endrepeat
+    dex
+    bne @frames
+@done:
     plp
     rts
 

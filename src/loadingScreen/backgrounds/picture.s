@@ -1,7 +1,14 @@
 ; The loading pictures: the text map, the block tiles and the picture decoder.
 
 .segment "DATA"
+WINTER = 3
+.import winterFrames
+; For a seasonal build use make -B ASFLAGS="--asm-define WINTER_LOADING".
+.ifdef WINTER_LOADING
+loadingPicture: .byte WINTER
+.else
 loadingPicture: .byte $FF    ; Negative until the first draw picks one.
+.endif
 
 .segment "CODE"
 .proc _b6VeraResetTextMap
@@ -100,9 +107,28 @@ _b6VeraUploadLoadingArtwork:
     inx
     cpx #32
     bne @hint
-    plp
-
     jsr chooseLoadingPicture
+    cmp #WINTER
+    bne @selected
+    ; Port 0 is at $CD18. Align to the next 32-byte sprite boundary.
+    ldx #$20
+    stx $9F20
+    ldx #0
+    .repeat 2, page
+:
+    lda winterFrames + page * 256,x
+    sta $9F23
+    inx
+    bne :-
+    .endrepeat
+:
+    lda winterFrames + 512,x
+    sta $9F23
+    inx
+    bpl :-
+    lda #WINTER
+@selected:
+    plp
     asl
     tax
     lda _b6LoadingScreenPictures,x

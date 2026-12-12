@@ -215,22 +215,26 @@ _b6LoadingScreenFooter:
 _b6LoadingScreenFooterSize:
     .byte 22
 
+.include "backgrounds/winter.s"
+.include "progress/winterFrames.s"
+
 .export _b6LoadingScreenPictures
 _b6LoadingScreenPictures:
     .word _b6LoadingScreenStreams + 0
     .word _b6LoadingScreenStreams + 1389
     .word _b6LoadingScreenStreams + 1797
+    .word winterScene
 
 .rodata
 
 .export _b6LoadingScreenPictureCount
 _b6LoadingScreenPictureCount:
-    .byte 3
+    .byte 4
 
 ; First entropy byte in each picture's range.
 .export _b6LoadingPictureFirst
 _b6LoadingPictureFirst:
-    .byte $00, $56, $AB
+    .byte $00, $40, $80, $C0
 
 .segment "RAMINIT"
 
@@ -245,6 +249,8 @@ _b6LoadingScreenFadePalettes:
     .byte $F5, $0F, $FF, $0F, $00, $00, $0A, $00, $37, $01, $BE, $08
     .byte $33, $0C, $9B, $0E, $50, $0A, $AA, $0A, $55, $05, $8D, $05
     .byte $F5, $05, $DE, $0B, $CA, $0F, $8D, $05, $F5, $0F, $FF, $0F
+
+    winterPalette
 
 .export _b6LoadingScreenFadeCurve
 _b6LoadingScreenFadeCurve:
@@ -263,6 +269,8 @@ _b6LoadingScreenPalettes:
     .byte $F5, $0F, $FF, $0F, $00, $00, $0A, $00, $37, $01, $BE, $08
     .byte $33, $0C, $9B, $0E, $50, $0A, $AA, $0A, $55, $05, $8D, $05
     .byte $F5, $05, $DE, $0B, $CA, $0F, $8D, $05, $F5, $0F, $FF, $0F
+
+    winterPalette
 
 .rodata
 
