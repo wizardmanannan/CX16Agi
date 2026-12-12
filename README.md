@@ -141,9 +141,15 @@ void setLogicEntry(LOGICEntry* logicEntry, byte logicFileNo);
 ...exist for fetching and setting AGI objects to and from memory. These helper functions fetch the objects from the banked RAM and copy them into low memory or vice versa.
 ```
 
+## Loading screen
+
+Copy `agi.cx16.3F` (the renderer) and `agi.cx16.L0` through `agi.cx16.L3` (the scenes) from the same build alongside the game. Startup and restart read the renderer and one selected scene into a free bank. The interpreter returns that bank after the fade. Missing artwork or a full allocator skips the animation. Ordinary room changes read no artwork. Dependency loads lasting half a second show a pulsing line along the bottom edge.
+
+For the Christmas Eve scene, build with `make -B ASFLAGS="--asm-define WINTER_LOADING"`. This build only needs `agi.cx16.3F` and `agi.cx16.L3` for the loading screen. Rebuild with `make -B` for random selection.
+
 ## Dynamic Memory Management
 
-A system of dynamic banked memory allocation exists for managing objects which are dynamically loaded at runtime. This uses an implementation of the best-fit algorithm, with six sizes of memory allocation spots stored from banks 0x13 - 0x26. This is explained in detail in memorymanager.h and the related C file.
+The banked allocator uses five size classes across banks `$13` through `$3F`. The 19 largest slots hold 8,000 bytes each. See `src/memoryManager.h` for the layout.
 
 When dynamic memory is needed, `byte* banked_alloc(int size, byte* bank)` from `memorymanager.h` is called to allocate the memory. It works similarly to the standard `malloc` function, returning the address of the memory block and setting the bank at the address in the second argument.
 

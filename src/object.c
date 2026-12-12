@@ -299,7 +299,7 @@ void bDDisplayInventory(boolean showObject)
 
     b6SetBackgroundColour(PALETTE_COLOR_WHITE);
 
-    b6TextMode();
+    b6TextMode(TRUE);
 
     bufferStatus.bank = SPLIT_BANK;
     bufferStatus.bankedData = bCSplitBuffer; //Its a safer better to use the split buffer. As when the buffer flushes at the end it will always write the full buffer size out even if there's not data. There is a terminator so we know where the legitimate data ends, but it must not overflow
