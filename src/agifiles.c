@@ -528,14 +528,11 @@ void b6XOrAvisDurgan(byte* toXOR, unsigned int* avisPos)
 
 void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 {
-#define SEPARATOR 0
-
-	unsigned int avisPos = 0, i, j = 0, k = 1, bufferSize = 0, offset;
+	unsigned int avisPos = 0, i, j = 0, bufferSize = 0, offset;
 	unsigned char byte1, byte2;
 	byte lfn;
 	byte* wholeMessageSectionData;
 	byte** offsetPointer;
-	boolean lastCharacterSeparator = TRUE;
 	char fileName[FILE_NAME_SIZE];
 
 #ifdef VERBOSE
@@ -593,8 +590,6 @@ void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 #ifdef VERBOSE
 		printf("\nTrying to iterate from %d to %d\n", getMessageSectionSize);
 #endif
-		offsetPointer = AGIData->messagePointers;
-
 		for (i = 0; i < getMessageSectionSize; i = i + LOCAL_WORK_AREA_SIZE) {
 			if (i + LOCAL_WORK_AREA_SIZE < getMessageSectionSize)
 			{
@@ -618,30 +613,24 @@ void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 				}
 #endif 
 
-				if (lastCharacterSeparator)
-				{
-					lastCharacterSeparator = FALSE;
-
-					offset = (unsigned int)&AGIData->messageData[i + j];
-					 memCpyBanked(offsetPointer, &offset, AGIData->messageBank, 2);
-					
-					do
-					{
-#ifdef VERBOSE_DISPLAY_OFFSETS
-
-						printf("%d offsetPointer is %p and offsetPointer == true is %d \n", k, offset, offset > 0 == TRUE);
-						k++;
-#endif // VERBOSE_DISPLAY_OFFSETS
-						offsetPointer++;
-
-						memCpyBanked(&offset, offsetPointer, AGIData->messageBank, 2);
-
-					} while (offset == 0 && offsetPointer < (byte**)&AGIData->messageData[0]); //So that null message offsets are skipped
-				}
-
-				lastCharacterSeparator = GOLDEN_RAM_WORK_AREA[j] == SEPARATOR;
 			}
 			memCpyBanked(&AGIData->messageData[i], &GOLDEN_RAM_WORK_AREA[0], AGIData->messageBank, bufferSize);
+		}
+
+		/* Offsets are relative to the byte after the message count. Our
+		** allocation starts two bytes later, at the original offset table.
+		** Resolve that table directly: absent, shared and out-of-order
+		** messages must retain their original message numbers.
+		*/
+		offsetPointer = AGIData->messagePointers;
+		for (i = 0; i < AGIData->noMessages; i++, offsetPointer++)
+		{
+			memCpyBanked((byte*)&offset, (byte*)offsetPointer, AGIData->messageBank, NO_BYTES_PER_MESSAGE);
+			if (offset != 0)
+			{
+				offset = (unsigned int)wholeMessageSectionData + offset - 2;
+				memCpyBanked((byte*)offsetPointer, (byte*)&offset, AGIData->messageBank, NO_BYTES_PER_MESSAGE);
+			}
 		}
 
 #ifdef VERBOSE_DISPLAY_MESSAGES
