@@ -175,6 +175,7 @@ showMarkerOnLoader:
 ; Switch off sprite 0, or at boot all 128 because VRAM starts undefined, and
 ; take the sprite layer back off the loader's display.
 _b6VeraHideLoadingMarker:
+    stz starTicks
     ldx #$FF                    ; A late frame must also leave the game palette alone.
     stx waterTicks
     ldx #BAR_STEPS           ; A late frame must leave the shared text map alone.

@@ -126,6 +126,14 @@ _b6VeraUploadLoadingArtwork:
     sta $9F23
     inx
     bpl :-
+    ; Tiles 244..247 immediately follow the five winter frames at $CFA0.
+    ldx #0
+:
+    lda shootingStarTiles,x
+    sta $9F23
+    inx
+    cpx #32
+    bne :-
     lda #WINTER
 @selected:
     plp
@@ -242,6 +250,13 @@ _b6VeraUploadLoadingArtwork:
     rts
 
 .endproc
+
+; Head and trail, each at the upper and lower half of a tile.
+shootingStarTiles:
+    .byte $08,$88,$7F,$1C,$2A,$08,$00,$00
+    .byte $00,$00,$00,$08,$88,$7F,$1C,$2A
+    .byte $C0,$30,$0C,$03,$00,$00,$00,$00
+    .byte $00,$00,$00,$00,$C0,$30,$0C,$03
 
 ; The 16 block tiles at $CC00: tile n lights the 4x4 quadrants named by its
 ; four bits. Leaves X at 16 and port 0 at $CC80. Call with interrupts masked

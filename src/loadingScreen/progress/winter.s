@@ -10,6 +10,8 @@ bellX:     .byte 48, 50, 51, 50, 48, 46, 45, 46
 
 .segment "CODE"
 startWinterMarker:
+    lda #61                     ; 15 steps, one every four VSYNCs.
+    sta starTicks
     lda winterPhase
     beq @bell
     stz winterPhase

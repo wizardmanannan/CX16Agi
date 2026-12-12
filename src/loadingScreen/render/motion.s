@@ -10,13 +10,25 @@ waterTicks: .byte $FF           ; Shared by water and bell. Negative disables bo
 
 .segment "CODE"
 
+.include "loadingScreen/backgrounds/shootingStar.s"
+
 _b6LoadingFrame:
     ; The bell swings even when the fill is stationary or easing.
     lda waterTicks
     bmi @checkBar
     dec waterTicks
-    beq @work
 @checkBar:
+    lda starTicks
+    beq @progress
+    lda _b6LoadingIntroLeft
+    bne @work
+    dec starTicks
+    lda starTicks
+    and #3
+    beq @work
+@progress:
+    lda waterTicks
+    beq @work
     lda barStep
     cmp #BAR_STEPS
     bcc @work
@@ -35,8 +47,15 @@ _b6LoadingFrame:
     lda $9F22
     pha
     lda _b6LoadingIntroLeft
-    beq @bar
+    beq @sky
     jsr introStep
+    bra @bar
+@sky:
+    lda starTicks
+    beq @bar
+    and #3
+    bne @bar
+    jsr shootingStar
 @bar:
     lda waterTicks
     bne @move

@@ -148,6 +148,11 @@ _b6VeraHideLoadingScreen:
     .endrepeat
     dex
     bne @frames
+    ldx #32
+:
+    stz $9F23
+    dex
+    bne :-
 @done:
     plp
     rts
