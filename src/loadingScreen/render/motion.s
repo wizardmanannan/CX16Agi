@@ -1,14 +1,9 @@
 ; Advance the loader once per VSYNC, preserving VERA for the interrupted code.
-; Boot hooks the KERNAL IRQ until the game takes over frame dispatch.
-
-; Zero from load, not from BSS clearing: teardown reads them even if no intro ran.
-.segment "DATA"
-kernalIrq: .word 0              ; The hooked vector; high byte 0 when unhooked.
 _b6LoadingIntroLeft: .byte 0    ; Intro steps still to show; 0 once it is over.
 WATER_INTERVAL = 12             ; Idle frames per water highlight change.
 waterTicks: .byte $FF           ; Shared by water and bell. Negative disables both.
 
-.segment "CODE"
+.segment "BANKRAM3F"
 
 .include "loadingScreen/backgrounds/shootingStar.s"
 
@@ -99,28 +94,7 @@ _b6LoadingFrame:
     sta $9F25
     rts
 
-; The KERNAL's interrupt while the loader runs before the game's own handler.
-loadingIrq:
-    lda $9F27
-    lsr                         ; VSYNC
-    bcc @chain
-    jsr _b6LoadingFrame
-@chain:
-    jmp (kernalIrq)
-
-; void b6VeraStopLoadingFrame(void): give the KERNAL its interrupt back.
-; void b6VeraFinishLoadingIntro(void): show full colour now.
-; The fade's code is in the startup image, so it must finish before that goes.
 _b6VeraStopLoadingFrame:
-    php
-    sei
-    lda kernalIrq+1
-    beq finishLoadingFade
-    sta IRQVec+1
-    lda kernalIrq
-    sta IRQVec
-    stz kernalIrq+1
-    bra finishLoadingFade
 _b6VeraFinishLoadingIntro:
     php
     sei

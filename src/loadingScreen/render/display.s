@@ -6,13 +6,10 @@ TEXT_LAYER_CONFIG = $11         ; The game's text: the same map, 2bpp tiles.
 TEXT_TILEBASE = $68             ; $D000.
 TEXT_MAPBASE = $6D              ; $DA00, shared by both.
 KEY_ESCAPE = $1B
-PALETTE_BANK = 6                ; loadingScreen/render/palette.s is in bank 6.
 
-.global _b6SetAndWaitForIrqState, _exit
-.global _b6LoadingScreenReset, _b6LoadingScreenBegin, _b6LoadingScreenUpdateProgress
-.global _loadingScreenInputBlocked, _loadingScreenDisplayed
+.global _exit, _loadingScreenInputBlocked
 
-.segment "CODE"
+.segment "BANKRAM3F"
 
 ; Point layer 1 at the loader's tiles, unscrolled, on a 320x240 display.
 loaderLayer:
@@ -31,16 +28,8 @@ loaderLayer:
     stz $9F3A
     rts
 
-; void b6VeraDrawLoadingScreen(boolean preserveBackground)
-; In a running game the old picture stays up, text layer off, while the
-; loader's is drawn behind it. At boot there is nothing to keep, and the
-; switch waits for vertical blank.
+; Draw behind the game layer, then reveal the prepared map.
 _b6VeraDrawLoadingScreen:
-    ldx #$FF
-    stx waterTicks              ; The old scene can still have a frame interrupt.
-    pha
-    tax
-    beq @upload
     php
     sei
     stz $9F25
@@ -48,36 +37,16 @@ _b6VeraDrawLoadingScreen:
     sta $9F29
     jsr loaderLayer
     plp
-@upload:
     jsr _b6VeraUploadLoadingArtwork
     jsr startLoadingBar
-    pla
-    beq showBootLoader
-; Nonzero presents a room loader, zero restores the AGI palette on dismissal.
-selectGameDisplay:
-    ldx RAM_BANK
-    phx
-    ldx #PALETTE_BANK
-    stx RAM_BANK
-    jsr selectBankedDisplay
-    plx
-    stx RAM_BANK
-    rts
-showBootLoader:
     php
     sei
     stz $9F25
-@blank:                         ; Line 480 or later: bit 8 set, low byte from 224.
-    bit $9F26
-    bvc @blank
-    lda $9F28
-    cmp #224
-    bcc @blank
-    jsr loaderLayer
-@show:
-    lda #$21                    ; Layer 1 only; the marker adds the sprites.
+    jsr beginGameIntro
+    lda #$21
     sta $9F29
-loaderShown:
+    lda loadingPicture
+    jsr _b6WriteLoadingPalette
     ldx loadingPicture
     beq @ready
     cpx #3                      ; Pictures 1 and 2 reserve colour 9 for water.
@@ -88,39 +57,8 @@ loaderShown:
     plp
     jmp _b6VeraShowLoadingMarker
 
-.segment "BANKRAM06"
-selectBankedDisplay:
-    tax
-    bne showGameLoader
-    jmp fadeLoadingDisplay
-showGameLoader:
-    lda #0                      ; Drain the game's queued display work first.
-    jsr _b6SetAndWaitForIrqState
-    php
-    sei
-    stz $9F25
-    jsr beginGameIntro
-    lda #$21                    ; Layer 1 only before changing the palette.
-    sta $9F29
-    lda loadingPicture
-    jsr _b6WriteLoadingPalette
-    jmp loaderShown
-
-.segment "CODE"
-; void b6VeraHideLoadingScreen(void)
-; A failed startup comes through here too, so the KERNAL gets its interrupt
-; and full colour back first.
 _b6VeraHideLoadingScreen:
-    lda _loadingScreenDisplayed ; A failed startup clears it first: bank 6 may not be loaded.
-    beq @failure
-    dec a                       ; TRUE to zero selects the banked fade.
-    jsr selectGameDisplay       ; Returns $01. Only the presentation IRQ reveals the room.
-    bra @hide
-@failure:
-    jsr _b6VeraStopLoadingFrame
-    jsr _b6VeraHideLoadingMarker
-    lda #$51                    ; Early startup failure may have no graphics bank.
-@hide:
+    jsr fadeLoadingDisplay      ; Leave the output blank until the first game frame.
     php
     sei
     stz $9F25
@@ -175,39 +113,6 @@ _b6VeraPrepareTextLayer:
     stz $9F3A
     plp
     rts
-
-; Boot only: these run before the startup image is reused.
-.segment "RAMINIT"
-
-; void b6VeraBootstrapStart(void): the first loader, before any bank is loaded.
-_b6VeraBootstrapStart:
-    jsr _b6LoadingScreenReset
-    lda #1
-    jsr _b6LoadingScreenBegin
-    tax
-    beq bootDone
-    jsr _b6VeraClearSprites
-    ; The picture is brought in by the intro, which owns the display from here.
-    jsr _bInitStartLoadingIntro
-    lda #0
-    jmp _b6VeraDrawLoadingScreen
-
-; void b6VeraBootstrapProgress(byte progress)
-_b6VeraBootstrapProgress:
-    pha
-    jsr _b6VeraPollLoadingQuit
-    pla
-    pha
-    jsr _b6LoadingScreenUpdateProgress
-    tax
-    pla
-    cpx #0
-    beq bootDone
-    jmp _b6VeraUpdateLoadingScreenProgress
-bootDone:
-    rts
-
-.segment "CODE"
 
 ; void b6VeraUpdateLoadingScreenProgress(byte progress)
 ; The bar is 200 pixels, two for each percent. It eases there over the next

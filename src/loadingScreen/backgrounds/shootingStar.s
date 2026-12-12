@@ -1,16 +1,14 @@
 ; Twelve empty sky cells from (11,0) to (22,5). Alternate upper and lower
 ; tiles to descend four pixels per step. Erase only the end of the trail.
-.segment "DATA"
+.segment "BANKRAM3F"
 starTicks: .byte 0
 
-.segment "RODATA"
 starColumn:
     .repeat 12, i
     .byte <($DA00 + (11+i)*2 + (i/2)*128)
     .endrepeat
 starColour: .byte 15, 11, 9, 0
 
-.segment "CODE"
 shootingStar:
     lda starTicks
     lsr

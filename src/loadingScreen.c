@@ -10,21 +10,98 @@ extern boolean menuDirty;
 extern void b10InvalidateStatusBar(void);
 #pragma wrapped-call (pop)
 
+/* Only this bridge executes while the bank window is changing. The IRQ
+ * may enter the overlay only between LoadingScreenBegin and Hide. */
+extern void _BANKRAM3F_SIZE__[], _SCENE0_SIZE__[], _SCENE1_SIZE__[];
+extern void _SCENE2_SIZE__[], _SCENE3_SIZE__[];
+extern byte chooseLoadingScene(void);
+byte loadingBank;
+
+static boolean readImage(const char* name, byte* dest, size_t size)
+{
+    FILE* fp = fopen(name, "rb");
+    boolean complete;
+    if (!fp) return FALSE;
+    complete = fread(dest, 1, size, fp) == size;
+    return fclose(fp) == 0 && complete;
+}
+
+static boolean loadOverlay(void)
+{
+    static const size_t lengths[] = {
+        (size_t)_SCENE0_SIZE__, (size_t)_SCENE1_SIZE__,
+        (size_t)_SCENE2_SIZE__, (size_t)_SCENE3_SIZE__
+    };
+    static char scene[] = "agi.cx16.l0";
+    byte previous = RAM_BANK;
+    byte id;
+    boolean loaded;
+    RAM_BANK = loadingBank;
+    loaded = readImage("agi.cx16.3f", BANK_RAM, (size_t)_BANKRAM3F_SIZE__);
+    if (loaded)
+    {
+        id = chooseLoadingScene();
+        scene[sizeof(scene) - 2] = '0' + id;
+        loaded = readImage(scene, BANK_RAM + 4096, lengths[id]);
+    }
+    RAM_BANK = previous;
+    return loaded;
+}
+
+static void drawOverlay(void)
+{
+    byte previous = RAM_BANK;
+    RAM_BANK = loadingBank;
+    b6VeraDrawLoadingScreen();
+    RAM_BANK = previous;
+}
+
+static void advanceOverlay(byte progress)
+{
+    byte previous = RAM_BANK;
+    RAM_BANK = loadingBank;
+    b6VeraPollLoadingQuit();
+    b6VeraUpdateLoadingScreenProgress(progress);
+    RAM_BANK = previous;
+}
+
+static void hideOverlay(void)
+{
+    byte previous = RAM_BANK;
+    RAM_BANK = loadingBank;
+    b6VeraHideLoadingScreen();
+    b6VeraPrepareTextLayer();
+    b6VeraResetTextMap();
+    RAM_BANK = previous;
+}
+
 #pragma code-name (push, "BANKRAM06")
+static void releaseOverlay(void)
+{
+    b10BankedDealloc(BANK_RAM, loadingBank);
+    loadingBank = 0;
+}
+
 void b6DisplayLoadingScreen(void)
 {
-	if (b6LoadingScreenBegin(TRUE))
-	{
-		b6VeraDrawLoadingScreen(TRUE);
-	}
+    if (loadingScreenDisplayed) return;
+    loadingBank = b10BorrowLoadingBank();
+    if (loadingBank && !loadOverlay()) releaseOverlay();
+    /* Even without artwork the first frame must own the input handoff. */
+    if (!b6LoadingScreenBegin(TRUE))
+    {
+        if (loadingBank) releaseOverlay();
+        return;
+    }
+    b6SetAndWaitForIrqStateAsm(loadingBank ? DONT_CHANGE : BLANK_SCREEN);
+    if (loadingBank) drawOverlay();
 }
 
 void b6UpdateLoadingScreenProgress(byte progress)
 {
-	b6VeraPollLoadingQuit();
-	if (b6LoadingScreenUpdateProgress(progress))
+	if (loadingBank && b6LoadingScreenUpdateProgress(progress))
 	{
-		b6VeraUpdateLoadingScreenProgress(progress);
+		advanceOverlay(progress);
 	}
 }
 
@@ -32,9 +109,7 @@ void b6DismissLoadingScreen(void)
 {
 	if (loadingScreenDisplayed)
 	{
-		b6VeraHideLoadingScreen();
-		b6VeraPrepareTextLayer();
-		b6VeraResetTextMap();
+		if (loadingBank) hideOverlay();
 		b10InvalidateStatusBar();
 		menuDirty = TRUE;
 		asm("sei");
@@ -42,6 +117,7 @@ void b6DismissLoadingScreen(void)
 		REENABLE_INTERRUPTS();
 		b3SetTextColor(15, 0);
 		b6LoadingScreenHide();
+		if (loadingBank) releaseOverlay();
 		b6LoadingScreenSurfaceReleased();
 	}
 }

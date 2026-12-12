@@ -2,7 +2,7 @@
 ; table. The game's graphics share this bank, and the first palette is the 16
 ; AGI colours they start with, so this table also gives the game its colours.
 
-.segment "BANKRAM06"
+.segment "BANKRAM3F"
 
 ; void b6WriteLoadingPalette(byte picture)
 ; Leaves VERA's port 0 at colour 16, stepping by one.

@@ -21,7 +21,7 @@
 #define EXTRA_SMALL_NO_SEGMENTS 50
 #define SMALL_NO_SEGMENTS 60
 #define MEDIUM_NO_SEGMENTS 24
-#define LARGE_NO_SEGMENTS 18
+#define LARGE_NO_SEGMENTS 19
 
 //Warning: All of these sizes must be multiples of 8000, otherwise the program will crash
 #define TINY_SIZE  100
@@ -35,7 +35,7 @@
 #define EXTRA_SMALL_NO_BANKS 1
 #define SMALL_NO_BANKS 12
 #define MEDIUM_NO_BANKS 12
-#define LARGE_NO_BANKS 18
+#define LARGE_NO_BANKS 19
 
 #define TINY_FIRST_BANK  0x13
 #define EXTRA_SMALL_FIRST_BANK 0x14
@@ -192,6 +192,7 @@ void bInitMemoryMangerInit();
 extern void trampoline(); //DOTO: Really should come from helpers but there would be a circular dependency if I included it. Split helpers up to make this possible
 
 #pragma wrapped-call (push, trampoline, MEMORY_MANAGEMENT_BANK)
+byte b10BorrowLoadingBank(void);
 byte* b10BankedAlloc(int size, byte* bank);
 boolean b10BankedDealloc(byte* ptr, byte bank);
 #pragma wrapped-call (pop)

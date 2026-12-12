@@ -9,7 +9,8 @@ IRQ_INC = 1
 
 .import _mainLoopCounter
 .import _menuDirty
-.import _b6LoadingFrame
+.import _b6LoadingFrame, _loadingBank
+.include "loadingScreen/progress/busy.s"
 
 .macro SEND_IRQ_COMMAND command, vSyncToCheck
 sei
@@ -289,7 +290,17 @@ jsr bEHandleSpriteUpdates
 
 @sendIrqCommand:
 lda _loadingScreenDisplayed
+bne @overlay
+lda busyDepth
 beq @dispatchIrqCommand
+lda #4
+sta RAM_BANK
+jsr busyFrame
+bra @dispatchIrqCommand
+@overlay:
+lda _loadingBank
+beq @dispatchIrqCommand
+sta RAM_BANK
 jsr _b6LoadingFrame
 
 @dispatchIrqCommand:

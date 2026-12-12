@@ -1,6 +1,6 @@
 ; The loading pictures: the text map, the block tiles and the picture decoder.
 
-.segment "DATA"
+.data
 WINTER = 3
 .import winterFrames
 ; For a seasonal build use make -B ASFLAGS="--asm-define WINTER_LOADING".
@@ -10,7 +10,7 @@ loadingPicture: .byte WINTER
 loadingPicture: .byte $FF    ; Negative until the first draw picks one.
 .endif
 
-.segment "CODE"
+.segment "BANKRAM3F"
 .proc _b6VeraResetTextMap
     ldx #$DA
 @page:
@@ -52,7 +52,8 @@ loadingPicture: .byte $FF    ; Negative until the first draw picks one.
 .endproc
 
 ; A = the session's picture: picked at random on first use, then kept.
-chooseLoadingPicture:
+.export _chooseLoadingScene
+_chooseLoadingScene:
     lda loadingPicture
     bpl loadingPictureChosen
     jsr ENTROPY_GET
@@ -75,18 +76,8 @@ loadingPictureChosen:
 ;   1 run:     one cell follows, painted n times
 ;   2 above:   n cells repeat the row above, read back through VERA port 1
 ; tools/LoadingScreen/scenes.c writes the streams and proves them decodable.
-; The decoder lives beside the pictures it reads, in bank 3F.
+; The decoder lives beside the pictures it reads, in the overlay.
 _b6VeraUploadLoadingArtwork:
-    lda RAM_BANK
-    pha
-    lda #$3F
-    sta RAM_BANK
-    jsr uploadLoadingArtwork
-    pla
-    sta RAM_BANK
-    rts
-
-.segment "BANKRAM3F"
 .proc uploadLoadingArtwork
 
     php
@@ -107,7 +98,7 @@ _b6VeraUploadLoadingArtwork:
     inx
     cpx #32
     bne @hint
-    jsr chooseLoadingPicture
+    lda loadingPicture
     cmp #WINTER
     bne @selected
     ; Port 0 is at $CD18. Align to the next 32-byte sprite boundary.
@@ -260,7 +251,7 @@ shootingStarTiles:
 
 ; The 16 block tiles at $CC00: tile n lights the 4x4 quadrants named by its
 ; four bits. Leaves X at 16 and port 0 at $CC80. Call with interrupts masked
-; and bank 3F mapped.
+; and the overlay mapped.
 generateLoadingTiles:
     stz $9F25
     stz $9F20
@@ -292,7 +283,3 @@ generateLoadingTiles:
     bne @tile
     rts
 @halves: .byte $00, $0F, $F0, $FF
-
-.segment "CODE"
-
-; void b6LoadingFrame(void)

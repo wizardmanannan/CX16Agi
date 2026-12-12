@@ -2,17 +2,15 @@
 
 BAR_STEPS = 16                  ; Frames from one bar position to the next.
 
-.segment "BSS"
+.segment "BANKRAM3F"
 barFrom: .res 1                 ; Filled pixels where the ease began.
 barNow: .res 1                  ; Filled pixels currently drawn.
 barCells: .res 1
 barDelta: .res 1
 barCurve: .res 1
 
-.segment "DATA"
 barStep: .byte BAR_STEPS        ; BAR_STEPS when the bar is at rest.
 
-.segment "CODE"
 
 BAR_ROW = 28
 BAR_COLUMN = 8
@@ -22,7 +20,6 @@ SPRITE_0 = $1FC00                ; Sprite 0's attributes.
 
 ; Upload continues after the sprite at $CCC0. Tiles 152..158 light
 ; seven down to one column. Each mask repeats on all eight rows.
-.segment "BANKRAM3F"
 generateBarEdges:
     lda #$FE
 @tile:
@@ -36,7 +33,6 @@ generateBarEdges:
     bne @tile
     rts
 
-.segment "CODE"
 .include "loadingScreen/progress/winter.s"
 
 ; The picture already contains the empty track.

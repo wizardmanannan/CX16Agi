@@ -1,14 +1,14 @@
 ; The scene persists for the session. Alternate markers on each fresh track.
 ; Phase zero is the snowball. Phases 1..8 swing the bell about its bow.
-.segment "DATA"
+.data
 winterPhase: .byte 1
 
-.segment "RODATA"
+.segment "BANKRAM3F"
+
 rollDepth: .byte $0C, $0D, $0F, $0E
 bellFrame: .byte $75, $79, $79, $79, $75, $79, $79, $79
 bellX:     .byte 48, 50, 51, 50, 48, 46, 45, 46
 
-.segment "CODE"
 startWinterMarker:
     lda #61                     ; 15 steps, one every four VSYNCs.
     sta starTicks

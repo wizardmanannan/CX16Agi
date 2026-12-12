@@ -2,7 +2,7 @@
     .include "goldenRamWorkArea.s"
 .endif
 
-.segment "BANKRAM06"
+.segment "BANKRAM3F"
 
 ; The interpreter and restore finish resource staging before dismissal, and
 ; startup failure bypasses the fade. Until the last frame the loader owns the

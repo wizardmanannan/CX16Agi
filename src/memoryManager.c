@@ -1,5 +1,4 @@
 #include "memoryManager.h"
-extern void _BANKRAM3F_SIZE__[];
 MemoryArea* _memoryAreas;
 int _noSegments;
 //#define VERBOSE
@@ -105,20 +104,6 @@ void bInitBankedRamInit()
 		}
 	}
 
-	fp = fopen("agi.cx16.3f", "rb");
-	if (fp == NULL)
-	{
-		puts("Cannot open loading-screen bank");
-		exit(EXIT_FAILURE);
-	}
-	RAM_BANK = 0x3F;
-	if (fread(&BANK_RAM[0], 1, (size_t)_BANKRAM3F_SIZE__, fp) != (size_t)_BANKRAM3F_SIZE__)
-	{
-		fclose(fp);
-		puts("Incomplete loading-screen bank");
-		exit(EXIT_FAILURE);
-	}
-	fclose(fp);
 	RAM_BANK = previousRamBank;
 }
 #pragma code-name (pop)
@@ -175,6 +160,23 @@ void b10InitDynamicMemory()
 //{
 //	return _memoryAreas[memoryArea].start - &[ALLOCATION_ARRAY_START_INDEX]
 //}
+
+/* Borrow the last free large slot so restart never evicts a live resource.
+ * The overlay is optional, unlike the normal fatal allocation path. */
+byte b10BorrowLoadingBank(void)
+{
+    byte i = LARGE_NO_SEGMENTS;
+    while (i)
+    {
+        --i;
+        if (!allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i])
+        {
+            allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i] = TRUE;
+            return LARGE_FIRST_BANK + i;
+        }
+    }
+    return 0;
+}
 
 byte* b10BankedAlloc(int size, byte* bank)
 {

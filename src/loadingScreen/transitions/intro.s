@@ -8,11 +8,10 @@
 
 INTRO_STEPS = 16
 
-.segment "DATA"
+.segment "BANKRAM3F"
 introEffect: .byte 0            ; The effect, doubled to index its step routine.
 introSeed: .byte $A5            ; The shimmer's noise; never zero.
 
-.segment "BANKRAM06"
 ; Begin one of the display effects on a loader drawn in a running game.
 ; Call with interrupts masked.
 beginGameIntro:
@@ -29,7 +28,6 @@ beginGameIntroForByte:
     adc #0                      ; Only 171..255 carry into effect 3.
     jmp _b6VeraBeginLoadingIntro
 
-.segment "CODE"
 ; void b6VeraBeginLoadingIntro(byte effect)
 ; Put the display in the effect's first state. Call with interrupts masked.
 _b6VeraBeginLoadingIntro:
@@ -104,57 +102,8 @@ shimmerStep:
     sta introSeed
     rts
 @settle:
-    lda RAM_BANK                ; The tile generator lives in bank 3F.
-    pha
-    lda #$3F
-    sta RAM_BANK
-    jsr generateLoadingTiles
-    pla
-    sta RAM_BANK
+    jmp generateLoadingTiles
 @done:
-    rts
-
-.segment "RAMINIT"
-
-INTRO_EFFECTS = 4               ; A power of two: entropy picks one by mask.
-
-; void bInitStartLoadingIntro(void)
-; At boot: hook the frame interrupt and begin any of the intros, at random.
-_bInitStartLoadingIntro:
-    php
-    sei
-    lda kernalIrq+1
-    bne @hooked                 ; Never chain the hook to itself.
-    lda IRQVec
-    sta kernalIrq
-    lda IRQVec+1
-    sta kernalIrq+1
-    lda #<loadingIrq
-    sta IRQVec
-    lda #>loadingIrq
-    sta IRQVec+1
-@hooked:
-    jsr chooseLoadingPicture    ; The fade reads the picture's palette: 32 bytes each.
-    asl
-    asl
-    asl
-    asl
-    asl
-    sta fadeFirst + 1
-    adc #32                     ; Carry is clear: at most 8 pictures. 256 wraps to 0,
-    sta fadeEnd + 1             ; where Y wraps too.
-    jsr ENTROPY_GET
-    and #INTRO_EFFECTS - 1
-    pha
-    beq @begin                  ; The fade starts from black by itself.
-    stz introEffect             ; The others play at full colour, which is
-    lda #1                      ; the fade's last step.
-    sta _b6LoadingIntroLeft
-    jsr introStep
-@begin:
-    pla
-    jsr _b6VeraBeginLoadingIntro
-    plp
     rts
 
 
@@ -188,12 +137,12 @@ fadeStep:
 fadeFirst:
     ldy #0                      ; The picture's first colour byte, patched at boot.
 fadeColor:
-    lda _b6LoadingScreenFadePalettes,y   ; Green and blue.
+    lda _b6LoadingScreenPalettes,y   ; Green and blue.
     and #$0F
     tax
     lda introScale,x
     sta fadeCombine+1
-    lda _b6LoadingScreenFadePalettes,y
+    lda _b6LoadingScreenPalettes,y
     lsr
     lsr
     lsr
@@ -208,7 +157,7 @@ fadeCombine:
     ora #0
     sta $9F23
     iny
-    ldx _b6LoadingScreenFadePalettes,y   ; Red: its high nibble is always 0.
+    ldx _b6LoadingScreenPalettes,y   ; Red: its high nibble is always 0.
     lda introScale,x
     sta $9F23
     iny
