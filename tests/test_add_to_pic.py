@@ -282,7 +282,13 @@ class AddToPicTests(unittest.TestCase):
                        enumerate(zip(memory.vram, expected)) if actual != wanted]
         self.assertEqual(differences[:12], [], f"{len(differences)} wrong VRAM bytes")
         self.assertEqual(memory[0], 0x55)
-        self.assertEqual((memory.addr, memory.mode, memory.ctrl, memory.fx), saved_vera)
+        if width and height:
+            # A completed paint leaves plain VERA access selected. Its address
+            # pointers and increment settings are scratch state for the call.
+            self.assertEqual((memory.ctrl, memory.fx), (0, 0))
+        else:
+            # The empty-cel fast path must not disturb any hardware state.
+            self.assertEqual((memory.addr, memory.mode, memory.ctrl, memory.fx), saved_vera)
         self.assertEqual(cpu.p & 4, 4 if irq_disabled else 0)
         depth = self.labels["_pictureIrqDepth"]
         self.assertEqual(memory[depth] | memory[depth + 1] << 8, 0)
@@ -338,6 +344,11 @@ class AddToPicTests(unittest.TestCase):
         for x in (10, 11):
             with self.subTest(x=x):
                 self.check_case(pixels, x=x)
+        # Even when no source pixel is opaque, a nonempty cel must finish
+        # with the same defined VERA mode and leave the picture untouched.
+        for disabled in (False, True):
+            with self.subTest(transparent_only=True, irq_disabled=disabled):
+                self.check_case([[1] * 5 for _ in range(3)], irq_disabled=disabled)
 
     def test_priority_comparison_and_existing_control_pixels(self):
         priority = [[(x * 3 + y * 5) % 16 for x in range(WIDTH)] for y in range(HEIGHT)]
@@ -383,13 +394,15 @@ class AddToPicTests(unittest.TestCase):
             with self.subTest(x=x, baseline=baseline):
                 self.check_case(pixels, x=x, baseline=baseline)
 
-    def test_long_rle_and_saved_irq_vera_state(self):
+    def test_long_rle_preserves_irq_state_and_leaves_plain_vera_access(self):
         pixels = [[(x + y) % 16 for x in range(32)] for y in range(20)]
         self.check_case(pixels, x=40, baseline=100, irq_disabled=True)
 
     def test_empty_cel_preserves_machine_and_video_state(self):
-        self.check_case([])
-        self.check_case([[]])
+        for disabled in (False, True):
+            with self.subTest(irq_disabled=disabled):
+                self.check_case([], irq_disabled=disabled)
+                self.check_case([[]], irq_disabled=disabled)
 
 
 if __name__ == "__main__":

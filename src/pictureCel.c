@@ -69,14 +69,18 @@ static void picturePutPriority(int x, int y, byte priority)
 ** priority = 0 chooses the baseline's normal priority. border = 0..3 adds
 ** a control rectangle to the priority map; larger values omit the border.
 **
-** The main steps are: save shared hardware state, decode and priority-test
-** each opaque pixel, add the optional control border, then invalidate
-** sprite masks and restore the caller's state.
+** A nonempty cel uses both VERA address ports as scratch state and returns
+** with CTRL = 0 and FX_CTRL = 0. Callers must set up their next VERA access;
+** their old address pointers and increment settings are not restored.
+** Empty cels return without touching VERA or the picture-update guard.
+**
+** The main steps are: guard the update, decode and priority-test each opaque
+** pixel, add the optional control border, then invalidate sprite masks and
+** restore the caller's RAM bank and interrupt state.
 */
 void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
 {
-    byte previousBank, savedControl, savedFx, previousInterruptState;
-    byte port0Low, port0High, port0Bank, port1Low, port1High, port1Bank;
+    byte previousBank, previousInterruptState;
     byte* data;
     byte row, chunk, run, color, odd, packed, originalPriority, effectivePriority;
     unsigned int column, priorityAddress, scanAddress, pictureAddress;
@@ -93,24 +97,14 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     */
     previousInterruptState = beginPictureUpdate();
     previousBank = RAM_BANK;
-    savedControl = PICTURE_CTRL;
-    /* CTRL bit 0 selects which address registers we are accessing. Save
-    ** both ports, including their increment settings, before reusing them.
-    ** DATA0 will paint visual pixels; DATA1 will access packed priorities.
-    */
-    PICTURE_CTRL = 0;
-    port0Low = PICTURE_ADDR_LOW;
-    port0High = PICTURE_ADDR_HIGH;
-    port0Bank = PICTURE_ADDR_BANK;
-    PICTURE_CTRL = 1;
-    port1Low = PICTURE_ADDR_LOW;
-    port1High = PICTURE_ADDR_HIGH;
-    port1Bank = PICTURE_ADDR_BANK;
-    /* CTRL = 4 selects DCSEL = 2, exposing FX_CTRL at $9f29. Disable FX
-    ** behavior for ordinary byte accesses, then restore it on exit.
+    /* The guarded IRQ saves and restores the current VERA state around its
+    ** sound work, allowing these accesses to resume where they stopped.
+    ** We do not also save the caller's old pointers: DATA0 is workspace for
+    ** visual pixels and DATA1 for packed priorities throughout this call.
+    ** CTRL = 4 selects DCSEL = 2, exposing FX_CTRL at $9f29. Disable FX for
+    ** ordinary byte accesses and leave it disabled on return.
     */
     PICTURE_CTRL = 4;
-    savedFx = PICTURE_FX_CTRL;
     PICTURE_FX_CTRL = 0;
 
     /* Automatic priority uses the bottom of the whole cel, not the current
@@ -245,20 +239,12 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     */
     bEInvalidateSpriteImages();
 
-    /* Restore both VERA ports, FX mode and the original RAM bank before
-    ** releasing the guard, so resumed graphics IRQ work sees caller state.
+    /* Leave the ordinary VERA register bank and address port 0 selected.
+    ** FX remains disabled; the address pointers are deliberately unspecified.
+    ** Restore RAM_BANK before returning to the banked caller, and finish all
+    ** VERA work before releasing the picture-update guard.
     */
     PICTURE_CTRL = 0;
-    PICTURE_ADDR_LOW = port0Low;
-    PICTURE_ADDR_HIGH = port0High;
-    PICTURE_ADDR_BANK = port0Bank;
-    PICTURE_CTRL = 1;
-    PICTURE_ADDR_LOW = port1Low;
-    PICTURE_ADDR_HIGH = port1High;
-    PICTURE_ADDR_BANK = port1Bank;
-    PICTURE_CTRL = 4;
-    PICTURE_FX_CTRL = savedFx;
-    PICTURE_CTRL = savedControl;
     RAM_BANK = previousBank;
     endPictureUpdate(previousInterruptState);
 }

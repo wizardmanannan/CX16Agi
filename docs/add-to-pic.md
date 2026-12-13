@@ -27,20 +27,28 @@ There is no room-specific or Santa-specific condition in the code.
 
 The painter also handles mirrored cels, screen clipping, priority 0 via the
 existing baseline-priority table, existing control pixels and optional
-control borders. It preserves the caller's RAM bank, interrupt state, VERA
-address ports, control register and FX control.
+control borders. It preserves the caller's RAM bank and interrupt state.
+For a nonempty cel it uses both VERA address ports as scratch state and
+returns with `CTRL = 0` and `FX_CTRL = 0`; the old addresses and increment
+settings are not restored. Callers must set up their next VERA operation.
+An empty cel returns without touching VERA or entering the picture guard.
 
 Picture painting uses the nested [picture IRQ guard](picture-sound-irq.md),
 allowing sound and the AGI timer to advance while graphics IRQ work waits
-until the update is complete.
+until the update is complete. The restricted IRQ still saves and restores
+the exact VERA state at each interruption so painting resumes correctly.
+That is separate from preserving the caller's state across the whole
+`add.to.pic` operation, which these callers do not require.
 
 ## Validation
 
 `tests/test_add_to_pic.py` compiles the production C routine and executes it
-with the cc65 runtime on py65's 65C02. Nine tests compare complete VRAM
+with the cc65 runtime on py65's 65C02. The drawing tests compare complete VRAM
 against a separate pixel reference, covering colors and transparency,
 neighboring priority nibbles, priority rejection, control pixels, mirroring,
-baseline priorities, borders, clipping and machine-state restoration.
+baseline priorities, borders, clipping and the VERA exit-state contract.
+RAM-bank and interrupt-state preservation remain checked; the IRQ-injection
+tests also check exact VERA restoration across every injected interrupt.
 
 Install `py65`, put `cc65`, `ca65` and `ld65` on `PATH` (or set `CC65_BIN`),
 and ensure the toolchain's `lib/cx16.lib` is built. Run both graphics and
