@@ -274,7 +274,7 @@ class PictureGraphicsIrqTests(unittest.TestCase):
     def test_real_priority_only_flood_keeps_zero_color_and_nibble_boundaries(self):
         self.flood(False)
 
-    def painter(self, disabled):
+    def painter(self, disabled, nested=False):
         memory = self.memory()
         pixels = [[(xx + 3 * yy) % 16 for xx in range(22)] for yy in range(20)]
         visual = [[(xx + yy) % 16 for xx in range(WIDTH)] for yy in range(HEIGHT)]
@@ -302,16 +302,28 @@ class PictureGraphicsIrqTests(unittest.TestCase):
             (11).to_bytes(2, "little") + (0x1000).to_bytes(2, "little")
         memory.ram[STACK - len(args):STACK] = args
         irq.word(memory, self.labels["c_sp"], STACK - len(args))
+        if nested:
+            outer_token = irq.call(memory, self.labels, "_beginPictureUpdate",
+                                   p=0x24 if disabled else 0x20).a
         cpu, counts = self.run_routine(memory, "_drawCelToPicture", a=2, p=0x24 if disabled else 0x20)
+        if nested and not disabled:
+            # The caller's outer guard must still protect the next IRQ after
+            # painting returns, including the new plain-access VERA state.
+            self.inject(cpu, memory)
+            counts["interrupts"] += 1
         self.assert_vram(memory, expected)
-        self.assertEqual(video_state(memory), saved)
+        self.assertEqual((memory.ctrl, memory.fx), (0, 0))
+        # Address ports may change across the whole paint. Cache contents,
+        # multiplier state and display configuration must remain untouched.
+        # inject() separately requires exact VERA preservation at each IRQ.
+        self.assertEqual(video_state(memory)[4:], saved[4:])
         self.assertEqual(memory[0], 0x55)
         self.assertEqual(cpu.p & 4, 4 if disabled else 0)
         self.assertEqual(irq.word(memory, self.labels["c_sp"]), STACK)
-        self.assertEqual(irq.word(memory, self.labels["_pictureIrqDepth"]), 0)
+        self.assertEqual(irq.word(memory, self.labels["_pictureIrqDepth"]), int(nested))
         self.assertEqual(memory[self.labels["fixtureAllInvalidations"]], 1)
         self.assertEqual(memory[self.labels["fixtureInvalidationBank"]], 14)
-        self.assertEqual(irq.word(memory, self.labels["fixtureInvalidationDepth"]), 1)
+        self.assertEqual(irq.word(memory, self.labels["fixtureInvalidationDepth"]), 1 + int(nested))
         self.assertEqual(memory[self.labels["fixtureInvalidationI"]], 4 if disabled else 0)
         if disabled:
             self.assertGreater(counts["attempts"], 0)
@@ -321,12 +333,23 @@ class PictureGraphicsIrqTests(unittest.TestCase):
             self.assert_sound_ticks(memory, counts["interrupts"])
             self.assertTrue(any(port == 1 and 0x1F9C0 <= address < 0x1FA00
                                 for _, port, address, _ in memory.data_accesses))
+        if nested:
+            state = video_state(memory)
+            ended = irq.call(memory, self.labels, "_endPictureUpdate", a=outer_token, p=cpu.p)
+            self.assertEqual(irq.word(memory, self.labels["_pictureIrqDepth"]), 0)
+            self.assertEqual(ended.p & 4, 4 if disabled else 0)
+            self.assertEqual(memory[0], 0x55)
+            self.assertEqual(video_state(memory), state)
 
-    def test_banked_mirrored_painter_keeps_sound_running_and_restores_state(self):
-        self.painter(False)
+    def test_banked_mirrored_painter_keeps_sound_running_and_leaves_plain_vera_access(self):
+        for nested in (False, True):
+            with self.subTest(nested=nested):
+                self.painter(False, nested=nested)
 
     def test_painter_preserves_an_already_disabled_callers_irq_state(self):
-        self.painter(True)
+        for nested in (False, True):
+            with self.subTest(nested=nested):
+                self.painter(True, nested=nested)
 
 
 if __name__ == "__main__":
