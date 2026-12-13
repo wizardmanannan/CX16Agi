@@ -4,11 +4,13 @@
 ** remapping and sprite-sized split buffers do not apply to this operation.
 ** Read the original, unsplit RLE data so large cels follow the same path.
 **
-** Keep this code and its helpers unbanked: changing RAM_BANK to read the cel
-** must not bank out the instructions we are executing. The caller also
-** supplies an unbanked Cel structure, so its metadata stays accessible.
+** The painter and its helpers live in the existing sprite-metadata bank.
+** Like picture.c, read banked resource data through BufferStatus and the
+** shared Golden RAM work buffer. Refills switch banks in the existing copy
+** helper, then return here with this code bank selected again.
+** The caller supplies an unbanked Cel structure so metadata stays accessible.
 */
-#pragma code-name (push, "CODE")
+#pragma code-name (push, "BANKRAM0E")
 
 #define PICTURE_VERA_BYTE(address) (*(volatile byte*)(address))
 #define PICTURE_CTRL PICTURE_VERA_BYTE(VERA_ctrl)
@@ -74,14 +76,18 @@ static void picturePutPriority(int x, int y, byte priority)
 ** their old address pointers and increment settings are not restored.
 ** Empty cels return without touching VERA or the picture-update guard.
 **
-** The main steps are: guard the update, decode and priority-test each opaque
-** pixel, add the optional control border, then invalidate sprite masks and
-** restore the caller's RAM bank and interrupt state.
+** The main steps are: guard the update, resolve the banked priority table,
+** decode and priority-test each buffered RLE pixel, add the optional control
+** border, then invalidate sprite masks and restore the interrupt state.
+** The normal wrapped-call trampoline restores the caller's RAM bank.
 */
 void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
 {
-    byte previousBank, previousInterruptState;
-    byte* data;
+    byte previousInterruptState;
+    byte* nextByte;
+    byte** data = &nextByte;
+    BufferStatus localBufferStatus;
+    BufferStatus* bufferStatus = &localBufferStatus;
     byte row, chunk, run, color, odd, packed, originalPriority, effectivePriority;
     unsigned int column, priorityAddress, scanAddress, pictureAddress;
     int screenX, screenY, scanY, boxTop, boxX, boxY, baseline;
@@ -96,7 +102,6 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     ** state when this update ends.
     */
     previousInterruptState = beginPictureUpdate();
-    previousBank = RAM_BANK;
     /* The guarded IRQ saves and restores the current VERA state around its
     ** sound work, allowing these accesses to resume where they stopped.
     ** We do not also save the caller's old pointers: DATA0 is workspace for
@@ -107,32 +112,57 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     PICTURE_CTRL = 4;
     PICTURE_FX_CTRL = 0;
 
-    /* Automatic priority uses the bottom of the whole cel, not the current
-    ** row being painted. Clamp only the table lookup; drawing below still
-    ** uses the original coordinates and clips pixels against the screen.
+    /* Borrow the work buffer for the priority table before filling it with
+    ** cel bytes. Resolve both automatic priority and border height now, so
+    ** painting never needs to select the table's bank over its own code.
     */
-    if (priority == 0) {
-        baseline = y;
-        if (baseline < 0)
-            baseline = 0;
-        else if (baseline >= PICTURE_HEIGHT)
-            baseline = PICTURE_HEIGHT - 1;
-        RAM_BANK = VIEW_CODE_BANK_1;
-        priority = b9PreComputedPriority[baseline];
+    if (priority == 0 || (border <= 3 && y >= 0 && y < PICTURE_HEIGHT)) {
+        memCpyBanked(GOLDEN_RAM_WORK_AREA, b9PreComputedPriority,
+                    VIEW_CODE_BANK_1, PICTURE_HEIGHT);
+
+        /* Automatic priority uses the bottom of the whole cel. Clamp only
+        ** this lookup; pixel clipping still uses the original coordinates.
+        */
+        if (priority == 0) {
+            baseline = y;
+            if (baseline < 0)
+                baseline = 0;
+            else if (baseline >= PICTURE_HEIGHT)
+                baseline = PICTURE_HEIGHT - 1;
+            priority = GOLDEN_RAM_WORK_AREA[baseline];
+        }
+
+        if (border <= 3 && y >= 0 && y < PICTURE_HEIGHT) {
+            boxTop = y;
+            while (boxTop > 0 && y - boxTop + 1 < cel->height &&
+                   GOLDEN_RAM_WORK_AREA[boxTop - 1] == GOLDEN_RAM_WORK_AREA[y])
+                boxTop--;
+        }
     }
     priority &= 15; /* The priority map stores four bits per pixel. */
 
-    data = cel->bmp;
+    /* Use the same 500-byte buffered reader as picture.c. The stream stays
+    ** in cel->bitmapBank; GET_NEXT refills the shared work area as needed,
+    ** including when a run or row terminator falls on a buffer boundary.
+    */
+    localBufferStatus.bankedData = cel->bmp;
+    localBufferStatus.bank = cel->bitmapBank;
+    localBufferStatus.bufferCounter = 0;
+    *data = GOLDEN_RAM_WORK_AREA;
+    b5RefreshBuffer(bufferStatus);
+
     /* RLE rows are stored top-to-bottom, while y names the bottom row. */
     screenY = y - cel->height + 1;
-    RAM_BANK = cel->bitmapBank;
     for (row = 0; row < cel->height; row++, screenY++) {
         column = 0;
         /* Each nonzero byte is [4-bit color | 4-bit run length]; zero ends
         ** the row. A row need not describe its full width: an omitted tail
         ** leaves the existing picture untouched.
         */
-        while ((chunk = *data++) != 0) {
+        while (TRUE) {
+            GET_NEXT(chunk);
+            if (chunk == 0)
+                break;
             run = chunk & 15;
             color = chunk >> 4;
             while (run--) {
@@ -207,17 +237,13 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     }
 
     /* The optional border changes only the priority map, not visible color.
-    ** Find its top by walking upward within the baseline's computed priority
-    ** band, stopping at the cel's height or screen top. This is a hollow
-    ** rectangle around that band, not an outline of the whole cel image.
+    ** Its top was resolved from the baseline's priority band before the
+    ** work buffer was reused for RLE, bounded by cel height and screen top.
+    ** This is a hollow rectangle around that band, not an outline of the
+    ** whole cel image.
     ** Values 4..15 request no border.
     */
     if (border <= 3 && y >= 0 && y < PICTURE_HEIGHT) {
-        boxTop = y;
-        RAM_BANK = VIEW_CODE_BANK_1;
-        while (boxTop > 0 && y - boxTop + 1 < cel->height &&
-               b9PreComputedPriority[boxTop - 1] == b9PreComputedPriority[y])
-            boxTop--;
         /* Draw the bottom/top edges, then the sides without their corners.
         ** picturePutPriority clips any horizontally off-screen edges.
         */
@@ -241,11 +267,10 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
 
     /* Leave the ordinary VERA register bank and address port 0 selected.
     ** FX remains disabled; the address pointers are deliberately unspecified.
-    ** Restore RAM_BANK before returning to the banked caller, and finish all
-    ** VERA work before releasing the picture-update guard.
+    ** Finish all VERA work before releasing the picture-update guard.
+    ** The enclosing wrapped call restores RAM_BANK after this function returns.
     */
     PICTURE_CTRL = 0;
-    RAM_BANK = previousBank;
     endPictureUpdate(previousInterruptState);
 }
 

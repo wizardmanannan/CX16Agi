@@ -6,8 +6,21 @@
 
 `b9AddToPic` now uses `drawCelToPicture` in `src/pictureCel.c`. This paints
 the cel's original RLE data into both the visual picture and the packed
-priority map. The routine stays in unbanked code while reading the cel's
-bitmap bank, and the caller passes a local, unbanked `Cel` structure.
+priority map. The painter and its local helpers run in bank `$0E`
+(`PICTURE_CEL_CODE_BANK`), entered through the existing wrapped-call
+trampoline. The caller passes a local, unbanked `Cel` structure.
+
+Cel data uses the same `BufferStatus`, `b5RefreshBuffer()` and `GET_NEXT`
+mechanism as `picture.c`. It is copied into the existing 500-byte Golden
+RAM work area, so the painter can execute from its code bank while decoding
+a cel stored in another bank. Every RLE byte, including row terminators,
+goes through that buffered reader. No new buffer or bank is allocated.
+
+When automatic priority or a control border needs the priority table, the
+painter first copies that table into the same work area and resolves the
+cel's priority and border height. The first RLE refill then reuses the
+buffer. Bank changes happen inside the existing copy helper and trampoline;
+the banked painter never switches its own instructions out of memory.
 
 The Christmas rooftop adds its chimney with:
 
@@ -27,7 +40,8 @@ There is no room-specific or Santa-specific condition in the code.
 
 The painter also handles mirrored cels, screen clipping, priority 0 via the
 existing baseline-priority table, existing control pixels and optional
-control borders. It preserves the caller's RAM bank and interrupt state.
+control borders. The outer wrapped call restores the caller's RAM bank;
+the picture-update guard preserves the caller's interrupt state.
 For a nonempty cel it uses both VERA address ports as scratch state and
 returns with `CTRL = 0` and `FX_CTRL = 0`; the old addresses and increment
 settings are not restored. Callers must set up their next VERA operation.
@@ -47,8 +61,12 @@ with the cc65 runtime on py65's 65C02. The drawing tests compare complete VRAM
 against a separate pixel reference, covering colors and transparency,
 neighboring priority nibbles, priority rejection, control pixels, mirroring,
 baseline priorities, borders, clipping and the VERA exit-state contract.
-RAM-bank and interrupt-state preservation remain checked; the IRQ-injection
-tests also check exact VERA restoration across every injected interrupt.
+RAM-bank and interrupt-state preservation remain checked. The fixtures enter
+through the wrapped-call declaration and execute the production buffer and
+bank-copy helpers. Boundary cases cover multiple refills, row endings at
+the refill boundary, and RLE ending at the top of a source bank. The
+IRQ-injection tests also check exact VERA restoration during drawing and
+banked buffer refills.
 
 Install `py65`, put `cc65`, `ca65` and `ld65` on `PATH` (or set `CC65_BIN`),
 and ensure the toolchain's `lib/cx16.lib` is built. Run both graphics and
@@ -58,7 +76,10 @@ allocator regressions with:
 python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The combined rooftop fix was also run at normal speed in the official X16
+## Earlier rooftop verification
+
+Before this banked-painter change, the combined rooftop fix was run at normal
+speed in the official X16
 emulator and ROM r49, with 512 KiB RAM and SD-backed original game files.
 The complete visual and priority maps matched the independent PICTURE2 plus
 VIEW32 reference in all 397 consecutive captured rooftop frames. All 115

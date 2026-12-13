@@ -20,6 +20,9 @@ from test_sprite_reuse import Memory
 SRC = Path(__file__).resolve().parents[1] / "src"
 PRIORITY_START = 0x9600
 WIDTH, HEIGHT = 160, 168
+BUFFER_SIZE = 500
+PAINTER_BANK = 0x0E
+BITMAP_BANK = 0x42
 
 
 def tool(name):
@@ -63,6 +66,34 @@ fixtureRecordInvalidation:
 '''
 
 
+def buffered_painter_sources(directory):
+    """Compile the real buffering helpers and a caller of the public banked API."""
+    helpers = (SRC / "helpers.c").read_text()
+
+    def function(signature):
+        start = helpers.index(signature)
+        return helpers[start:helpers.index("\n}", start) + 2]
+
+    path = directory / "buffered_painter_helpers.c"
+    path.write_text(
+        '#include "view.h"\n'
+        '#pragma code-name (push, "BANKRAM05")\n' +
+        function("void b5RefreshBufferNonGolden(") + "\n" +
+        function("void b5RefreshBuffer(BufferStatus*") + "\n" +
+        '#pragma code-name (pop)\n'
+        '#pragma code-name (push, "CODE")\n' +
+        function("void* memCpyBanked(") + "\n" +
+        '''
+/* The declaration in view.h must arrange the real bank transition. */
+void fixtureDrawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
+{
+    drawCelToPicture(cel, x, y, priority, border);
+}
+#pragma code-name (pop)
+''')
+    return (path,)
+
+
 def build(directory):
     subprocess.run([tool("cc65"), "--cpu", "65c02", "-t", "cx16", "-O",
                     "-I", str(SRC), str(SRC / "pictureCel.c"),
@@ -79,6 +110,14 @@ def build(directory):
                     "-I", str(SRC), str(force), "-o", str(directory / "force_update.s")], check=True)
     subprocess.run([tool("ca65"), str(directory / "force_update.s"),
                     "-o", str(directory / "force_update.o")], check=True)
+    helper_objects = []
+    for source in buffered_painter_sources(directory):
+        assembly = source.with_suffix(".s")
+        obj = source.with_suffix(".o")
+        subprocess.run([tool("cc65"), "--cpu", "65c02", "-t", "cx16", "-O",
+                        "-I", str(SRC), str(source), "-o", str(assembly)], check=True)
+        subprocess.run([tool("ca65"), str(assembly), "-o", str(obj)], check=True)
+        helper_objects.append(obj)
     fixture = directory / "fixture.s"
     irq = (SRC / "irqAsm.s").read_text()
     picture_guard = irq[irq.index(".export _beginPictureUpdate, _endPictureUpdate, _pictureIrqDepth"):
@@ -121,6 +160,7 @@ _loadAndIncWinCode:
  ZP: start=$20, size=$60, type=rw;
  RAM: start=$4000, size=$5000, file=%O, fill=yes;
  B2: start=$A000, size=$2000, file="%O.02", fill=yes;
+ B5: start=$A000, size=$2000, file="%O.05", fill=yes;
  B9: start=$A000, size=$2000, file="%O.09", fill=yes;
  BE: start=$A000, size=$2000, file="%O.0e", fill=yes;
 }
@@ -131,6 +171,7 @@ SEGMENTS {
  DATA: load=RAM, type=rw;
  BSS: load=RAM, type=bss;
  BANKRAM02: load=B2, type=rw;
+ BANKRAM05: load=B5, type=rw;
  BANKRAM09: load=B9, type=rw;
  BANKRAM0E: load=BE, type=rw;
 }
@@ -141,6 +182,7 @@ SEGMENTS {
     subprocess.run([tool("ld65"), "-C", str(config), "-o", str(directory / "fixture.bin"),
                     "-Ln", str(directory / "fixture.lbl"), str(directory / "fixture.o"),
                     str(directory / "pictureCel.o"), str(directory / "force_update.o"),
+                    *(str(path) for path in helper_objects),
                     str(library)], check=True)
     return {line.split()[2].lstrip("."): int(line.split()[1], 16)
             for line in (directory / "fixture.lbl").read_text().splitlines()}
@@ -231,7 +273,8 @@ class AddToPicTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def check_case(self, pixels, x=11, baseline=60, value=8, border=15,
-                   transparent=1, mirrored=False, priority=None, table=None, irq_disabled=False):
+                   transparent=1, mirrored=False, priority=None, table=None,
+                   irq_disabled=False, source_address=0xA100):
         visual = [[(x + 3 * y) % 16 for x in range(WIDTH)] for y in range(HEIGHT)]
         priority = priority or [[4] * WIDTH for _ in range(HEIGHT)]
         table = table or default_priority_table()
@@ -240,8 +283,8 @@ class AddToPicTests(unittest.TestCase):
         memory = Memory()
         program = (self.directory / "fixture.bin").read_bytes()
         memory.ram[0x4000:0x4000 + len(program)] = program
-        memory.bank(9)[:] = (self.directory / "fixture.bin.09").read_bytes()
-        memory.bank(14)[:] = (self.directory / "fixture.bin.0e").read_bytes()
+        for bank in (5, 9, PAINTER_BANK):
+            memory.bank(bank)[:] = (self.directory / f"fixture.bin.{bank:02x}").read_bytes()
         table_offset = self.labels["_b9PreComputedPriority"] - 0xA000
         memory.bank(9)[table_offset:table_offset + HEIGHT] = bytes(table)
         memory.vram[:] = bytes([0xA5]) * len(memory.vram)
@@ -252,11 +295,18 @@ class AddToPicTests(unittest.TestCase):
         height = len(pixels)
         width = len(pixels[0]) if height else 0
         stream = encode_rows(pixels, transparent)
-        memory.bank(0x42)[0x100:0x100 + len(stream)] = stream
+        self.assertGreaterEqual(source_address, 0xA000)
+        self.assertLessEqual(source_address + len(stream), 0xC000)
+        source_offset = source_address - 0xA000
+        memory.bank(BITMAP_BANK)[source_offset:source_offset + len(stream)] = stream
+        # A final fixed-size refill may copy beyond the resource's last row.
+        # Poison those bytes so reading them as cel data would change pixels.
+        memory.ram[0xC000:0xC200] = bytes([0xE7]) * 0x200
         # Cel layout from graphics.h: width, height, transparency, bmp,
         # bitmapBank, flipped, then the unused split-bitmap fields.
         memory.ram[0x3000:0x300D] = bytes([
-            width, height, transparent, 0, 0xA1, 0x42, int(mirrored), 0, 0, 0, 1, 1, 1])
+            width, height, transparent, source_address & 255, source_address >> 8,
+            BITMAP_BANK, int(mirrored), 0, 0, 0, 1, 1, 1])
         memory[0] = 0x55
         memory.addr, memory.mode = [0x1FFFF, 0x12345], [0x18, 0x40]
         memory.ctrl, memory.fx = 0x0B, 0xF7
@@ -268,13 +318,20 @@ class AddToPicTests(unittest.TestCase):
         memory.ram[stack - len(args):stack] = args
         sp = self.labels["c_sp"]
         memory[sp], memory[sp + 1] = (stack - len(args)) & 255, (stack - len(args)) >> 8
-        cpu = MPU(memory=memory, pc=self.labels["_drawCelToPicture"])
+        self.assertTrue(0xA000 <= self.labels["_drawCelToPicture"] < 0xC000)
+        self.assertLess(self.labels["_fixtureDrawCelToPicture"], 0xA000)
+        cpu = MPU(memory=memory, pc=self.labels["_fixtureDrawCelToPicture"])
         cpu.a, cpu.x = border, 0
         cpu.p = 0x24 if irq_disabled else 0x20
         cpu.stPushWord(0x3FFE)
+        refills = painter_entries = 0
         for _ in range(2_000_000):
             if cpu.pc == 0x3FFF:
                 break
+            if cpu.pc == self.labels["_drawCelToPicture"] and memory[0] == PAINTER_BANK:
+                painter_entries += 1
+            if cpu.pc == self.labels["_b5RefreshBuffer"] and memory[0] == 5:
+                refills += 1
             cpu.step()
         else:
             self.fail(f"Painter did not return (PC={cpu.pc:04X})")
@@ -282,6 +339,9 @@ class AddToPicTests(unittest.TestCase):
                        enumerate(zip(memory.vram, expected)) if actual != wanted]
         self.assertEqual(differences[:12], [], f"{len(differences)} wrong VRAM bytes")
         self.assertEqual(memory[0], 0x55)
+        self.assertEqual(painter_entries, 1)
+        self.assertEqual(refills, (len(stream) + BUFFER_SIZE - 1) // BUFFER_SIZE
+                         if width and height else 0)
         if width and height:
             # A completed paint leaves plain VERA access selected. Its address
             # pointers and increment settings are scratch state for the call.
@@ -397,6 +457,36 @@ class AddToPicTests(unittest.TestCase):
     def test_long_rle_preserves_irq_state_and_leaves_plain_vera_access(self):
         pixels = [[(x + y) % 16 for x in range(32)] for y in range(20)]
         self.check_case(pixels, x=40, baseline=100, irq_disabled=True)
+
+    def test_buffer_refills_keep_runs_and_row_terminators_aligned(self):
+        # 249 single-pixel runs plus the terminator make exactly 250 bytes.
+        # Thus a new run starts at offsets 500 and 1000 after two full rows.
+        rows = [[2 + (x & 1) for x in range(249)] for _ in range(6)]
+        stream = encode_rows(rows, 1)
+        self.assertEqual(len(stream), 1500)
+        self.assertEqual((stream[499], stream[999]), (0, 0))
+        self.assertNotEqual(stream[500], 0)
+        self.assertNotEqual(stream[1000], 0)
+        self.check_case(rows, x=-45, value=0, border=2, mirrored=True)
+
+        # The first row omits one transparent tail pixel. The next row's
+        # terminator is then the first byte of the second 500-byte refill.
+        rows = [[2 + (x & 1) for x in range(250)] for _ in range(5)]
+        rows[0][-1] = 1
+        stream = encode_rows(rows, 1)
+        self.assertGreater(len(stream), 1000)
+        self.assertNotEqual(stream[499], 0)
+        self.assertEqual(stream[500], 0)
+        self.check_case(rows, x=-45, value=0, border=2)
+
+    def test_final_buffer_refill_can_extend_past_the_bitmap_bank(self):
+        pixels = [[2 + (x & 1) for x in range(31)] for _ in range(20)]
+        stream = encode_rows(pixels, 1)
+        self.assertGreater(len(stream), BUFFER_SIZE)
+        # The cel itself stays in one bank, ending exactly at $BFFF. The
+        # existing fixed-size copy may fetch unused ROM bytes after its end.
+        self.check_case(pixels, source_address=0xC000 - len(stream),
+                        value=0, border=2, irq_disabled=True)
 
     def test_empty_cel_preserves_machine_and_video_state(self):
         for disabled in (False, True):
