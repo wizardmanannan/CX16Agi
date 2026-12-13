@@ -13,7 +13,8 @@ import unittest
 
 from py65.devices.mpu65c02 import MPU
 from test_add_to_pic import (default_priority_table, encode_rows, put_maps, reference,
-                             sprite_invalidation_fixture)
+                             sprite_invalidation_fixture, buffered_painter_sources,
+                             BUFFER_SIZE, PAINTER_BANK, BITMAP_BANK)
 import test_picture_irq as irq
 
 
@@ -85,7 +86,7 @@ def graphics_source():
     start = helpers.index(".macro REFRESH_BUFFER_ABS")
     end = helpers.index(";Assumes args are in a/x and C stack", start)
     # TMP's production definition is in wordsAsm.s; fillStack.s shares it.
-    source = '\n.import popa, popax, pusha, pushax\nTMP = ZP_TMP_6\n'
+    source = '\n.import popa, popax, pusha, pushax, _b5RefreshBuffer\nTMP = ZP_TMP_6\n'
     source += helpers[start:end]
     for path in ("lineDrawing.s", "fillStack.s", "fillAsm.s"):
         source += irq.without_dependencies(path)
@@ -95,8 +96,6 @@ _picColour: .byte 6
 _priColour: .byte 9
 _picDrawEnabled: .byte 1
 _priDrawEnabled: .byte 1
-_b5RefreshBuffer:
-    brk ; No buffered picture stream is used by these direct fill tests.
 .segment "BANKRAM09"
 _b9PreComputedPriority: .res 256, 0
 .export _b9PreComputedPriority
@@ -117,7 +116,7 @@ class PictureGraphicsIrqTests(unittest.TestCase):
         cls.directory = Path(cls.temp.name)
         cls.labels = irq.build(
             cls.directory, extra_asm=graphics_source(),
-            c_sources=(SRC / "pictureCel.c",),
+            c_sources=(SRC / "pictureCel.c", *buffered_painter_sources(cls.directory)),
             extra_exports=("_b8SetupLineTables", "_b8AsmPlotPriHLineFast",
                            "_b8AsmFloodFill", "_b8AsmFloodFillVisOnly",
                            "_picColour", "_priColour", "_picDrawEnabled",
@@ -165,6 +164,8 @@ class PictureGraphicsIrqTests(unittest.TestCase):
         cpu.a, cpu.x, cpu.y, cpu.p = a, x, y, p
         cpu.stPushWord(RETURN - 1)
         interrupts = masked_writes = active_cache = attempts = 0
+        refill_calls = painter_entries = 0
+        attempted_banks, interrupt_banks = set(), set()
         depth = self.labels["_pictureIrqDepth"]
         for step in range(3_000_000):
             if cpu.pc == RETURN:
@@ -173,8 +174,16 @@ class PictureGraphicsIrqTests(unittest.TestCase):
             opcode = memory[cpu.pc]
             pending_mask = memory.fx == 0x40 and cpu.a != 0 and opcode == 0x8D and \
                 memory[cpu.pc + 1] == 0x23 and memory[cpu.pc + 2] == 0x9F
-            if interrupted and guarded and (step % 701 == 0 or pending_mask):
+            if cpu.pc == self.labels["_drawCelToPicture"] and memory[0] == PAINTER_BANK:
+                painter_entries += 1
+            if cpu.pc == self.labels["_b5RefreshBuffer"] and memory[0] == 5:
+                refill_calls += 1
+            # Exercise the first helper-bank and source-bank instructions,
+            # rather than hoping a periodic IRQ happens during a refill.
+            refill_irq = memory[0] in (5, BITMAP_BANK) and memory[0] not in attempted_banks
+            if interrupted and guarded and (step % 701 == 0 or pending_mask or refill_irq):
                 attempts += 1
+                attempted_banks.add(memory[0])
                 if cpu.p & 4:
                     self.assertEqual(irq.interrupt(cpu, memory), 0)
                 else:
@@ -182,12 +191,15 @@ class PictureGraphicsIrqTests(unittest.TestCase):
                     masked_writes += bool(pending_mask)
                     self.inject(cpu, memory)
                     interrupts += 1
+                    interrupt_banks.add(memory[0])
             cpu.step()
         else:
             self.fail(f"{name} did not return at PC={cpu.pc:04X}")
         self.assertEqual(cpu.sp, 255)
         return cpu, dict(interrupts=interrupts, masked_writes=masked_writes,
-                         active_cache=active_cache, attempts=attempts)
+                         active_cache=active_cache, attempts=attempts,
+                         refill_calls=refill_calls, painter_entries=painter_entries,
+                         attempted_banks=attempted_banks, interrupt_banks=interrupt_banks)
 
     def assert_vram(self, memory, expected):
         differences = [i for i, (actual, wanted) in enumerate(zip(memory.vram, expected))
@@ -276,7 +288,8 @@ class PictureGraphicsIrqTests(unittest.TestCase):
 
     def painter(self, disabled, nested=False):
         memory = self.memory()
-        pixels = [[(xx + 3 * yy) % 16 for xx in range(22)] for yy in range(20)]
+        width, height = 52, 24
+        pixels = [[(xx + 3 * yy) % 16 for xx in range(width)] for yy in range(height)]
         visual = [[(xx + yy) % 16 for xx in range(WIDTH)] for yy in range(HEIGHT)]
         priority = [[4] * WIDTH for _ in range(HEIGHT)]
         for yy in range(54, HEIGHT):
@@ -292,8 +305,10 @@ class PictureGraphicsIrqTests(unittest.TestCase):
         offset = self.labels["_b9PreComputedPriority"] - 0xA000
         memory.bank(9)[offset:offset + HEIGHT] = bytes(table)
         stream = encode_rows(pixels, 1)
-        memory.bank(0x42)[0x100:0x100 + len(stream)] = stream
-        memory.ram[0x1000:0x100D] = bytes([22, 20, 1, 0, 0xA1, 0x42, 1, 0, 0, 0, 1, 1, 1])
+        self.assertGreater(len(stream), 2 * BUFFER_SIZE)
+        memory.bank(BITMAP_BANK)[0x100:0x100 + len(stream)] = stream
+        memory.ram[0x1000:0x100D] = bytes([
+            width, height, 1, 0, 0xA1, BITMAP_BANK, 1, 0, 0, 0, 1, 1, 1])
         memory[0] = 0x55
         memory.addr, memory.mode, memory.ctrl, memory.fx = [0x1FFFF, 0x12345], [0x18, 0x40], 0x0B, 0xF4
         memory.cache[:] = bytes([0x13, 0x57, 0x9B, 0xDF])
@@ -305,7 +320,10 @@ class PictureGraphicsIrqTests(unittest.TestCase):
         if nested:
             outer_token = irq.call(memory, self.labels, "_beginPictureUpdate",
                                    p=0x24 if disabled else 0x20).a
-        cpu, counts = self.run_routine(memory, "_drawCelToPicture", a=2, p=0x24 if disabled else 0x20)
+        self.assertTrue(0xA000 <= self.labels["_drawCelToPicture"] < 0xC000)
+        self.assertLess(self.labels["_fixtureDrawCelToPicture"], 0xA000)
+        cpu, counts = self.run_routine(memory, "_fixtureDrawCelToPicture", a=2,
+                                      p=0x24 if disabled else 0x20)
         if nested and not disabled:
             # The caller's outer guard must still protect the next IRQ after
             # painting returns, including the new plain-access VERA state.
@@ -318,6 +336,9 @@ class PictureGraphicsIrqTests(unittest.TestCase):
         # inject() separately requires exact VERA preservation at each IRQ.
         self.assertEqual(video_state(memory)[4:], saved[4:])
         self.assertEqual(memory[0], 0x55)
+        self.assertEqual(counts["painter_entries"], 1)
+        self.assertEqual(counts["refill_calls"], (len(stream) + BUFFER_SIZE - 1) // BUFFER_SIZE)
+        self.assertTrue({5, BITMAP_BANK} <= counts["attempted_banks"])
         self.assertEqual(cpu.p & 4, 4 if disabled else 0)
         self.assertEqual(irq.word(memory, self.labels["c_sp"]), STACK)
         self.assertEqual(irq.word(memory, self.labels["_pictureIrqDepth"]), int(nested))
@@ -330,6 +351,7 @@ class PictureGraphicsIrqTests(unittest.TestCase):
             self.assertEqual(counts["interrupts"], 0)
             self.assertEqual(irq.word(memory, self.labels["_vSyncCounter"]), 0)
         else:
+            self.assertTrue({5, BITMAP_BANK} <= counts["interrupt_banks"])
             self.assert_sound_ticks(memory, counts["interrupts"])
             self.assertTrue(any(port == 1 and 0x1F9C0 <= address < 0x1FA00
                                 for _, port, address, _ in memory.data_accesses))

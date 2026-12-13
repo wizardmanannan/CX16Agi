@@ -60,8 +60,13 @@ extern void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int
 extern void b9CelToVera(Cel* localCel, byte celBank, long veraAddress, byte bCol, byte drawingAreaWidth, byte x, byte y, byte pNum, byte noVeraSlots);
 #pragma wrapped-call (pop)
 
-/* localCel is in unbanked RAM; x/y are AGI coordinates with y at the base. */
+/* localCel is in unbanked RAM; x/y are AGI coordinates with y at the base.
+** Uses the shared picture work buffer. The wrapped call restores the caller's
+** RAM bank; nonempty cels leave VERA CTRL and FX_CTRL at zero.
+*/
+#pragma wrapped-call (push, trampoline, PICTURE_CEL_CODE_BANK)
 void drawCelToPicture(Cel* localCel, int x, int y, byte priority, byte border);
+#pragma wrapped-call (pop)
 
 #pragma wrapped-call (push, trampoline, VIEW_CODE_BANK_2)
 extern void bAPopulatePrecomputedPriorityTable();
