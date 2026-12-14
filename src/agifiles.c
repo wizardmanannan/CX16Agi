@@ -48,6 +48,8 @@ AGIFilePosType snddir[NO_DIRECTORY_ENTRYS];
 #pragma bss-name (pop)
 
 int numLogics, numPictures, numViews, numSounds;
+/* Cleared before directory loads, including ones that fail after a partial write. */
+byte b6DirectoryChecksumValid;
 boolean version3 = FALSE;
 
 
@@ -331,6 +333,7 @@ void b6LoadAGIv3Dir()
 ***************************************************************************/
 void b6LoadAGIDirs()
 {
+	b6DirectoryChecksumValid = FALSE;
 	numLogics = numPictures = numViews = numSounds = 0;
 	if (version3) {
 		b6LoadAGIv3Dir();
