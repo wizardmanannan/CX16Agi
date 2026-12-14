@@ -241,7 +241,7 @@ lastMainLoopCounter: .byte $FF
 _vSyncCounter: .word $0
 debugVSyncCounter: .word $0
 
-custom_irq_handler: ;For some reason the jmpTableBank seems disused and we are trampoling: TODO FIX as this wastes cycles 
+custom_irq_handler:
 lda RAM_BANK
 sta @previousRamBank 
 
@@ -304,13 +304,13 @@ sta RAM_BANK
 jsr _b6LoadingFrame
 
 @dispatchIrqCommand:
-lda sendIrqCommand
-tax
-
-lda @jmpTableBank, x
+ldx sendIrqCommand
+bne :+
+jmp @vSyncCounter
+:
+lda @jmpTableBank,x
 sta RAM_BANK
 txa
-clc
 asl
 tax
 jmp (@jmpTableIrq,x)
@@ -349,8 +349,10 @@ jmp @resetSetIrqState
 
 @normalLdaTileByte:
 lda #TILE_BYTE_2
-TRAMPOLINE #TEXT_BANK, _b3InitLayer1Mapbase
-TRAMPOLINE #GRAPHICS_BANK, _b6InitInput
+jsr _b3InitLayer1Mapbase
+ldy #GRAPHICS_BANK
+sty RAM_BANK
+jsr _b6InitInput
 
 bra @resetSetIrqState
 
@@ -392,11 +394,11 @@ CALL_CLEAR
 bra @resetSetIrqState
 
 @showObj:
-TRAMPOLINE #SHOW_OBJ_BANK, b11ShowObjIrqHandler
+jsr b11ShowObjIrqHandler
 bra @resetSetIrqState
 
 @clearObj:
-TRAMPOLINE #SHOW_OBJ_BANK, b11ClearObjIrqHandler
+jsr b11ClearObjIrqHandler
 bra @resetSetIrqState
 
 @setBackground:
@@ -448,7 +450,10 @@ jmp (default_irq_vector)
 .addr @prepareGraphics
 
 
-@jmpTableBank: .byte $0, $0, TEXT_BANK, $0, TEXT_BANK, $0,$0,$0,$0,$0,GRAPHICS_BANK,OBJECT_BANK,TEXT_BANK,TEXT_BANK,$0 ;In order of IRQ_CMDS
+@jmpTableBank: ; Same order as @jmpTableIrq. The IRQ epilogue restores the caller.
+.byte 0, 0, TEXT_BANK, 0, TEXT_BANK, 0, 0, TEXT_BANK
+.byte SHOW_OBJ_BANK, SHOW_OBJ_BANK, GRAPHICS_BANK, OBJECT_BANK
+.byte TEXT_BANK, TEXT_BANK, TEXT_BANK
 @previousRamBank: .byte $0
 
 .endif ; IRQ_INC
