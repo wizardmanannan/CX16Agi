@@ -141,6 +141,8 @@ LOGICCOMMANDS_INC = 1
 .import _b4Add_to_pic_v
 .import _b4Status
 .import _b4Save_game
+.import _b4Restore_game
+.import _b6GameRestored
 .import _b4Restart_game
 .import _b4Show_obj
 .import _b4Program_control
@@ -660,7 +662,10 @@ RESTORE_FROM_STACK_RECURSIVE_CALL
 lda #TRUE
 sta codeWindowInvalid
 phx
+lda _b6GameRestored
+bne :+
 jsr refreshCodeWindow
+:
 
 lda @previousBank
 sta RAM_BANK
@@ -798,7 +803,7 @@ jmpTableCommands1:
 .addr b4Add_to_pic_vCCall
 .addr b4StatusCCall
 .addr b4Save_gameCCall
-.addr b1NoOp_0
+.addr b4Restore_gameCCall
 .addr b1NoOp_0
 
 jmpTableCommands2:
@@ -1662,6 +1667,13 @@ b4StatusCCall:
 b4Save_gameCCall:
         jsr _b4Save_game
         jmp mainLoop
+b4Restore_gameCCall:
+        jsr _b4Restore_game
+        lda _exitAllLogics
+        beq :+
+        lda #0
+        jmp returnExecuteLogic
+:       jmp mainLoop
 b4Restart_gameCCall:
         jsr _b4Restart_game
         jmp returnExecuteLogic
