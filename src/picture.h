@@ -36,6 +36,7 @@ typedef struct {
 #define B6_PICTURE_OPERATION_OVERLAY 1
 #define B6_PICTURE_OPERATION_ADD_TO_PIC 2
 #define B6_PICTURE_OPERATION_CAPACITY 255
+#define PICTURE_HISTORY_CODE_BANK 0x01
 
 typedef struct {
 	byte type;
@@ -62,8 +63,9 @@ extern void b8ClearPicture();
 #pragma wrapped-call (pop);
 
 #pragma wrapped-call (push, trampoline, PICTURE_CODE_BANK)
-void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
+boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
 #pragma wrapped-call (pop)
+
 /* The record and argument buffers must reside outside the bank window. */
 boolean b6PictureHistoryIsCurrent(void);
 void b6InitPictureHistory(void);
@@ -72,7 +74,9 @@ boolean b6GetPictureOperation(unsigned int index, PictureDrawOperation* operatio
 boolean b6SetPictureOperation(unsigned int index, const PictureDrawOperation* operation);
 #pragma wrapped-call (push, trampoline, MEKA_BANK)
 extern void b6InitPictures();
-void b6LoadPictureFile(int picFileNum);
+/* During restore, TRUE means the picture was already cached. Check
+ * b6RestoreLoadFailed before using a newly loaded picture. */
+boolean b6LoadPictureFile(int picFileNum);
 void b6ShowPicture();
 void b6DiscardPictureFile(int picFileNum);
 void b6ShowPicture();

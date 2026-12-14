@@ -8,6 +8,7 @@
 **************************************************************************/
 
 #include "picture.h"
+#include "persistence/restore/game.h"
 //#define TEST_LINE_DRAW
 //#define TEST_PRIORITY_DRAW_LINES;
 
@@ -475,6 +476,69 @@ void b11SplitPriority()
 int picFNum = 0;
 boolean showPicCalled = FALSE;
 
+
+#pragma bss-name (push, "BANKRAM0E")
+unsigned int b11PictureLength;
+#pragma bss-name (pop)
+extern unsigned int b11PictureBytesRead;
+#pragma zpsym("b11PictureBytesRead")
+extern byte* b11PictureBufferEnd;
+#pragma zpsym("b11PictureBufferEnd")
+extern boolean b11PictureReadFailed;
+#pragma zpsym("b11PictureReadFailed")
+
+#pragma wrapped-call (push, trampoline, 0x0E)
+static boolean b11ValidatePictureStream(byte* bankedData, unsigned int length, byte bank);
+#pragma wrapped-call (pop)
+#pragma bss-name (push, "BANKRAM0E")
+static BufferStatus* b11ActiveBufferStatus;
+#pragma bss-name (pop)
+
+#pragma code-name (push, "BANKRAM0E")
+static boolean b11RefreshPictureBuffer(BufferStatus* bufferStatus)
+{
+	unsigned int remaining, amount;
+	if (b11PictureBytesRead >= b11PictureLength)
+	{
+		b11PictureReadFailed = TRUE;
+		b11PictureBufferEnd = GOLDEN_RAM_WORK_AREA;
+		return FALSE;
+	}
+	remaining = b11PictureLength - b11PictureBytesRead;
+	amount = remaining > LOCAL_WORK_AREA_SIZE ? LOCAL_WORK_AREA_SIZE : remaining;
+	memCpyBanked(GOLDEN_RAM_WORK_AREA,
+		bufferStatus->bankedData + b11PictureBytesRead, bufferStatus->bank, amount);
+	++bufferStatus->bufferCounter;
+	b11PictureBufferEnd = GOLDEN_RAM_WORK_AREA + amount;
+	return TRUE;
+}
+
+void b11RefillPictureBufferAsm(void)
+{
+	if (!b11RefreshPictureBuffer(b11ActiveBufferStatus))
+		b11PictureReadFailed = TRUE;
+}
+
+static boolean b11ValidatePictureStream(byte* bankedData, unsigned int length, byte bank)
+{
+	extern boolean b11AsmValidatePictureStream(void);
+	BufferStatus bufferStatus;
+	byte** data = PICTURE_DATA_ZP
+
+	bufferStatus.bank = bank;
+	bufferStatus.bankedData = bankedData;
+	bufferStatus.bufferCounter = 0;
+	b11ActiveBufferStatus = &bufferStatus;
+	b11PictureBytesRead = 0;
+	b11PictureLength = length;
+	b11PictureReadFailed = FALSE;
+	b11PictureBufferEnd = GOLDEN_RAM_WORK_AREA;
+	*data = GOLDEN_RAM_WORK_AREA;
+	if (!b11RefreshPictureBuffer(&bufferStatus)) return FALSE;
+	return b11AsmValidatePictureStream();
+}
+#pragma code-name (pop)
+
 /**************************************************************************
 ** drawPic
 **
@@ -483,7 +547,7 @@ boolean showPicCalled = FALSE;
 **  pLen = length of PICTURE data
 **************************************************************************/
 extern boolean disableIrq;
-void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum)
+boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum)
 {
 	unsigned long i;
 	byte action, returnedAction = 0;
@@ -506,6 +570,9 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 #endif
 
 	b0CGetLoadedPicture(&loadedPicture, picNum);
+	if (b6RestoreLoadActive && !b11ValidatePictureStream(loadedPicture.data,
+		loadedPicture.size, loadedPicture.bank)) return FALSE;
+	*data = GOLDEN_RAM_WORK_AREA;
 
 #ifdef VERBOSE
 	printf("Preparing To Draw %d of size %d\n", picNum, loadedPicture.size);
@@ -646,6 +713,7 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 			b6RecordPictureOperation(B6_PICTURE_OPERATION_OVERLAY, operation);
 		}
 	}
+	return TRUE;
 }
 
 void b6InitPictures()
@@ -667,13 +735,14 @@ void b6InitPictures()
 **
 ** Purpose: To load the picture resource with the given number.
 ***************************************************************************/
-void b6LoadPictureFile(int picFileNum)
+boolean b6LoadPictureFile(int picFileNum)
 {
 	AGIFile tempAGI;
 	AGIFilePosType agiFilePosType;
 	PictureFile loadedPicture;
 
 	b0CGetLoadedPicture(&loadedPicture, picFileNum);
+	if (b6RestoreLoadActive && loadedPicture.loaded) return TRUE;
 
 	b10GetLogicDirectory(&agiFilePosType, &picdir[picFileNum]);
 
@@ -683,7 +752,7 @@ void b6LoadPictureFile(int picFileNum)
 	printf("The picture number is %d \n", picFileNum);
 	printf("Loading Picture file %d, position %d\n", agiFilePosType.fileNum, agiFilePosType.filePos);
 #endif
-	b6LoadAGIFile(PICTURE, &agiFilePosType, &tempAGI);
+	if (!b6LoadAGIFile(PICTURE, &agiFilePosType, &tempAGI)) return FALSE;
 
 
 	loadedPicture.size = tempAGI.totalSize;
@@ -697,6 +766,7 @@ void b6LoadPictureFile(int picFileNum)
 #ifdef VERBOSE
 	printf("Loaded Picture %d, data %p, bank %d, loaded %d\n", loadedPicture.size, loadedPicture.data, loadedPicture.bank, loadedPicture.loaded);
 #endif // VERBOSE
+	return FALSE;
 }
 
 void b6DiscardPictureFile(int picFileNum)
