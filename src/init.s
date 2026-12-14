@@ -10,7 +10,6 @@ INIT_INC =1
 ; Import required C variables
 .import _logicEntryAddressesLow
 .import _logicEntryAddressesHigh
-.import _bInitMemoryMangerInit
 
 .segment "BANKRAM06"
 _b6InitInterpreter:
@@ -28,27 +27,5 @@ _b6InitInterpreter:
     stz ZP_PTR_DISP + 1
 rts
 
-.segment "CODE"
-
-initFile: .byte "agi.cx16.init"
-_loadInitBankAndInitMemory:
-lda #$1
-ldx #$8
-ldy #$2
-
-jsr SETLFS
-
-lda #(_loadInitBankAndInitMemory - initFile)
-ldx #<initFile
-ldy #>initFile
-jsr SETNAM
-
-lda #$0
-ldx #<USER_SPACE
-ldy #>USER_SPACE
-jsr LOAD
-
-jsr _bInitMemoryMangerInit
-
-rts
+.include "load/startup/images.s"
 .endif
