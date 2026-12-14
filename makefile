@@ -342,7 +342,6 @@ love:
 RELEASE_BUILD_DIR ?= obj/cx16/release-build
 RELEASE_BUNDLE ?= obj/cx16/release
 RELEASE_BANKS = 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12
-RELEASE_IMAGES = agi.cx16 agi.cx16.INIT $(addprefix agi.cx16.,$(RELEASE_BANKS))
 RELEASE_CONFIG ?= cx16-bank.cfg
 RELEASE_MAP ?= $(RELEASE_BUILD_DIR)/agi.cx16.map
 RELEASE_MANIFEST = awk -v banks='$(RELEASE_BANKS)' -f tools/release-manifest.awk "$(RELEASE_CONFIG)" "$(RELEASE_MAP)"
@@ -369,12 +368,13 @@ package-release-bundle:
 	}; \
 	trap cleanup EXIT; trap 'exit 1' HUP INT TERM; \
 	mkdir "$$work/package"; \
-	for name in $(RELEASE_IMAGES); do \
+	$(RELEASE_MANIFEST) > "$$work/package/MANIFEST"; \
+	while read -r name size; do \
+		[ "$$name" = CX16-AGI-BUNDLE ] && continue; \
 		image="$(RELEASE_BUILD_DIR)/$$name"; \
 		[ -s "$$image" ] || { echo "Missing or empty release image: $$image" >&2; exit 1; }; \
 		cp "$$image" "$$work/package/$$name"; \
-	done; \
-	$(RELEASE_MANIFEST) > "$$work/package/MANIFEST"; \
+	done < "$$work/package/MANIFEST"; \
 	$(MAKE) --no-print-directory verify-release-bundle RELEASE_BUNDLE="$$work/package"; \
 	if [ -e "$$bundle" ] || [ -L "$$bundle" ]; then \
 		[ -d "$$bundle" ] && [ ! -L "$$bundle" ]; \
@@ -387,8 +387,10 @@ verify-release-bundle:
 	bundle="$(abspath $(RELEASE_BUNDLE))"; \
 	expected=$$($(RELEASE_MANIFEST)); \
 	printf '%s\n' "$$expected" | cmp -s - "$$bundle/MANIFEST" || { echo "Invalid release MANIFEST" >&2; exit 1; }; \
+	images=MANIFEST; \
 	while read -r name size; do \
 		[ "$$name" = CX16-AGI-BUNDLE ] && continue; \
+		images="$$images $$name"; \
 		image="$$bundle/$$name"; \
 		[ -f "$$image" ] || { echo "Missing release image: $$name" >&2; exit 1; }; \
 		[ "$$(wc -c < "$$image")" -eq "$$size" ] || { echo "Incorrect release image size: $$name" >&2; exit 1; }; \
@@ -401,7 +403,7 @@ verify-release-bundle:
 	for entry in "$$bundle"/* "$$bundle"/.[!.]* "$$bundle"/..?*; do \
 		[ -e "$$entry" ] || [ -L "$$entry" ] || continue; \
 		name=$${entry##*/}; found=0; \
-		for expected_name in MANIFEST $(RELEASE_IMAGES); do \
+		for expected_name in $$images; do \
 			if [ "$$name" = "$$expected_name" ]; then found=1; break; fi; \
 		done; \
 		[ "$$found" -eq 1 ] || { echo "Unexpected release bundle entry: $$name" >&2; exit 1; }; \
