@@ -8,6 +8,7 @@
 #define NO_CONTROLLERS 256
 #define NOT_ASSOCIATED 0xFF
 #define LARGEST_PETSCII 0xDA
+extern byte b1PetciiToControllers[LARGEST_PETSCII + 1];
 #define NO_CONTROLLER_BITS NO_CONTROLLERS / 8
 
 #pragma wrapped-call (push, trampoline, CONTROLLER_BANK)

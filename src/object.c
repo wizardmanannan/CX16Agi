@@ -40,6 +40,11 @@ unsigned char bDSelectedScreenObjNum, bDUnselectedScreenObjNum;
 ** Purpose: Copy object objNum from the loaded table into the caller's
 ** struct.
 **************************************************************************/
+int bDGetNumObjects(void)
+{
+    return bDNumObjects;
+}
+
 void bDGetObject(byte objNum, objectType* objectType)
 {
     *objectType = bDObjects[objNum];

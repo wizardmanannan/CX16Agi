@@ -3,6 +3,7 @@ RANDOM_INC = 1
 .segment "CODE"
 
 .import _b6RandomNumbers
+.export _b6RandomCounter
 
 ;byte rand8Bit(byte max);
 _rand8Bit:
@@ -14,11 +15,11 @@ pha
 lda #RANDOM_BANK
 sta RAM_BANK
 
-ldx @randomCounter
+ldx _b6RandomCounter
 lda _b6RandomNumbers,x
 sta MOD_DIVIDEND
 inx
-stx @randomCounter
+stx _b6RandomCounter
 
 jsr mod8
 lda MOD_REMAINDER
@@ -27,7 +28,7 @@ plx
 stx RAM_BANK
 
 rts
-@randomCounter: .byte $0
+_b6RandomCounter: .byte $0
 
 ; randBetweenAsmCall
 ; In:  A = min, X = max (unsigned 8-bit, max >= min)

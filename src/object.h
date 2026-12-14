@@ -36,6 +36,7 @@ void bDGetObject(byte objNum, objectType* objectType);
 void bDSetObject(byte objNum, objectType* objectType);
 void bDDisplayInventory(boolean showObject);
 void bDInitObjects();
+int bDGetNumObjects(void);
 
 #pragma wrapped-call (pop)
 
