@@ -220,6 +220,7 @@ SOURCES += $(wildcard $(SRCDIR)/*.a65)
 SOURCES += $(SRCDIR)/load/volume/stagedRead.s
 SOURCES += $(SRCDIR)/persistence/format/binaryIo.s
 SOURCES += $(SRCDIR)/persistence/snapshot/bankedState.s
+SOURCES += $(SRCDIR)/persistence/module.c
 SOURCES += $(SRCDIR)/viewRle.s
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
@@ -290,10 +291,10 @@ CC65TARGET := $(firstword $(subst .,$(SPACE),$(TARGETLIST)))
 $(TARGETOBJDIR):
 	$(call MKDIR,$@)
 
-vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
+vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/persistence
 
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
-	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -o $@ $<
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -I $(SRCDIR) -o $@ $<
 
 vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
 
