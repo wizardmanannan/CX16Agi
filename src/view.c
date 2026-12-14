@@ -20,6 +20,7 @@
 #include <stdlib.h>
 
 #include "general.h"
+#include "persistence/restore/game.h"
 #include "agifiles.h"
 #include "view.h"
 
@@ -720,7 +721,6 @@ void testCollide()
 
 #ifdef TEST_CAN_BE_HERE
 extern boolean b9CanBeHere(ViewTable* localViewtab, byte entryNum);
-extern void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
 extern void b9ResetViewtabs();
 #pragma wrapped-call (push, trampoline, 8)
 extern void b8SetupLineTables();
@@ -1826,6 +1826,8 @@ void b9LoadCelFromViewTab(ViewTable* localViewtab, byte celNum)
 	getLoadedLoop(&localLoadedView, &temp, localViewtab->currentLoop);
 	getLoadedCel(&temp, &localCel, celNum);
 
+	localViewtab->loopData = localLoadedView.loops + localViewtab->currentLoop;
+	localViewtab->celData = temp.cels + celNum;
 	localViewtab->xsize = localCel.width;
 	localViewtab->ysize = localCel.height;
 }
@@ -2176,7 +2178,26 @@ boolean b9AddToPicPositionValid(byte width, byte height, int x, int y)
 }
 #pragma code-name (pop)
 
-void setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
+#pragma code-name (push, "CODE")
+byte* b9AllocViewResource(int size, byte* bank)
+{
+	byte* result;
+
+	if (!b6RestoreLoadActive)
+	{
+		return b10BankedAlloc(size, bank);
+	}
+
+	result = b10TryBankedAlloc(size, bank);
+	if (!result)
+	{
+		b6RestoreLoadFailed = TRUE;
+	}
+	return result;
+}
+#pragma code-name (pop)
+
+static boolean setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 {
 	byte numberOfLoops;
 	boolean isThereADescription;
@@ -2233,8 +2254,9 @@ void setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 	}
 #endif
 
+	localView->loops = (Loop*)b9AllocViewResource(numberOfLoops * sizeof(Loop), &loopsBank);
+	if (!localView->loops) return FALSE;
 	localView->loaded = TRUE;
-	localView->loops = (Loop*)b10BankedAlloc(numberOfLoops * sizeof(Loop), &loopsBank);
 	memsetBanked((byte*)localView->loops, 0, numberOfLoops * sizeof(Loop), loopsBank);
 
 	localView->numberOfLoops = numberOfLoops;
@@ -2244,11 +2266,12 @@ void setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 	localView->maxVeraSlots = 0;
 	localView->codeBlock = tempAGI->code;
 	localView->codeBlockBank = tempAGI->codeBank;
-	setLoadedView(&localView, viewNum);
+	setLoadedView(localView, viewNum);
+	return TRUE;
 }
 
 #define POSITION_OF_NO_CELS 0
-void setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopHeaderData, byte viewNum, byte loopNum)
+static boolean setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopHeaderData, byte viewNum, byte loopNum)
 {
 	byte numberOfCels;
 	byte celsBank;
@@ -2279,7 +2302,8 @@ void setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopH
 		printf("Loop header data is at %p, on bank %d\n", loopHeaderData, tempAGI->codeBank);
 #endif
 
-		localLoop->cels = (Cel*)b10BankedAlloc(numberOfCels * sizeof(Cel), &celsBank);
+		localLoop->cels = (Cel*)b9AllocViewResource(numberOfCels * sizeof(Cel), &celsBank);
+		if (!localLoop->cels) return FALSE;
 		memsetBanked((byte*)localLoop->cels, 0, numberOfCels * sizeof(Cel), celsBank);
 
 		localLoop->numberOfCels = numberOfCels;
@@ -2289,7 +2313,9 @@ void setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopH
 	else
 	{
 		printf("Fail %d is not loaded\n", viewNum);
+		return FALSE;
 	}
+	return TRUE;
 }
 
 
@@ -2346,13 +2372,23 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 #endif // VERBOSE_LOAD_VIEWS
 
 		b10GetLogicDirectory(&agiFilePosType, &viewdir[viewNum]);
-		b6LoadAGIFile(VIEW, &agiFilePosType, &tempAGI);
+		if (!b6LoadAGIFile(VIEW, &agiFilePosType, &tempAGI)) return FailToAllocate;
 
 #ifdef VERBOSE_LOAD_VIEWS
 		printf("loaded agiFile of total size %u\n", tempAGI.totalSize);
 #endif
 
-		setViewData(viewNum, &tempAGI, &localView);
+		if (b6RestoreLoadActive && !b9ValidateViewResource(&tempAGI))
+		{
+			b10BankedDealloc(tempAGI.code, tempAGI.codeBank);
+			b6RestoreLoadFailed = TRUE;
+			return FailToAllocate;
+		}
+		if (!setViewData(viewNum, &tempAGI, &localView))
+		{
+			b10BankedDealloc(tempAGI.code, tempAGI.codeBank);
+			return FailToAllocate;
+		}
 
 #ifdef VERBOSE_LOAD_VIEWS
 		printf("The view desc %s, loaded %d, loops %p, loopsBank %d, numberOfLoops %d\n", localView.description, localView.loaded, localView.loops, localView.loopsBank, localView.numberOfLoops);
@@ -2369,7 +2405,9 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 			printf("View code starts at %p. The loop offset is %x, we means we expect to find a loop at %x\n", tempAGI.code, loopOffsets[l], tempAGI.code + loopOffsets[l]);
 #endif // VERBOSE_SET_LOOPS
 
-			setLoopData(&tempAGI, &localView, &localLoop, tempAGI.code + loopOffsets[l], viewNum, l);
+			if (!setLoopData(&tempAGI, &localView, &localLoop, tempAGI.code + loopOffsets[l], viewNum, l))
+				goto failed;
+
 			cellOffsets = (int*)(loopHeaderBuffer + POSITION_OF_CELS_OFFSET);
 			localLoop.allocationWidth = SPR_ATTR_8;
 			localLoop.allocationHeight = SPR_ATTR_8;
@@ -2465,6 +2503,7 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 				if (!localCel.splitCelPointers && localCel.veraSlotsWidth > 1 && localCel.veraSlotsHeight == 1) //We currently don't support split by height sprites. TODO change this boolean once we do
 				{
 					bESplitCel(&localCel);
+					if (b6RestoreLoadActive && b6RestoreLoadFailed) goto failed;
 				}
 
 				setLoadedCel(&localLoop, &localCel, c);
@@ -2484,6 +2523,10 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 	}
 
 	return paletteGetResult;
+
+failed:
+	b9DiscardView(viewNum);
+	return FailToAllocate;
 }
 
 /***************************************************************************
@@ -2504,6 +2547,7 @@ void b9DiscardView(byte viewNum)
 		for (l = 0; l < localView.numberOfLoops; l++) {
 
 			getLoadedLoop(&localView, &localLoop, l);
+			if (!localLoop.cels) continue;
 
 			for (c = 0; c < localLoop.numberOfCels; c++) {
 				getLoadedCel(&localLoop, &localCel, c);
