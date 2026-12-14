@@ -15,6 +15,7 @@
  */
 
 #include "dependencyResolver.h"
+#include "persistence/restore/game.h"
 
 #pragma bss-name (push, "BANKRAM04")
 #define INDEX_CACHE_SIZE 768 
@@ -139,7 +140,9 @@ void b4LoadUnloadResources(byte scriptNumber, boolean shouldLoad, boolean forceL
     {
         // Ensure view + sound dependencies of this logic are handled first
         b4LoadUnloadResources(scriptNumber, shouldLoad, FALSE, DEPENDENCY_VIEW);
+        if (b6RestoreLoadActive && b6RestoreLoadFailed) return;
         b4LoadUnloadResources(scriptNumber, shouldLoad, FALSE, DEPENDENCY_SOUND);
+        if (b6RestoreLoadActive && b6RestoreLoadFailed) return;
     }
 
 
@@ -181,6 +184,7 @@ void b4LoadUnloadResources(byte scriptNumber, boolean shouldLoad, boolean forceL
                     break;
                 }
 
+                if (b6RestoreLoadActive && b6RestoreLoadFailed) return;
 
                 // While handling script 0 (or forced zero-deps) mark the resource so the rest of
                 // the system knows it must stay resident / be treated specially.
