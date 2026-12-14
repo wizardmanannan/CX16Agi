@@ -50,6 +50,10 @@ extern void setLoadedView(View* loadedView, byte loadedViewNumber);
 void getLoadedLoop(View* loadedView, Loop* returnedLocalLoop, byte localLoopNumber);
 void getLoadedCel(Loop* loadedLoop, Cel* localCell, byte localCellNumber);
 
+byte b9ViewResourceByte(AGIFile* resource, unsigned int offset);
+unsigned int b9ViewResourceWord(AGIFile* resource, unsigned int offset);
+boolean b9AddToPicPositionValid(byte width, byte height, int x, int y);
+
 #pragma wrapped-call (push, trampoline, VIEW_CODE_BANK_1)
 PaletteGetResult b9LoadViewFile(byte viewNum);
 void b9DiscardView(byte viewNum);
@@ -101,6 +105,10 @@ extern byte priorityBase;
         asm("sta %w", VERA_ADDRESS_HIGH); \
     } while (0)
 
+
+#pragma wrapped-call (push, trampoline, 0x01)
+boolean b9ValidateViewResource(AGIFile* resource);
+#pragma wrapped-call (pop)
 
 #endif   /* _VIEW_H_ */
 
