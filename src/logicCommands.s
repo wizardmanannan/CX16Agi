@@ -140,6 +140,7 @@ LOGICCOMMANDS_INC = 1
 .import _b4Add_to_pic
 .import _b4Add_to_pic_v
 .import _b4Status
+.import _b4Save_game
 .import _b4Restart_game
 .import _b4Show_obj
 .import _b4Program_control
@@ -796,7 +797,7 @@ jmpTableCommands1:
 .addr b4Add_to_picCCall
 .addr b4Add_to_pic_vCCall
 .addr b4StatusCCall
-.addr b1NoOp_0
+.addr b4Save_gameCCall
 .addr b1NoOp_0
 .addr b1NoOp_0
 
@@ -1657,6 +1658,9 @@ b4Add_to_pic_vCCall:
         jmp mainLoop
 b4StatusCCall:
         jsr _b4Status
+        jmp mainLoop
+b4Save_gameCCall:
+        jsr _b4Save_game
         jmp mainLoop
 b4Restart_gameCCall:
         jsr _b4Restart_game

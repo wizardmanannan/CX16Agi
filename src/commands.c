@@ -23,6 +23,7 @@
 #include "parser.h"
 #include "menu.h"
 #include "showObj.h"
+#include "persistence/save/game.h"
 
 #define HIGHEST_BANK1_FUNC 36
 #define HIGHEST_BANK2_FUNC 91
@@ -1847,10 +1848,10 @@ void b4Status() // 0, 0x00
 	bDDisplayInventory(flag[13]);
 }
 
-//void b4Save_game() // 0, 0x00 
-//{
-//	/* Not supported yet */
-//}
+void b4Save_game() // 0, 0x00
+{
+	(void)b6SaveGame();
+}
 //
 //void b4Restore_game() // 0, 0x00 
 //{
