@@ -136,6 +136,8 @@ void b10InitZeroPage()
 	memset((byte*)FIRST_ZERO_PAGE_ENTRY, 0, NO_ZERO_PAGE_ENTRIES);
 }
 
+extern void b6InvalidatePictureHistory(void);
+
 void b10InitDynamicMemory()
 {
 #ifdef _MSC_VER
@@ -144,6 +146,7 @@ void b10InitDynamicMemory()
 #endif // _MSC_VER
 
 	_noSegments = TINY_NO_SEGMENTS + EXTRA_SMALL_NO_SEGMENTS + SMALL_NO_SEGMENTS + MEDIUM_NO_SEGMENTS + LARGE_NO_SEGMENTS;
+	b6InvalidatePictureHistory();
 
 	_memoryAreas = (MemoryArea*)&BANK_RAM[MEMORY_AREA_START];
 

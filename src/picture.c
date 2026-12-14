@@ -494,6 +494,7 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	BufferStatus localBufferStatus;
 	BufferStatus* bufferStatus = &localBufferStatus;
 	boolean cleanPic = TRUE;
+	byte operation[7] = { 0, 0, 0, 0, 0, 0, 0 };
 
 	picDrawEnabled = FALSE;
 	priDrawEnabled = FALSE;
@@ -631,6 +632,20 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	REENABLE_INTERRUPTS(); //Loading screen stays on until showPic command
 
 	showPicCalled = FALSE;
+	if (!b6PictureReplay)
+	{
+		if (okToClearScreen)
+		{
+			b6PictureOperationCount = 0;
+			b6PictureOperationOverflow = FALSE;
+			b6PictureBaseValid = TRUE;
+		}
+		else
+		{
+			operation[0] = picNum;
+			b6RecordPictureOperation(B6_PICTURE_OPERATION_OVERLAY, operation);
+		}
+	}
 }
 
 void b6InitPictures()
