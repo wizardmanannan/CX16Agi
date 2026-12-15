@@ -2,7 +2,7 @@
 #define _TIMER_H_
 #include "irq.h"
 #include "memoryManager.h"
-extern boolean timerEnabled;
+extern volatile boolean timerEnabled;
 
 #pragma wrapped-call (push, trampoline, TIMER_BANK)
 extern void b6PauseTimer();

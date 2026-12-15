@@ -27,7 +27,10 @@ CONFIG  :=
 
 # Additional C compiler flags and options.
 # Default: none
-CFLAGS  = -O -Wc --disable-opt,OptPush1 -Wc --disable-opt,OptPush2 -Wc --disable-opt,OptPushPop1 -Wc --disable-opt,OptStore1 -Wc --disable-opt,OptStore2 -Wc --disable-opt,OptStore3 -Wc --disable-opt,OptStore4 -Wc --disable-opt,OptStore5 -Wc --disable-opt,OptStackOps -Wc --disable-opt,OptStackPtrOps -Wc --disable-opt,OptGotoSPAdj -Wc --disable-opt,OptUnusedStores -Wc --disable-opt,OptStoreLoad #These wc arguments are required because I have noticed the 3d effect is broken without them. Likely this happens because assembly function calls have arguments reordered
+# Preserve the renderer's legacy workaround while allowing normal cc65
+# stack and store optimizations in the persistence module.
+LEGACY_OPT_FLAGS = -Wc --disable-opt,OptPush1 -Wc --disable-opt,OptPush2 -Wc --disable-opt,OptPushPop1 -Wc --disable-opt,OptStore1 -Wc --disable-opt,OptStore2 -Wc --disable-opt,OptStore3 -Wc --disable-opt,OptStore4 -Wc --disable-opt,OptStore5 -Wc --disable-opt,OptStackOps -Wc --disable-opt,OptStackPtrOps -Wc --disable-opt,OptGotoSPAdj -Wc --disable-opt,OptUnusedStores -Wc --disable-opt,OptStoreLoad
+CFLAGS  = -O $(LEGACY_OPT_FLAGS)
 
 # Additional assembler flags and options.
 # Default: none
@@ -221,6 +224,9 @@ SOURCES += $(SRCDIR)/load/volume/stagedRead.s
 SOURCES += $(SRCDIR)/bankAlloc.s $(SRCDIR)/bankedCopy.s $(SRCDIR)/load/words/wordStream.s $(SRCDIR)/load/words/wordRecord.s
 SOURCES += $(SRCDIR)/persistence/format/binaryIo.s
 SOURCES += $(SRCDIR)/persistence/snapshot/bankedState.s
+SOURCES += $(SRCDIR)/persistence/module.c
+$(TARGETOBJDIR)/module.o: private LEGACY_OPT_FLAGS :=
+SOURCES += $(SRCDIR)/viewRle.s
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
@@ -252,6 +258,8 @@ endif
 .PHONY: all test clean zap love
 
 all: $(PROGRAM)
+
+$(TARGETOBJDIR)/module.o: makefile
 
 -include $(DEPENDS)
 -include $(STATEFILE)
@@ -290,10 +298,10 @@ CC65TARGET := $(firstword $(subst .,$(SPACE),$(TARGETLIST)))
 $(TARGETOBJDIR):
 	$(call MKDIR,$@)
 
-vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
+vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/persistence
 
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
-	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -o $@ $<
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -I $(SRCDIR) -o $@ $<
 
 vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/load/words $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
 

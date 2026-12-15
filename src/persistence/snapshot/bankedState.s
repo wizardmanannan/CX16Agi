@@ -1,36 +1,48 @@
-; MEKS v5 snapshot storage and copies between resident RAM and banked spans.
+; Compose the snapshot routines in link order.
 .setcpu "65C02"
 .include "_file.inc"
 .include "cbm_kernal.inc"
 .assert _FILE::f_fd = 0, error, "cc65 file descriptor offset changed"
 .export _b6SaveSnapshotRead, _b6SaveSnapshotWrite
-.export _saveSnapshot, _saveSnapshot2, _saveSnapshot3
 .export _b6ReadSavePayload, _b6WriteSavePayload
+.export _b6TransferSaveData, _b6TransferStagedSaveData
+.export _b6WriteSavePictureOperations
+.export _b6ValidateSnapshotEvents
+.export _b6ValidateSnapshotFlagsAndStrings
+.export _b6InitSnapshotReader, _b6InitSnapshotWriter
+.export _b6CaptureSaveSnapshot
+.export _bFValidateSaveRuntimeFields
+.import _saveSnapshot, _saveSnapshot2, _saveSnapshot3
 .import incsp2, incsp4, incsp6
-.import addysp, decsp2, decsp4, ldaxysp, pushax, pusha0, pushwysp
+.import _timerEnabled, _b6Hund, timerPhaseToHundredths
+.import addysp, subysp, decsp2, decsp4, ldaxysp, leaa0sp, pushax, pusha0, pushwysp
+.import aslax3
 .import _fread, _fwrite, _ferror, crcPages, crcSpan
+.import _b6PictureOperationCount, _b6TransferSavePayload, _b6FinishSaveHeader, _b6WriteSaveSnapshot
+.import _b6PictureOperationStorage, _b6PictureOperationStorageBank
 .importzp c_sp, ptr1, ptr2, ptr3, ptr4, sreg, tmp1, tmp2, tmp3, tmp4
 
 RAM_BANK = $00
+; Match the snapshot storage declarations in format/stream.h.
 FIRST_SIZE = 4480
 SECOND_SIZE = 5748 - FIRST_SIZE
 SNAPSHOT_CAPACITY = 6360
 THIRD_SIZE = SNAPSHOT_CAPACITY - FIRST_SIZE - SECOND_SIZE
 FIRST_BANK = $0f
 SECOND_BANK = $0e
-; The upstream renderer already uses all but 543 bytes of bank 11.
 THIRD_BANK = $01
-
 .assert ptr2 = ptr1 + 2, lderror, "snapshot copy pointer slots must be adjacent"
 
-.segment "STAGE0F"
-_saveSnapshot: .res FIRST_SIZE
-.segment "STAGE0E"
-_saveSnapshot2: .res SECOND_SIZE
-.segment "STAGE01"
-_saveSnapshot3: .res THIRD_SIZE
-
+.include "runtimeValidation.s"
 .include "readWrite.s"
+.include "applySpan.s"
+.include "stagedRead.s"
+.include "stagedTransfer.s"
+.include "eventValidation.s"
+.include "flagStringValidation.s"
+.include "streamInit.s"
+.include "capture.s"
 .include "copyBankChunk.s"
 .include "diskWrite.s"
 .include "diskRead.s"
+.include "persistence/restore/viewFields.s"

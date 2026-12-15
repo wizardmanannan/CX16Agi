@@ -1,3 +1,4 @@
+#include <stddef.h>
 /***************************************************************************
 ** VIEW.C
 **
@@ -2001,6 +2002,11 @@ extern byte viewHeaderBuffer[VIEW_HEADER_BUFFER_SIZE];
 extern byte loopHeaderBuffer[LOOP_HEADER_BUFFER_SIZE];
 
 #define POSITION_OF_NO_LOOPS 2
+#define POSITION_OF_CELS_OFFSET 1
+#define POSITION_OF_CEL_WIDTH 0
+#define POSITION_OF_CEL_HEIGHT 1
+#define POSTION_OF_CEL_TRANSPARENCY_AND_MIRRORING 2
+#define CEL_HEADER_SIZE 3
 #define POSITION_OF_LOOPS_OFFSET 5
 #define POSITION_OF_DESCRIPTION 3
 
@@ -2008,6 +2014,153 @@ extern byte loopHeaderBuffer[LOOP_HEADER_BUFFER_SIZE];
 #define NO_CELLS_INDEX_BYTES_AVERAGE 14
 
 extern int currentLog;
+
+#ifndef _MSC_VER
+extern boolean __fastcall__ b9ValidateViewRle(const byte* start, const byte* end,
+	byte width, byte height, byte bank);
+#endif
+
+#pragma code-name (push, "BANKRAM01")
+#ifdef __CC65__
+typedef char view_field_asm_offsets[(offsetof(AGIFile, code) == 4 &&
+	offsetof(AGIFile, codeBank) == 6) ? 1 : -1];
+#else
+byte b9ViewResourceByte(AGIFile* resource, unsigned int offset)
+{
+	byte value;
+	memCpyBanked(&value, resource->code + offset, resource->codeBank, 1);
+	return value;
+}
+
+unsigned int b9ViewResourceWord(AGIFile* resource, unsigned int offset)
+{
+	byte value[2];
+	memCpyBanked(value, resource->code + offset, resource->codeBank, sizeof(value));
+	return (unsigned int)value[0] | ((unsigned int)value[1] << 8);
+}
+#endif
+
+boolean b9ValidateViewResource(AGIFile* resource)
+{
+	unsigned int size, viewHeaderSize, description, i, loopOffset, loopHeaderSize;
+	unsigned int relativeCellOffset, cellOffset, sourceLoopOffset, sourceLoopHeaderSize;
+	unsigned int sourceRelativeCellOffset, sourceCellOffset, bitmapOffset;
+	byte loopCount, celCount, loopIndex, celIndex, sourceLoop, width, height, flags;
+#ifdef _MSC_VER
+	unsigned int rowWidth;
+	byte row, encoded, run;
+#else
+	unsigned int address;
+#endif
+
+	if (!resource || !resource->code) return FALSE;
+	size = resource->codeSize;
+#ifndef _MSC_VER
+	address = (unsigned int)resource->code;
+	if (address >= BANK_MIN && address < BANK_MIN + BANK_SIZE &&
+		size > BANK_MIN + BANK_SIZE - address)
+		size = BANK_MIN + BANK_SIZE - address;
+#endif
+	if (size < POSITION_OF_LOOPS_OFFSET) return FALSE;
+	loopCount = b9ViewResourceByte(resource, POSITION_OF_NO_LOOPS);
+	if (!loopCount) return FALSE;
+	viewHeaderSize = POSITION_OF_LOOPS_OFFSET + (unsigned int)loopCount * 2U;
+	if (viewHeaderSize > size) return FALSE;
+
+	description = b9ViewResourceWord(resource, POSITION_OF_DESCRIPTION);
+	if (description)
+	{
+		if (description >= size) return FALSE;
+		for (i = description; i < size && b9ViewResourceByte(resource, i); ++i) {}
+		if (i == size) return FALSE;
+	}
+
+	/* Validate every loop table before following cel or mirror references. */
+	for (loopIndex = 0; loopIndex < loopCount; ++loopIndex)
+	{
+		loopOffset = b9ViewResourceWord(resource,
+			POSITION_OF_LOOPS_OFFSET + (unsigned int)loopIndex * 2U);
+		if (loopOffset < viewHeaderSize || loopOffset >= size) return FALSE;
+		celCount = b9ViewResourceByte(resource, loopOffset);
+		if (!celCount) return FALSE;
+		loopHeaderSize = 1U + (unsigned int)celCount * 2U;
+		if (loopHeaderSize > size - loopOffset) return FALSE;
+	}
+
+	for (loopIndex = 0; loopIndex < loopCount; ++loopIndex)
+	{
+		loopOffset = b9ViewResourceWord(resource,
+			POSITION_OF_LOOPS_OFFSET + (unsigned int)loopIndex * 2U);
+		celCount = b9ViewResourceByte(resource, loopOffset);
+		loopHeaderSize = 1U + (unsigned int)celCount * 2U;
+		for (celIndex = 0; celIndex < celCount; ++celIndex)
+		{
+			relativeCellOffset = b9ViewResourceWord(resource,
+				loopOffset + POSITION_OF_CELS_OFFSET + (unsigned int)celIndex * 2U);
+			if (relativeCellOffset < loopHeaderSize || relativeCellOffset > size - loopOffset ||
+				size - loopOffset - relativeCellOffset < CEL_HEADER_SIZE) return FALSE;
+			cellOffset = loopOffset + relativeCellOffset;
+			width = b9ViewResourceByte(resource, cellOffset + POSITION_OF_CEL_WIDTH);
+			height = b9ViewResourceByte(resource, cellOffset + POSITION_OF_CEL_HEIGHT);
+			flags = b9ViewResourceByte(resource, cellOffset + POSTION_OF_CEL_TRANSPARENCY_AND_MIRRORING);
+			if (!width || width > PICTURE_WIDTH || !height || height > PICTURE_HEIGHT) return FALSE;
+
+			if (flags & 0x80U)
+			{
+				sourceLoop = (flags & 0x70U) >> 4;
+				if (sourceLoop >= loopCount) return FALSE;
+				if (sourceLoop != loopIndex)
+				{
+					byte sourceCelCount;
+					sourceLoopOffset = b9ViewResourceWord(resource,
+						POSITION_OF_LOOPS_OFFSET + (unsigned int)sourceLoop * 2U);
+					sourceCelCount = b9ViewResourceByte(resource, sourceLoopOffset);
+					if (celIndex >= sourceCelCount) return FALSE;
+					sourceLoopHeaderSize = 1U + (unsigned int)sourceCelCount * 2U;
+					sourceRelativeCellOffset = b9ViewResourceWord(resource,
+						sourceLoopOffset + POSITION_OF_CELS_OFFSET + (unsigned int)celIndex * 2U);
+					if (sourceRelativeCellOffset < sourceLoopHeaderSize ||
+						sourceRelativeCellOffset > size - sourceLoopOffset ||
+						size - sourceLoopOffset - sourceRelativeCellOffset < CEL_HEADER_SIZE) return FALSE;
+					sourceCellOffset = sourceLoopOffset + sourceRelativeCellOffset;
+					if (sourceCellOffset != cellOffset) return FALSE;
+				}
+			}
+
+			bitmapOffset = cellOffset + CEL_HEADER_SIZE;
+#ifdef _MSC_VER
+			for (row = 0; row < height; ++row)
+			{
+				rowWidth = 0;
+				for (;;)
+				{
+					if (bitmapOffset >= size) return FALSE;
+					encoded = b9ViewResourceByte(resource, bitmapOffset++);
+					if (!encoded) break;
+					run = encoded & 0x0FU;
+					if (!run || run > width - rowWidth) return FALSE;
+					rowWidth += run;
+				}
+			}
+#else
+			if (!b9ValidateViewRle(resource->code + bitmapOffset, resource->code + size,
+				width, height, resource->codeBank)) return FALSE;
+#endif
+		}
+	}
+	return TRUE;
+}
+#pragma code-name (pop)
+
+#pragma code-name (push, "CODE")
+boolean b9AddToPicPositionValid(byte width, byte height, int x, int y)
+{
+	/* The renderer clips below the picture, but its first row must be in bounds. */
+	return width && height && width <= PICTURE_WIDTH &&
+		(unsigned int)x <= PICTURE_WIDTH - width &&
+		((unsigned int)y - height + 1U) < PICTURE_HEIGHT;
+}
+#pragma code-name (pop)
 
 void setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 {
@@ -2081,7 +2234,6 @@ void setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 }
 
 #define POSITION_OF_NO_CELS 0
-#define POSITION_OF_CELS_OFFSET 1
 void setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopHeaderData, byte viewNum, byte loopNum)
 {
 	byte numberOfCels;
@@ -2147,11 +2299,7 @@ byte b9VeraSlotsForWidthOrHeight(byte widthOrHeight)
 }
 
 
-#define POSITION_OF_CEL_WIDTH 0
-#define POSITION_OF_CEL_HEIGHT 1
-#define POSTION_OF_CEL_TRANSPARENCY_AND_MIRRORING 2
 #define POSITION_OF_CEL_DATA 3
-#define CEL_HEADER_SIZE 3
 
 /**************************************************************************
 ** loadViewFile

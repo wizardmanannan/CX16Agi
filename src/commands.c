@@ -23,6 +23,7 @@
 #include "parser.h"
 #include "menu.h"
 #include "showObj.h"
+#include "persistence/save/game.h"
 
 #define HIGHEST_BANK1_FUNC 36
 #define HIGHEST_BANK2_FUNC 91
@@ -47,7 +48,7 @@
 #include <ascii_charmap.h>
 const char B5_QUIT_MESSAGE[] = "Press ENTER to quit.\nPress ESC to keep playing.";
 const char B5_PAUSE_MESSAGE[] = "      Game paused.\nPress ENTER to continue.";
-const char B5_MEKA_MESSAGE[] = "MEKA AGI Interpreter\n    Version 1.0";
+const char B5_SAVE_FAILED[] = "Save failed.\nPress ENTER to continue.";
 const char B5_VERSION_MESSAGE[] = "MEKA AGI Interpreter\n    Version 1.0";
 const char B5_RESTART_MESSAGE[] = "Press ENTER to restart\nthe game.\n\nPress ESC to continue\nthis game.";
 #include <cbm_petscii_charmap.h>
@@ -1844,10 +1845,12 @@ void b4Status() // 0, 0x00
 	bDDisplayInventory(flag[13]);
 }
 
-//void b4Save_game() // 0, 0x00 
-//{
-//	/* Not supported yet */
-//}
+void b4Save_game() // 0, 0x00
+{
+	if (!b6SaveGame())
+		b3DisplayManuallyWrappedMessageBox(B5_SAVE_FAILED, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW,
+			AUTO_CALC_COLUMN, TEXTBOX_PALETTE_NUMBER, 27, 7);
+}
 //
 //void b4Restore_game() // 0, 0x00 
 //{

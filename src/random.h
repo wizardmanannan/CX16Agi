@@ -10,5 +10,7 @@ extern byte rand8Bit(byte max);
 extern byte randBetween(byte min, byte max);
 
 extern byte randomSeed;
+extern byte b6RandomNumbers[NO_RANDOM_NUMBERS];
+extern byte b6RandomCounter;
 
 #endif

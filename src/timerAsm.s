@@ -2,16 +2,31 @@
 TIMER_INC = 1
 
 .segment "CODE"
-.export _timerEnabled
+.export _timerEnabled, _b6Hund
+.export timerPhaseToHundredths, timerHundredthsToPhase
 _timerEnabled: .byte $1          ; Global flag: non-zero = timer active, zero = disabled
+_b6Hund: .byte $0               ; Sub-second accumulator (0–59)
+
+.segment "RODATA"
+; MEKS v5 stores hundredths. Round down on capture and up on restore
+; so that a phase saved by this clock round-trips exactly.
+timerPhaseToHundredths:
+.repeat 60, phase
+    .byte (phase * 5) / 3
+.endrepeat
+timerHundredthsToPhase:
+.repeat 99, hundredths
+    .byte (hundredths * 3 + 4) / 5
+.endrepeat
+
 .segment "BANKRAM06"
 
 TIMER_TICK = 1                   ; Amount to advance the sub-second counter on each tick
 
 SECONDS_VAR = 11                 ; AGI variable index for seconds
 MINUTES_VAR = 12                 ; AGI variable index for minutes
-DAYS_VAR = 13                    ; AGI variable index for days
-HOURS_VAR = 14                   ; AGI variable index for hours
+HOURS_VAR = 13                   ; AGI variable index for hours
+DAYS_VAR = 14                    ; AGI variable index for days
 
 TIMER_VAR = IRQ_TMP_2            ; Temporary: holds the AGI variable index currently being updated
 INC_NEXT_UNIT_AFTER = IRQ_TMP_2 + 1  ; Temporary: holds the rollover threshold for the current unit
@@ -31,7 +46,7 @@ INC_NEXT_UNIT_AFTER = IRQ_TMP_2 + 1  ; Temporary: holds the rollover threshold f
 ;   A = 1 if rollover occurred (caller should advance the next unit)
 ;   The AGI variable is updated in place (via SET_VAR_OFFSET)
 ;
-; Preserves: Y
+; Clobbers: Y
 ; -----------------------------------------------------------------------------
 b6HandleTimeComponent:
 ldy TIMER_VAR
@@ -57,13 +72,13 @@ rts
 ;   void b6TimerTick(void);
 ;
 ; Called on each timer interrupt (or equivalent tick). Advances the internal
-; hundredths counter and, on rollover, cascades through seconds → minutes →
+; VSYNC phase and, on rollover, cascades through seconds → minutes →
 ; hours → days using AGI variables.
 ;
 ; The function is a no-op when the global _timerEnabled flag is clear.
 ;
 ; Side effects:
-;   - Updates b6Hund (sub-second counter)
+;   - Updates _b6Hund (sub-second counter)
 ;   - May update AGI variables SECONDS_VAR, MINUTES_VAR, HOURS_VAR, DAYS_VAR
 ; -----------------------------------------------------------------------------
 b6TimerTick:
@@ -71,16 +86,16 @@ lda _timerEnabled
 beq @end                                       ; Timer disabled → exit immediately
 
 clc
-lda b6Hund
+lda _b6Hund
 adc #TIMER_TICK                                ; Advance sub-second counter
-sta b6Hund
+sta _b6Hund
 
 cmp #60                                        ; Have we accumulated a full second?
 bcs @clearHundreds                             ; Yes → cascade to higher units
 rts                                            ; No → done for this tick
 
 @clearHundreds:
-stz b6Hund                                     ; Reset sub-second counter
+stz _b6Hund                                     ; Reset sub-second counter
 
 @seconds:
 lda #60
@@ -105,14 +120,8 @@ jsr b6HandleTimeComponent
 beq @end                                       ; No day rollover → done
 
 @days:
-lda #DAYS_VAR
-sta TIMER_VAR
-lda #255                                       ; No higher unit exists; effectively never rolls over
-sta INC_NEXT_UNIT_AFTER
-jsr b6HandleTimeComponent
-beq @end
+inc SET_VAR_OFFSET + DAYS_VAR                  ; Day 255 wraps to zero.
 
 @end:
 rts
-b6Hund: .byte $0                               ; Sub-second accumulator (0–59)
 .endif
