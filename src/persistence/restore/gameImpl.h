@@ -145,12 +145,12 @@ failed:
 	return FALSE;
 }
 
-static boolean b6WriteRollbackSnapshot(void)
+static boolean b6WriteRollbackSnapshot(const char* path)
 {
 	int objectCountValue = bDGetNumObjects();
 	if (objectCountValue < 0 || objectCountValue > MAX_OBJECTS || b6PictureOperationOverflow ||
 		!b6PictureHistoryIsCurrent()) return FALSE;
-	return b6CaptureSaveSnapshot(SAVE_ROLLBACK_FILE_NAME, (byte)objectCountValue);
+	return b6CaptureSaveSnapshot(path, (byte)objectCountValue);
 }
 
 static void b6FatalRestoreRecoveryFailure(void)
@@ -164,7 +164,8 @@ static void b6FatalRestoreRecoveryFailure(void)
 boolean b6RestoreGame(void)
 {
 	byte rollback, previousTimerEnabled;
-	boolean candidateApplied, rollbackApplied, rollbackExists, rollbackCreated = FALSE;
+	boolean candidateApplied, rollbackApplied;
+	const char *writePath, *readPath = NULL;
 	boolean previousHasEnteredNewRoom, previousExitAllLogics, previousGameRestored;
 	boolean previousPictureReplay, previousFlag12;
 	int previousNewRoomNum;
@@ -175,15 +176,13 @@ boolean b6RestoreGame(void)
 	rollback = b6InspectSaveFile(SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME), TRUE);
 	if (rollback == SAVE_UNREADABLE) goto noMutation;
 	if (rollback == SAVE_INVALID && remove(SAVE_ROLLBACK_FILE_NAME) != 0) goto noMutation;
-	rollbackExists = rollback == SAVE_VALID;
-	if (!rollbackExists) pictureProbe = PROBE_EMPTY;
-	/* A valid save can replace a room whose replay history is exhausted. */
-	if (!rollbackExists && !b6PictureOperationOverflow && b6PictureHistoryIsCurrent())
-	{
-		if (!b6WriteRollbackSnapshot()) goto noMutation;
-		rollbackCreated = TRUE;
-		if (!b6ValidateSaveFile(SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME))) goto noMutation;
-	}
+	/* A surviving rollback belongs to an earlier session. Preserve it until
+	   success, and always recover this transaction from its own live state. */
+	writePath = rollback == SAVE_VALID ? SAVE_TEMP_FILE_NAME : SAVE_ROLLBACK_FILE_NAME;
+	pictureProbe = PROBE_EMPTY;
+	if (!b6WriteRollbackSnapshot(writePath)) goto noMutation;
+	readPath = rollback == SAVE_VALID ? SAVE_READ_PATH(SAVE_TEMP_FILE_NAME) : SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME);
+	if (!b6ValidateSaveFile(readPath)) goto noMutation;
 	if (!b6ValidateSave()) goto noMutation;
 	pictureProbe = PROBE_OFF;
 
@@ -206,38 +205,35 @@ boolean b6RestoreGame(void)
 		b6RestoreLoadFailed = FALSE;
 		bBStopSound();
 		timerEnabled = previousTimerEnabled;
-		if ((rollbackExists || rollbackCreated) && remove(SAVE_ROLLBACK_FILE_NAME) != 0) b6FatalRestoreRecoveryFailure();
+		if (rollback == SAVE_VALID) (void)remove(SAVE_TEMP_FILE_NAME);
+		(void)remove(SAVE_ROLLBACK_FILE_NAME);
 		return TRUE;
 	}
 
 	b6RestoreLoadFailed = FALSE;
-	rollbackApplied = (rollbackExists || rollbackCreated) &&
-		b6ValidateSaveFile(SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME)) && b6ApplySaveTransaction() &&
+	rollbackApplied = b6ValidateSaveFile(readPath) && b6ApplySaveTransaction() &&
 		!b6RestoreLoadFailed;
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
 	if (rollbackApplied)
 	{
-		if (rollbackCreated)
-		{
-			newRoomNum = previousNewRoomNum;
-			hasEnteredNewRoom = previousHasEnteredNewRoom;
-			exitAllLogics = previousExitAllLogics;
-			b6GameRestored = previousGameRestored;
-			b6PictureReplay = previousPictureReplay;
-			flag[12] = previousFlag12;
-		}
+		newRoomNum = previousNewRoomNum;
+		hasEnteredNewRoom = previousHasEnteredNewRoom;
+		exitAllLogics = previousExitAllLogics;
+		b6GameRestored = previousGameRestored;
+		b6PictureReplay = previousPictureReplay;
+		flag[12] = previousFlag12;
 	}
 	timerEnabled = previousTimerEnabled;
 	if (!rollbackApplied) b6FatalRestoreRecoveryFailure();
-	(void)remove(SAVE_ROLLBACK_FILE_NAME);
+	(void)remove(writePath);
 	return FALSE;
 
 noMutation:
 	pictureProbe = PROBE_OFF;
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
-	if (rollbackCreated) (void)remove(SAVE_ROLLBACK_FILE_NAME);
+	if (readPath) (void)remove(writePath);
 	return FALSE;
 }
 #pragma code-name (pop)

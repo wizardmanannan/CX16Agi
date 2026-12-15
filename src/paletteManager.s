@@ -34,8 +34,6 @@ get:
     ora tmp2
     beq background
     ldx used
-    cpx #capacity
-    beq full
 scan:
     dex
     bmi claim
@@ -49,6 +47,8 @@ scan:
     bra slot
 claim:
     ldx used
+    cpx #capacity
+    beq full
     lda tmp1
     sta lowId,x
     lda tmp2
