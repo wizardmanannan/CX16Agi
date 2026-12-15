@@ -22,7 +22,7 @@ static boolean readImage(const char* name, byte* dest, size_t size)
     FILE* fp = fopen(name, "rb");
     boolean complete;
     if (!fp) return FALSE;
-    complete = fread(dest, 1, size, fp) == size;
+    complete = fread(dest, 1, size, fp) == size && fgetc(fp) == EOF && !ferror(fp);
     return fclose(fp) == 0 && complete;
 }
 
