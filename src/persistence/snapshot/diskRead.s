@@ -1,5 +1,72 @@
 .segment "BANKRAM12"
 
+.import readSaveBankSpan, fdtab
+
+; The inspector has just read the header on this unbuffered cc65 input
+; stream. Reflect EOF in the CBM descriptor for the final fgetc, and
+; propagate media failures to ferror so rollback files are preserved.
+; Y = snapshot span. The caller keeps its index on the hardware stack.
+.proc readPayloadSpan
+    lda address_low,y
+    sta ptr2
+    lda address_high,y
+    sta ptr2+1
+    lda banks,y
+    pha
+    lda (c_sp)
+    sta ptr1
+    ldy #1
+    lda (c_sp),y
+    sta ptr1+1
+    ldy #5                      ; FILE* above count and digest
+    jsr ldaxysp
+    sta ptr4
+    stx ptr4+1
+    lda (ptr4)                  ; cc65 _FILE::f_fd
+    tax
+    lda fdtab,x
+    bmi eof
+    txa
+    clc
+    adc #3                      ; filedes.inc LFN_OFFS
+    tax
+    jsr CHKIN
+    plx
+    bcs error
+    ldy #1                      ; finish with ACPTR for R49 EOF
+    jsr readSaveBankSpan
+    cmp #0
+    beq complete
+    cmp #$40
+    bne error
+    lda (ptr4)
+    tax
+    lda fdtab,x
+    ora #$80                    ; filedes.inc LFN_EOF
+    sta fdtab,x
+    lda ptr1
+    ora ptr1+1
+    bne short
+complete:
+    jsr CLRCHN
+    sec
+    rts
+error:
+    ldy #_FILE::f_flags
+    lda (ptr4),y
+    ora #_FERROR
+    sta (ptr4),y
+short:
+    jsr CLRCHN
+    clc
+    rts
+eof:
+    pla
+    clc
+    rts
+.endproc
+
+
 ; Fastcall A/X = FILE*. The caller is in bank 12.
 .proc _b6ReadSavePayload
     count = 0
@@ -8,6 +75,7 @@
     expected = 6
     remaining = 8
 
+    php
     jsr pushax
     jsr decsp4
     lda #$ff
@@ -46,6 +114,7 @@ nextSpan:
 failed:
     lda #0
 finish:
+    plp
     ldx #0
     ldy #remaining+2
     jmp addysp
@@ -79,17 +148,11 @@ haveCount:
     phx
     txa
     tay
-    ldx address_high,y
-    lda address_low,y
-    jsr pushax
-    lda #1
-    jsr pusha0
-    ldy #count+7
-    jsr pushwysp
-    ldy #file+7
-    jsr ldaxysp
+    jsr readPayloadSpan
     ply
+    bcc failed
     phy
+
     jsr readSpan
     plx
     bcc failed
@@ -111,20 +174,8 @@ haveCount:
 
 ; Read and digest only an exact span while its snapshot bank is mapped.
 readSpan:
-    php
-    phy
-    pha
     lda banks,y
     sta RAM_BANK
-    pla
-    jsr _fread
-    cmp (c_sp)
-    bne shortRead
-    ldy #count+1
-    txa
-    cmp (c_sp),y
-    bne shortRead
-    ply
     lda address_low,y
     sta ptr1
     lda address_high,y
@@ -153,14 +204,6 @@ hashed:
     sta (c_sp),y
     ldy #$12
     sty RAM_BANK
-    plp
     sec
-    rts
-shortRead:
-    ply
-    ldy #$12
-    sty RAM_BANK
-    plp
-    clc
     rts
 .endproc

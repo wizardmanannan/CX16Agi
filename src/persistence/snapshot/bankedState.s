@@ -1,5 +1,8 @@
 ; Compose the snapshot routines in link order.
 .setcpu "65C02"
+.include "_file.inc"
+.include "cbm_kernal.inc"
+.assert _FILE::f_fd = 0, error, "cc65 file descriptor offset changed"
 .export _b6SaveSnapshotRead, _b6SaveSnapshotWrite
 .export _b6ReadSavePayload, _b6WriteSavePayload
 .export _b6TransferSaveData, _b6TransferStagedSaveData
@@ -17,7 +20,7 @@
 .import _fread, _fwrite, _ferror, crcPages, crcSpan
 .import _b6PictureOperationCount, _b6TransferSavePayload, _b6FinishSaveHeader, _b6WriteSaveSnapshot
 .import _b6PictureOperationStorage, _b6PictureOperationStorageBank
-.importzp c_sp, ptr1, ptr2, ptr3, sreg, tmp1, tmp2, tmp3, tmp4
+.importzp c_sp, ptr1, ptr2, ptr3, ptr4, sreg, tmp1, tmp2, tmp3, tmp4
 
 RAM_BANK = $00
 ; Match the snapshot storage declarations in format/stream.h.

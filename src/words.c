@@ -14,11 +14,13 @@
 #include "general.h"
 #include "words.h"
 
+#define WORDS_TEXT_START_SIZE 4500
+#define WORD_RECORD_READ_ERROR 0xFE
+#define WORD_RECORD_INVALID 0xFF
+
 //#define VERBOSE_CALC_WORDS
 //#define VERBOSE_LETTERS
 //#define VERBOSE_WORDS
-//#define VERBOSE_COMPRESS
-//#define VERBOSE_UPDATE_WORD_POINTERS
 //#define VERBOSE_COMPARE_WITH_WORD_NUMBER
 
 //Requires lowercase asscii
@@ -26,15 +28,12 @@ extern int b12FindSynonymNumSearch(char* userWord);
 
 //#define TEST_SYN
 
-#pragma rodata (push, "BANKRAM12")
+#pragma rodata-name (push, "BANKRAM12")
 const char B12_WORDS_FILE[] = "words.tok";
-const char B12_LOADING_WORDS[] = "Loading Words\n";
 const char B12_CANNOT_FIND_FILE[] = "Cannot find file : WORDS.TOK\n";
-const char B12_WORDS_OVERFLOW[] = "Too many words, overflowed\n";
-#pragma rodata (pop)
+#pragma rodata-name (pop)
 
 #pragma bss-name (push, "BANKRAM12")
-#define WORDS_TEXT_START_SIZE 4500
 char wordsTextStart[WORDS_TEXT_START_SIZE];
 int numWords, numSynonyms;  /* Big difference between the two */
 byte wordBank;
@@ -48,190 +47,32 @@ byte synonymsListBank;
 #pragma bss-name (pop)
 
 #pragma code-name (push, "BANKRAM12")
-char* b12SwapWordsTextStartWithWordPointers(byte* tempWordsTextStartBank) //WordsTextStart is stored in a temp place on the bank, and wordPointers is stored in its place
+
+static void b12FailWords(B6ResourceLoadStatus status)
 {
-    int wordsTextStartSize = WORDS_TEXT_START_SIZE;
-    char* tempWordStore;
-    char** tempWordsPointersStore = (char**)&wordsTextStart[0];
-    int wordPointersSize = numWords * sizeof(char*);
-
-    tempWordStore = (char*)b10BankedAlloc(wordsTextStartSize, tempWordsTextStartBank);
-    memCpyBankedBetween((byte*)tempWordStore, *tempWordsTextStartBank, (byte*)wordsTextStart, WORD_BANK, wordsTextStartSize);
-
-    memCpyBankedBetween((byte*)tempWordsPointersStore, WORD_BANK, (byte*)wordPointers, wordsPointersBank, wordPointersSize);
-
-    return tempWordStore;
+	b12DiscardWords();
+	b6ResourceLoadStatus = status;
+	puts("Cannot load WORDS.TOK");
+	exit(1);
 }
 
-void b12RecoverWordsTextStart(char* tempWordsTextStart, byte tempWordsTextStartBank)
+/* wordStream.s copies the four adjacent addresses to ptr1 through ptr4. */
+extern void *wordText, *wordKeys, *wordAddresses, *wordSynonyms;
+extern byte wordTextBank, wordKeysBank, wordAddressesBank, wordSynonymsBank;
+extern unsigned int wordSlotsLeft, wordBytesLeft, wordHighSynonym;
+typedef char word_record_limit_must_match_asm[MAX_WORD_SIZE == 41 ? 1 : -1];
+#if LARGE_SIZE + 4 * (WORDS_TEXT_START_SIZE / 3) > 0x4000 || SPRITES_DATA_START > 0x10000UL || SPRITES_DATA_END < 0x13fffUL
+#error WORDS.TOK staging must fit in unused sprite VRAM
+#endif
+#pragma wrapped-call (push, trampoline, SOUND_BANK)
+extern byte __fastcall__ b12ScanWords(byte copy);
+#pragma wrapped-call (pop)
+
+static boolean b12WordReadFailure(byte result)
 {
-    int wordsTextStartSize = WORDS_TEXT_START_SIZE;
-    char* tempWordStore;
-    char** tempWordsPointersStore = (char**)&wordsTextStart[0];
-    int wordPointersSize = numWords * sizeof(char*);
-
-    memCpyBankedBetween((byte*)wordPointers, wordsPointersBank, (byte*)tempWordsPointersStore, WORD_BANK, wordPointersSize);
-    
-    memCpyBankedBetween((byte*)wordsTextStart, WORD_BANK, (byte*)tempWordsTextStart, tempWordsTextStartBank, wordsTextStartSize);
-
-    b10BankedDealloc((byte*)tempWordsTextStart, tempWordsTextStartBank);
-}
-
-static void seekWords(long position)
-{
-    if (b6Cx16_fseek(FILE_OPEN_ADDRESS, position)) {
-        cbm_close(SEQUENTIAL_LFN);
-        printf("Failed to seek in WORDS.TOK");
-        exit(EXIT_FAILURE);
-    }
-}
-
-long b12CalculateStartPosition()
-{
-    byte data[2];
-
-    seekWords(0);
-    if (!cbm_read(SEQUENTIAL_LFN, &data[0], 2))
-    {
-        printf("Failed to read from file");
-        exit(0);
-    }
-
-#ifdef VERBOSE_CALC_WORDS
-    printf("the contents of data is %d and %d\n", data[0], data[1]);
-#endif
-
-#ifdef VERBOSE_CALC_WORDS
-    printf("the start pos calc (%d * 256 + %d)\n", data[0], data[1]);
-#endif
-
-#ifdef VERBOSE_CALC_WORDS
-    printf("start pos is %lu\n", (byte)data[0] * (long)256 + (byte)data[1]);
-#endif
-
-    return (byte)data[0] * (long)256 + (byte)data[1];
-}
-
-/**************************************************************************
-** calcNumWords
-**
-** Purpose: Calculate the number of different words (including synonyms)
-** and the number of synonyms which are contained in the WORDS.TOK file.
-** The number of words will determine how much memory to allocate for the
-** words list. The number of synonyms will be used to check against the
-** parameters to said() to determine whether those synonyms exist.
-**************************************************************************/
-int b12CalcNumWords(long startPos)
-{
-    byte data[2];
-    int synMax, synNum, wordCount = 0;
-
-    
-    seekWords(startPos);
-
-    while (cbm_read(SEQUENTIAL_LFN, &data, 1)) {
-#ifdef VERBOSE_CALC_WORDS
-        printf("data[0] is %p\n", data[0]);
-#endif
-        if (data[0] > 0x80) {  /* Top bit set marks the end of a word */
-            cbm_read(SEQUENTIAL_LFN, &data, 2);
-            wordCount++;
-            synNum = (byte)data[0] * 256 + (byte)data[1];
-            if ((synNum > synMax) && (synNum != 9999)) synMax = synNum;
-        }
-    }
-
-    numWords = wordCount;
-    numSynonyms = synMax;
-
-
-#ifdef VERBOSE_CALC_WORDS
-    printf("there are %d words\n", numWords);
-#endif
-
-    return 0;
-}
-
-byte b12OpenWords()
-{
-    byte lfn = b6Cbm_openForSeeking(B12_WORDS_FILE);    
-    if (lfn == NULL) {
-        printf(B12_CANNOT_FIND_FILE);
-        exit(1);
-    }
-
-    return lfn;
-}
-
-void b12UpdateWordPointersAfterCompress(char* oldWordsAddress, char* newWordsAddress)
-{
-    int difference = newWordsAddress - oldWordsAddress;
-    
-    //This method will temporarily clobber the words metadata store so we can have the word pointers on this bank to update them.
-    //It will store them somewhere else and then put them back
-    char* tempWordsTextStart;
-    byte tempWordsTextStartBank;
-    char** tempWordsPointersStore = (char**) & wordsTextStart[0];
-    int i;
-    
-#ifdef VERBOSE_UPDATE_WORD_POINTERS
-    printf("the difference is %p - %p = %p\n", oldWordsAddress, newWordsAddress, oldWordsAddress - newWordsAddress);
-#endif
-
-    tempWordsTextStart = b12SwapWordsTextStartWithWordPointers(&tempWordsTextStartBank);
-
-    for (i = 0; i < numWords; i++, tempWordsPointersStore++)
-    {
-#ifdef VERBOSE_UPDATE_WORD_POINTERS
-        printf("we will update %p by %d\n", tempWordsPointersStore, difference);
-#endif
-        *tempWordsPointersStore += difference;
-
-#ifdef VERBOSE_UPDATE_WORD_POINTERS
-        printf("we updated %p by %d\n", tempWordsPointersStore, difference);
-#endif
-    }
-
-    b12RecoverWordsTextStart(tempWordsTextStart, tempWordsTextStartBank);
-}
-
-extern MemoryArea* _memoryAreas;
-//Doesn't compress the data but rather moves to the smallest allocation slot practical
-void b12CompressWordsAllocation(int wordsLength)
-{
-    int secondBiggestSegment;
-    byte i;
-    char* newWordsData;
-    byte newWordsDataBank;
-
-    //If the words are small enough to fit into the second biggest segment, then that is our justification to call bankedAlloc and move them to a smaller segment. Note, bankedAlloc will take care of figuring out which segment the words belong in
-    memCpyBanked((byte*)&secondBiggestSegment, (byte*)&_memoryAreas[NO_SIZES - 2].segmentSize, MEMORY_MANAGEMENT_BANK, sizeof(int));
-
-    if (wordsLength <= secondBiggestSegment) //Check to 
-    {
-#ifdef VERBOSE_COMPRESS
-        printf("wordsLength %d < %d (%d)\n", wordsLength, secondBiggestSegment, wordsLength <= secondBiggestSegment);
-#endif
-
-            newWordsData = b10BankedAlloc(wordsLength, &newWordsDataBank);
-            memCpyBankedBetween((byte*)newWordsData, newWordsDataBank, (byte*) wordsData, wordsDataBank, wordsLength);
-
-#ifdef VERBOSE_UPDATE_WORD_POINTERS
-            printf("the address of wordTypes is %p and the address of wordPointers is %p on bank %p and the the address of word data is %p on bank %p\n", &wordsTextStart[0], wordPointers, wordsPointersBank, newWordsData, newWordsDataBank);
-#endif // VERBOSE_UPDATE_WORD_POINTERS
-            b12UpdateWordPointersAfterCompress(wordsData, newWordsData);
-
-            //printf("new words segment %p on bank %p wordpointers %d on bank %d, wordTypeAddress %p\n", newWordsData, newWordsDataBank, wordPointers, wordsPointersBank, &wordsTextStart[0]);
-
-            b10BankedDealloc((byte*)wordsData, wordsDataBank);
-
-            wordsData = newWordsData;
-            wordsDataBank = newWordsDataBank;
-
-#ifdef VERBOSE_COMPRESS
-            printf("compressed down to size %d address %p bank %p\n", secondBiggestSegment, wordsData, wordsDataBank);
-#endif
-        }
+	b6ResourceLoadStatus = result == WORD_RECORD_READ_ERROR ?
+		B6_RESOURCE_LOAD_READ_ERROR : B6_RESOURCE_LOAD_INVALID_RESOURCE;
+	return FALSE;
 }
 
 #ifdef TEST_SYN //Designed for King's Quest 1
@@ -316,7 +157,12 @@ void b12TestSyn()
         printf("fail test 15\n");
     }
 
-    testBuffer = (char*) b10BankedAlloc(strlen(test1) + 1, &testBufferBank);
+    testBuffer = (char*) b10TryBankedAlloc(strlen(test1) + 1, &testBufferBank);
+    if (!testBuffer)
+    {
+        printf("fail test wrapper allocation\n");
+        return;
+    }
     strcpyBanked(testBuffer, test1, testBufferBank);
 
     if (b12FindSynonymNum(testBuffer, testBufferBank) != 178)
@@ -329,126 +175,90 @@ void b12TestSyn()
     asm("stp");
 }
 #endif
-/**************************************************************************
-** loadWords
-**
-** Purpose: Load words in from the WORDS.TOK file.
-**************************************************************************/
+#pragma code-name (pop)
+
+#pragma code-name (push, "BANKRAM12")
+
 void b12LoadWords()
 {
-#define NEW_WORD_ADDRESS GOLDEN_RAM_WORK_AREA
-#define NEW_WORD_SIZE 80
+    int measuredWordCount = 0, measuredMaximumSynonym = 0;
+    byte status;
+    unsigned int measuredTextLength = 0;
+    char* newWordsData;
+    char** newWordPointers;
+    word* newSynonymsList;
+    byte newWordsDataBank, newWordPointersBank, newSynonymsListBank;
+    boolean valid;
 
-    byte wordPos;
-    byte data[2];
-    long startPos;
-    word wordNum,synNum;
-    char* wordsDataPointer;
-    char* newWord = (char*) NEW_WORD_ADDRESS;
-    char** wordPointersPointer;
-    byte wordLength, lfn;
-    word* synonymsListPointer;
-    
-    printf(B12_LOADING_WORDS);
-
-    lfn = b12OpenWords();
-
-#ifdef VERBOSE_CALC_WORDS
-    printf("the lfn is %d\n", lfn);
-#endif // VERBOSE_WORDS
-
-    startPos = b12CalculateStartPosition();
-
-    b12CalcNumWords(startPos);
-    wordsData = b10BankedAlloc(LARGE_SIZE, data); //This allocation will be swapped by a smaller one if practical in b12CompressAllocation
-    wordsDataBank = data[0];
-
-    wordPointers = (char**)b10BankedAlloc(numWords * sizeof(char*), data);
-
-    wordsPointersBank = data[0];
-    wordPointersPointer = wordPointers;
-
-    synonymsList = (word*) b10BankedAlloc(numWords * sizeof(int), data);
-    synonymsListBank = data[0];
-    synonymsListPointer = synonymsList;
-
-#ifdef VERBOSE_WORDS
-    printf("the word pointers are at %p on bank %p\n", wordPointersPointer, wordsPointersBank);
-    printf("the words are stored at %p on bank %p\n", wordsData, wordsDataBank);
-#endif
-
-    wordsDataPointer = wordsData;
-
-    cbm_close(SEQUENTIAL_LFN);
-
-    lfn = b12OpenWords();
-    seekWords(startPos);
-
-#ifdef VERBOSE_WORDS
-    printf("the start pos is %lu\n", startPos);
-#endif
-
-    for (wordNum = 0; wordNum < numWords; wordNum++) {
-        cbm_read(SEQUENTIAL_LFN, &wordPos, 1);
-        do {
-            cbm_read(SEQUENTIAL_LFN, &data[0], 1);
-            newWord[wordPos++] = ((data[0] ^ 0x7F) & 0x7F);
-
-#ifdef VERBOSE_LETTERS
-            printf("we read %d\n", ((data[0] ^ 0x7F) & 0x7F));
-#endif
-
-        } while (data[0] < 0x80);
-        newWord[wordPos] = NULL;
-
-#ifdef VERBOSE_WORDS
-        printf("word: %s\n", newWord);
-#endif
-
-        cbm_read(SEQUENTIAL_LFN, &data[0], 1);
-        synNum = (word) data[0] * 256;
-
-        cbm_read(SEQUENTIAL_LFN, &data[0], 1);
-        synNum += data[0];
-
-        wordLength = strlen(newWord) + 1;
-
-
-//#ifdef VERBOSE_WORDS
-//        printf("copying from %p to %p on bank %p length %p\n", &newWord);
-//#endif
-        memCpyBanked((byte*)wordsDataPointer, (byte*)newWord, wordsDataBank, wordLength);
-      
-        wordsTextStart[wordNum * 3] = newWord[0];
-        wordsTextStart[wordNum * 3 + 1] = newWord[1];
-        wordsTextStart[wordNum * 3 + 2] = newWord[2];
-
-        memCpyBanked((byte*)wordPointersPointer, (byte*)&wordsDataPointer, wordsPointersBank, 2);
-
-        wordsDataPointer += wordLength;
-        wordPointersPointer++;
-        
-        memCpyBanked((byte*)synonymsListPointer, (byte*)&synNum, synonymsListBank, sizeof(word));
-        synonymsListPointer++;
-
-        if (wordsDataPointer > (char*)BANK_MAX)
-        {
-            printf(B12_WORDS_OVERFLOW);
-        }
+    b12DiscardWords();
+    b6ResourceLoadStatus = B6_RESOURCE_LOAD_OK;
+    if (!b6Cbm_openForSeeking(B12_WORDS_FILE))
+    {
+        printf(B12_CANNOT_FIND_FILE);
+        b12FailWords(B6_RESOURCE_LOAD_MISSING_RESOURCE);
+        return;
     }
-
-    b12CompressWordsAllocation(wordsDataPointer - wordsData - 1); //Words data pointer is pointing to a blank byte read for another word. Therefore -1 from the length
-
-    //printf("wordsTextStart %p wordsPointers %p on bank %p wordData %p on bank %p\n", wordsTextStart, wordPointers, wordsPointersBank, wordsData, wordsDataBank);
-
-#ifdef VERBOSE_WORDS
-    printf("end of function reached\n");
-#endif
+    wordSlotsLeft = WORDS_TEXT_START_SIZE / 3;
+    wordBytesLeft = LARGE_SIZE;
+    status = b12ScanWords(FALSE);
+    valid = status ? b12WordReadFailure(status) : TRUE;
+    measuredWordCount = WORDS_TEXT_START_SIZE / 3 - wordSlotsLeft;
+    measuredTextLength = LARGE_SIZE - wordBytesLeft;
+    measuredMaximumSynonym = wordHighSynonym;
     cbm_close(SEQUENTIAL_LFN);
+    if (!valid)
+    {
+        b12FailWords(b6ResourceLoadStatus);
+        return;
+    }
+    if (!measuredWordCount) return;
+
+    newWordsData = (char*)b10TryBankedAlloc(measuredTextLength, &newWordsDataBank);
+    if (!newWordsData) goto noMemory;
+    newWordPointers = (char**)b10TryBankedAlloc(measuredWordCount * sizeof(char*), &newWordPointersBank);
+    if (!newWordPointers) goto freeText;
+    newSynonymsList = (word*)b10TryBankedAlloc(measuredWordCount * sizeof(word), &newSynonymsListBank);
+    if (!newSynonymsList) goto freePointers;
+    wordText = newWordsData;
+    wordTextBank = newWordsDataBank;
+    wordKeys = wordsTextStart;
+    wordKeysBank = WORD_BANK;
+    wordAddresses = newWordPointers;
+    wordAddressesBank = newWordPointersBank;
+    wordSynonyms = newSynonymsList;
+    wordSynonymsBank = newSynonymsListBank;
+    wordSlotsLeft = measuredWordCount;
+    wordBytesLeft = measuredTextLength;
+    valid = !b12ScanWords(TRUE) && !wordBytesLeft;
+    if (!valid)
+    {
+        if (b6ResourceLoadStatus == B6_RESOURCE_LOAD_OK)
+            b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_RESOURCE;
+        b10BankedDealloc((byte*)newSynonymsList, newSynonymsListBank);
+        goto freePointers;
+    }
+    wordsData = newWordsData;
+    wordsDataBank = newWordsDataBank;
+    wordPointers = newWordPointers;
+    wordsPointersBank = newWordPointersBank;
+    synonymsList = newSynonymsList;
+    synonymsListBank = newSynonymsListBank;
+    numWords = measuredWordCount;
+    numSynonyms = measuredMaximumSynonym;
+    b6ResourceLoadStatus = B6_RESOURCE_LOAD_OK;
 
 #ifdef TEST_SYN
     b12TestSyn();
 #endif
+    return;
+
+freePointers:
+    b10BankedDealloc((byte*)newWordPointers, newWordPointersBank);
+freeText:
+    b10BankedDealloc((byte*)newWordsData, newWordsDataBank);
+noMemory:
+    b12FailWords(b6ResourceLoadStatus == B6_RESOURCE_LOAD_OK ?
+        B6_RESOURCE_LOAD_NO_MEMORY : b6ResourceLoadStatus);
 }
 
 /***************************************************************************
@@ -458,7 +268,17 @@ void b12LoadWords()
 ***************************************************************************/
 void b12DiscardWords()
 {
-    b10BankedDealloc((byte*)wordsData, wordsDataBank);
+    if (wordsData) b10BankedDealloc((byte*)wordsData, wordsDataBank);
+    if (wordPointers) b10BankedDealloc((byte*)wordPointers, wordsPointersBank);
+    if (synonymsList) b10BankedDealloc((byte*)synonymsList, synonymsListBank);
+    wordsData = NULL;
+    wordPointers = NULL;
+    synonymsList = NULL;
+    wordsDataBank = 0;
+    wordsPointersBank = 0;
+    synonymsListBank = 0;
+    numWords = 0;
+    numSynonyms = 0;
 }
 
 #define USER_WORD_BUFFER ((char*) GOLDEN_RAM_WORK_AREA)
@@ -469,6 +289,7 @@ signed char b12CompareWithWordNumber(int wordNum, char* toCompare, int* synNum) 
     char* wordPointer;
     char* wordToCompareBuffer = (char*) WORD_TO_COMPARE_BUFFER;
     int compareResult;
+    word synonymNumber;
 
 #ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
     printf("copying pointer to %p from %p on bank %p\n", (byte*)&wordPointer,(byte*)wordPointers + wordNum * 2, wordsPointersBank);
@@ -485,15 +306,16 @@ signed char b12CompareWithWordNumber(int wordNum, char* toCompare, int* synNum) 
 #ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
     printf("copying syn to %p from %p on bank %p\n", synNum, synonymsList, synonymsListBank);
 #endif // DEBUG
-    memCpyBanked(synNum, synonymsList + wordNum, synonymsListBank, sizeof(int));
+    memCpyBanked((byte*)&synonymNumber, (byte*)(synonymsList + wordNum), synonymsListBank, sizeof(word));
+    *synNum = synonymNumber;
 #ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
     printf("the syn is %d\n", *synNum);
 #endif
 #ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
-    printf("comparing %s with %s and the result is %d\n", toCompare, wordToCompareBuffer, strcmpIgnoreSpace(toCompare, wordToCompareBuffer));
-    printf("comparing %p with %p and the result is %d\n", toCompare, wordToCompareBuffer, strcmpIgnoreSpace(toCompare, wordToCompareBuffer));
+    printf("comparing %s with %s and the result is %d\n", toCompare, wordToCompareBuffer, strcmp(toCompare, wordToCompareBuffer));
+    printf("comparing %p with %p and the result is %d\n", toCompare, wordToCompareBuffer, strcmp(toCompare, wordToCompareBuffer));
 #endif
-    compareResult = strcmpIgnoreSpace(toCompare, wordToCompareBuffer);
+    compareResult = strcmp(toCompare, wordToCompareBuffer);
 
     if (compareResult)
     {

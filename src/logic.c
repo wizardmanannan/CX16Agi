@@ -22,7 +22,7 @@ LOGICFile assmLogicFile;
 /* The logics array is the array that holds all the information about the
 ** logic files. A boolean flag determines whether the logic is loaded or
 ** not. If it isn't loaded, then the data is not in memory. */
-#pragma bss-name (push, "BANKRAM05")
+#pragma bss-name (push, "LOGICTABLE")
 LOGICEntry logics[NO_DIRECTORY_ENTRYS];
 LOGICFile logicFiles[NO_DIRECTORY_ENTRYS];
 #pragma bss-name (pop)
@@ -102,24 +102,14 @@ void b5ResetAllScanStarts() // 0, 0x00
 void b8Dummy() {}
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM06")
+typedef char logicTableLayout[(sizeof(LOGICEntry) == 9 && sizeof(LOGICFile) == 9 &&
+    offsetof(LOGICEntry, data) == 5 && NO_DIRECTORY_ENTRYS == 256) ? 1 : -1];
+extern void initLogicTable(void);
+
 void b6InitLogics()
 {
-	int i;
-	LOGICEntry logicEntry;
-	for (i = 0; i < 256; i++) {
-		b5GetLogicEntry(&logicEntry, i);
-
-		logicEntry.loaded = FALSE;
-		logicEntry.entryPoint = 0;
-		logicEntry.currentPoint = 0;
-		logicEntry.data = &logicFiles[i];
-		logicEntry.isLogicZeroOrDependency = FALSE;
-		b5SetLogicEntry(&logicEntry, i);
-#ifdef VERBOSE
-		printf("%d: currentPoint: %p, data: %p, dataBank: %d, loaded %d  &logics[i] %p\n", i, logicEntry.currentPoint, logicEntry.data, logicEntry.dataBank, logicEntry.loaded, &logics[i]);
-#endif // VERBOSE
-	}
-	b6LoadLogicFile(0, FALSE);
+    initLogicTable();
+    b6LoadLogicFile(0, FALSE);
 }
 
 
