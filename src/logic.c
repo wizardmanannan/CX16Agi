@@ -137,7 +137,6 @@ void b6LoadLogicFile(byte logFileNum, boolean forceLoadSubDependencies)
 #endif // VERBOSE
 		b6LoadAGIFile(LOGIC, &agiFilePosType, &tempAGI);
 
-		b5SetLogicFile(&logicData, logFileNum);
 		logicData.codeBank = tempAGI.codeBank;
 		logicData.codeSize = tempAGI.codeSize;
 		logicData.logicCode = tempAGI.code;
@@ -168,14 +167,10 @@ void b6LoadLogicFile(byte logFileNum, boolean forceLoadSubDependencies)
 		logicEntry.loaded = TRUE;
 
 		b5SetLogicEntry(&logicEntry, logFileNum);
-
-		b4LoadUnloadDependencies(logFileNum, TRUE, forceLoadSubDependencies);
 	}
+	else if (!forceLoadSubDependencies) return;
 
-	if (forceLoadSubDependencies) //This param will be set higher up in the call stack in set_game_id, and passed through b4LoadUnloadResources recursively. We need to make sure that we load all of the sub-sub dependencies of zero, even if the sub dependencies are loaded.
-	{
-		b4LoadUnloadDependencies(logFileNum, TRUE, forceLoadSubDependencies);
-	}
+	b4LoadUnloadDependencies(logFileNum, TRUE, forceLoadSubDependencies);
 }
 
 /**************************************************************************
