@@ -20,8 +20,7 @@ _b6ApplySaveLogicEntries:
     inx
 :
     stx ptr2+1
-    lda RAM_BANK
-    tax
+    ldx RAM_BANK
     lda #5
     sta RAM_BANK
     ply
@@ -38,8 +37,6 @@ entry:
         iny
         .if limit
             cpy #limit          ; carry clear while inside the block
-        .else
-            clc                 ; retain Z from INY for the full page
         .endif
         beq done
         lda ptr2
@@ -47,9 +44,13 @@ entry:
         sta ptr2
         bcc entry
         inc ptr2+1
+        .if !limit
+            clc                 ; Only a page crossing leaves ADC carry set.
+        .endif
         bra entry
     .endmacro
     bne apply                   ; packed page already starts with Y = 0
+    clc                         ; BCC preserves carry clear between records.
     transferEntries ptr2, ptr1, 0
 apply:
     ldy #0
