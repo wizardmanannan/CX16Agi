@@ -64,7 +64,7 @@ extern void bAFollowEgoAsmSec(ViewTable* localViewTab, ViewTable* egoViewTab, by
 #pragma bss-name (push, "BANKRAM09")
 byte b9PreComputedPriority[CHAR_MAX];
 #pragma bss-name (pop)
-#pragma bss-name (push, "BANKRAM11")
+#pragma bss-name (push, "VIEWTABLE")
 View loadedViews[MAXVIEW];
 #pragma bss-name (pop)
 
@@ -1920,22 +1920,8 @@ void bAInitSpriteData()
 }
 
 
-void bAInitViews()
-{
-	int i, j;
-	View localView;
-	for (i = 0; i < 256; i++) {
-		localView.description = 0;
-		localView.loaded = FALSE;
-		localView.loops = 0;
-		localView.loopsBank = 0;
-		localView.numberOfLoops = 0;
-		localView.codeBlock = NULL;
-		localView.codeBlockBank = 0;
-
-		setLoadedView(&localView, i);
-	}
-}
+/* bAInitViews clears twelve pages in init.s. */
+typedef char viewTableLayout[(sizeof loadedViews == 12 * 256) ? 1 : -1];
 
 void bAInitObjects()
 {

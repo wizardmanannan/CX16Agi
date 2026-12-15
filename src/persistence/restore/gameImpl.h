@@ -41,7 +41,8 @@ static boolean b6ApplySaveTransaction(void)
 	byte previousRoom = var[0], previousRoomLoaded;
 	byte targetRoom;
 	SaveStream stream;
-	PictureDrawOperation operation;
+	PictureDrawOperation rows[PICTURE_REPLAY_BATCH], *operation;
+	byte left = 0;
 	ViewTable savedView, rebuiltView;
 	unsigned int i;
 
@@ -78,26 +79,33 @@ static boolean b6ApplySaveTransaction(void)
 	bAResetSpriteMemory(TRUE);
 	for (i = 0; i < b6PictureOperationCount; ++i)
 	{
-		if (!b6GetPictureOperation(i, &operation))
+		if (!left)
 		{
-			b6RestoreLoadFailed = TRUE;
-			goto failed;
+			left = b6ReadPictureBatch((byte)i, rows);
+			if (!left)
+			{
+				b6RestoreLoadFailed = TRUE;
+				goto failed;
+			}
+			operation = rows;
 		}
-		if (operation.type == B6_PICTURE_OPERATION_OVERLAY)
+		if (operation->type == B6_PICTURE_OPERATION_OVERLAY)
 		{
-			b6ReplayRestorePicture(operation.arguments[0], FALSE);
+			b6ReplayRestorePicture(operation->arguments[0], FALSE);
 			if (b6RestoreLoadFailed) goto failed;
 
 			bAResetSpriteMemory(TRUE);
 		}
 		else
 		{
-			b9LoadViewFile(operation.arguments[0]);
+			b9LoadViewFile(operation->arguments[0]);
 			if (b6RestoreLoadFailed) goto failed;
-			b9AddToPic(operation.arguments[0], operation.arguments[1], operation.arguments[2],
-				operation.arguments[3], operation.arguments[4], operation.arguments[5], operation.arguments[6]);
+			b9AddToPic(operation->arguments[0], operation->arguments[1], operation->arguments[2],
+				operation->arguments[3], operation->arguments[4], operation->arguments[5], operation->arguments[6]);
 			if (b6RestoreLoadFailed) goto failed;
 		}
+		++operation;
+		--left;
 	}
 	b6PictureReplay = FALSE;
 	if (stream.pictureShown) b6ShowPicture();

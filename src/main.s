@@ -5,6 +5,7 @@
     .include "codeWindow.s"
     .include "global.s"
     .include "graphicsAsm.s"
+    .include "paletteManager.s"
     .include "helpersAsm.s"
     .include "splitView.s"
     .include "wordsAsm.s"

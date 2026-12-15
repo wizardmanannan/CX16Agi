@@ -40,8 +40,9 @@ boolean b6WriteSaveSnapshot(const char* path, const byte* header, unsigned int p
 {
 	FILE* file = fopen(path, "wb");
 	if (!file) return FALSE;
+	/* The span writer checks ferror before reporting success. */
 	if (fwrite(header, 1, SAVE_HEADER_SIZE, file) != SAVE_HEADER_SIZE ||
-		!b6WriteSavePayload(file, payloadSize) || ferror(file) || fflush(file) != 0)
+		!b6WriteSavePayload(file, payloadSize) || fflush(file) != 0)
 	{
 		fclose(file);
 		remove(path);

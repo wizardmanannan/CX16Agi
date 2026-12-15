@@ -224,6 +224,7 @@ SOURCES += $(wildcard $(SRCDIR)/*.C)
 SOURCES += $(SRCDIR)/main.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
 SOURCES += $(SRCDIR)/load/volume/stagedRead.s
+SOURCES += $(SRCDIR)/bankAlloc.s $(SRCDIR)/bankedCopy.s $(SRCDIR)/load/words/wordStream.s $(SRCDIR)/load/words/wordRecord.s
 SOURCES += $(SRCDIR)/persistence/format/binaryIo.s
 SOURCES += $(SRCDIR)/persistence/snapshot/bankedState.s
 SOURCES += $(SRCDIR)/persistence/module.c
@@ -311,7 +312,7 @@ $(TARGETOBJDIR)/loadingScreenVera.o: $(SRCDIR)/loadingScreen/render/vera.s | $(T
 $(TARGETOBJDIR)/loadingScreenAssets.o: $(SRCDIR)/loadingScreen/assets.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
 
-vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
+vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/load/words $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
 
 $(TARGETOBJDIR)/%.o: %.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
