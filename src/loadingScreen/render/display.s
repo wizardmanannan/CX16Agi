@@ -117,17 +117,6 @@ _b6VeraPrepareTextLayer:
     rts
 .popseg
 
-; void b6VeraUpdateLoadingScreenProgress(byte progress)
-; The bar is 200 pixels, two for each percent. It eases there over the next
-; frames; see b6LoadingFrame.
-_b6VeraUpdateLoadingScreenProgress:
-    cmp #101
-    bcc @filled
-    lda #100
-@filled:
-    asl
-    jmp _b6VeraMoveLoadingBar
-
 ; void b6VeraPollLoadingQuit(void): Escape leaves a loader that blocks input.
 _b6VeraPollLoadingQuit:
     lda _loadingScreenInputBlocked

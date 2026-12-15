@@ -11,7 +11,7 @@
 .export _b6LoadingIntroLeft
 .export _b6VeraHideLoadingMarker, _b6VeraClearSprites
 .export _b6VeraDrawLoadingScreen, _b6VeraHideLoadingScreen, _b6VeraPrepareTextLayer
-.export _b6VeraUpdateLoadingScreenProgress, _b6VeraPollLoadingQuit
+.export _b6VeraPollLoadingQuit
 .export _b6WriteLoadingPalette
 .export _b6VeraWriteFailureLine, _b6VeraRevealResourceFailure
 .export _b6LoadingPicture := loadingPicture

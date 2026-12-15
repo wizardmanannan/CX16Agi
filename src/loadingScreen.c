@@ -56,15 +56,6 @@ static void drawOverlay(void)
     RAM_BANK = previous;
 }
 
-static void advanceOverlay(byte progress)
-{
-    byte previous = RAM_BANK;
-    RAM_BANK = loadingBank;
-    b6VeraPollLoadingQuit();
-    b6VeraUpdateLoadingScreenProgress(progress);
-    RAM_BANK = previous;
-}
-
 static void hideOverlay(void)
 {
     byte previous = RAM_BANK;
@@ -95,14 +86,6 @@ void b6DisplayLoadingScreen(void)
     }
     b6SetAndWaitForIrqStateAsm(loadingBank ? DONT_CHANGE : BLANK_SCREEN);
     if (loadingBank) drawOverlay();
-}
-
-void b6UpdateLoadingScreenProgress(byte progress)
-{
-	if (loadingBank && b6LoadingScreenUpdateProgress(progress))
-	{
-		advanceOverlay(progress);
-	}
 }
 
 void b6DismissLoadingScreen(void)
