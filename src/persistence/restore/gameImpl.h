@@ -172,10 +172,12 @@ static boolean b6ApplyRestoreTransaction(void)
 
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
+	pictureProbe = PROBE_EMPTY;
 	rollback = b6InspectSaveFile(SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME), TRUE);
 	if (rollback == SAVE_UNREADABLE) goto noMutation;
 	if (rollback == SAVE_INVALID && remove(SAVE_ROLLBACK_FILE_NAME) != 0) goto noMutation;
 	rollbackExists = rollback == SAVE_VALID;
+	if (!rollbackExists) pictureProbe = PROBE_EMPTY;
 	/* A valid save can replace a room whose replay history is exhausted. */
 	if (!rollbackExists && !b6PictureOperationOverflow && b6PictureHistoryIsCurrent())
 	{
@@ -184,6 +186,7 @@ static boolean b6ApplyRestoreTransaction(void)
 		if (!b6ValidateSaveFile(SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME))) goto noMutation;
 	}
 	if (!b6ValidateSave()) goto noMutation;
+	pictureProbe = PROBE_OFF;
 
 	previousNewRoomNum = newRoomNum;
 	previousHasEnteredNewRoom = hasEnteredNewRoom;
@@ -232,6 +235,7 @@ static boolean b6ApplyRestoreTransaction(void)
 	return FALSE;
 
 noMutation:
+	pictureProbe = PROBE_OFF;
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
 	if (rollbackCreated) (void)remove(SAVE_ROLLBACK_FILE_NAME);
