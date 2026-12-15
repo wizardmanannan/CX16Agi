@@ -374,10 +374,8 @@ void b2Draw_pic() // 1, 0x80
 
 	b0CGetLoadedPicture(&loadedPicture, pNum);
 
-	picFNum = pNum;
-
-	b11DrawPic(loadedPicture.data, loadedPicture.size, TRUE, pNum);
-	bAResetSpriteMemory(TRUE);
+	if (b11DrawPic(loadedPicture.data, loadedPicture.size, TRUE, pNum))
+		bAResetSpriteMemory(TRUE);
 
 	return;
 }
@@ -405,8 +403,8 @@ void b2Overlay_pic() // 1, 0x80
 
 	b0CGetLoadedPicture(&loadedPicture, pNum);
 
-	b11DrawPic(loadedPicture.data, loadedPicture.size, FALSE, pNum);
-	bAResetSpriteMemory(TRUE);
+	if (b11DrawPic(loadedPicture.data, loadedPicture.size, FALSE, pNum))
+		bAResetSpriteMemory(TRUE);
 
 	return;
 }

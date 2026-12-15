@@ -570,8 +570,7 @@ boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte pic
 #endif
 
 	b0CGetLoadedPicture(&loadedPicture, picNum);
-	if (b6RestoreLoadActive && !b11ValidatePictureStream(loadedPicture.data,
-		loadedPicture.size, loadedPicture.bank)) return FALSE;
+	if (!loadedPicture.loaded || !loadedPicture.size || !loadedPicture.data) return FALSE;
 	*data = GOLDEN_RAM_WORK_AREA;
 
 #ifdef VERBOSE
@@ -678,21 +677,10 @@ boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte pic
 			}
 			returnedAction = b11PlotBrush(data, bufferStatus); break;
 		default:
-			printf(B11_UNKNOWN_PIC, action);
-			printf(B11_THE_BUFFER_STATUS, bufferStatus->bank, bufferStatus->bankedData, bufferStatus->bufferCounter, picNum);
-			printf(B11_LOADED_PIC, loadedPicture.data, loadedPicture.bank, loadedPicture.size);
-			for (;;);
-			exit(0);
+			REENABLE_INTERRUPTS();
+			return FALSE;
 		}
-
-		//if (picFNum == 3) {
-		//   showPicture();
-		//   if ((readkey() >> 8) == KEY_ESC) closedown();
-		//}
-#ifdef VERBOSE
-		printf(" data %p pLen %d data + pLen %p stillDrawing %d \n", data, pLen, data + pLen, stillDrawing);
-#endif
-	} while ((data < (data + pLen)) && stillDrawing);
+	} while (stillDrawing);
 
 	b11SplitPriority();
 
@@ -703,6 +691,7 @@ boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte pic
 	{
 		if (okToClearScreen)
 		{
+			picFNum = picNum;
 			b6PictureOperationCount = 0;
 			b6PictureOperationOverflow = FALSE;
 			b6PictureBaseValid = TRUE;
@@ -714,18 +703,6 @@ boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte pic
 		}
 	}
 	return TRUE;
-}
-
-void b6InitPictures()
-{
-	int i;
-	PictureFile loadedPicture;
-	for (i = 0; i < 256; i++) {
-		b0CGetLoadedPicture(&loadedPicture, i);
-		loadedPicture.loaded = FALSE;
-		b0CSetLoadedPicture(&loadedPicture, i);
-	}
-	asm("stp");
 }
 
 #pragma code-name (pop)
@@ -742,7 +719,7 @@ boolean b6LoadPictureFile(int picFileNum)
 	PictureFile loadedPicture;
 
 	b0CGetLoadedPicture(&loadedPicture, picFileNum);
-	if (b6RestoreLoadActive && loadedPicture.loaded) return TRUE;
+	if (loadedPicture.loaded) return TRUE;
 
 	b10GetLogicDirectory(&agiFilePosType, &picdir[picFileNum]);
 
@@ -755,6 +732,13 @@ boolean b6LoadPictureFile(int picFileNum)
 	if (!b6LoadAGIFile(PICTURE, &agiFilePosType, &tempAGI)) return FALSE;
 
 
+	/* Validate once before publishing an immutable cache entry. */
+	if (!b11ValidatePictureStream(tempAGI.code, tempAGI.totalSize, tempAGI.codeBank))
+	{
+		b10BankedDealloc(tempAGI.code, tempAGI.codeBank);
+		if (b6RestoreLoadActive) b6RestoreLoadFailed = TRUE;
+		return FALSE;
+	}
 	loadedPicture.size = tempAGI.totalSize;
 
 	loadedPicture.data = tempAGI.code;
