@@ -76,4 +76,14 @@ END {
         } else if (sizes[address]) fail("unexpected load address for bank " bank[i])
         print "agi.cx16." bank[i] " " sizes[segment] + sizes[address]
     }
+    if ("BANKRAM3F" in loads) {
+        require_image("BANKRAM3F", "%O.3F")
+        print "agi.cx16.3F " sizes["BANKRAM3F"]
+    }
+    if ("SCENE0" in loads) {
+        for (i = 0; i < 4; ++i) {
+            require_image("SCENE" i, "%O.L" i)
+            print "agi.cx16.L" i " " sizes["SCENE" i]
+        }
+    }
 }
