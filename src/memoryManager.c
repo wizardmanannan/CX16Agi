@@ -161,6 +161,26 @@ void b10InitDynamicMemory()
 //	return _memoryAreas[memoryArea].start - &[ALLOCATION_ARRAY_START_INDEX]
 //}
 
+/* Borrow the last free large slot so restart never evicts a live resource.
+ * The overlay is optional, unlike the normal fatal allocation path. */
+byte b10BorrowLoadingBank(void)
+{
+    byte i = LARGE_NO_SEGMENTS, candidate = 0;
+    while (i)
+    {
+        --i;
+        if (!allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i])
+        {
+            if (candidate) {
+                allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + candidate - LARGE_FIRST_BANK] = TRUE;
+                return candidate;
+            }
+            candidate = LARGE_FIRST_BANK + i;
+        }
+    }
+    return 0;
+}
+
 byte* b10BankedAlloc(int size, byte* bank)
 {
 

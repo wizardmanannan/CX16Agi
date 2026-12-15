@@ -25,6 +25,7 @@
     .include "objectAsm.s"
     .include "stringFormatAsm.s"
     .include "timerAsm.s"
+    .include "loadingScreen/lifecycle/state.s"
     
     .export _executeLogic
     .export _b6InitInterpreter
@@ -47,6 +48,7 @@
     .export _viewHeaderBuffer
     .export _loopHeaderBuffer
     .export _b9CelToVera
+    .export _b6InitInput
     .export _b6InitGraphics
     .export _b6InitIrq
     .export _b6TellMeTheAddressPlease
