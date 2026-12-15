@@ -221,7 +221,7 @@ override PROGRAM := $(PROGRAM).$(TARGETLIST)
 # Use of assembler files with names ending differently than .s is deprecated!
 SOURCES := $(wildcard $(SRCDIR)/*.c)
 SOURCES += $(wildcard $(SRCDIR)/*.C)
-SOURCES += $(SRCDIR)/main.s
+SOURCES += $(SRCDIR)/main.s $(SRCDIR)/bankedCopy.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
 SOURCES += $(addprefix $(SRCDIR)/load/volume/,stagedRead.s name.s seek.s)
 SOURCES += $(addprefix $(SRCDIR)/load/codec/,decodeCallback.s logicMessageDecode.s pictureDecode.s)
@@ -235,7 +235,7 @@ SOURCES += $(SRCDIR)/viewRle.s $(SRCDIR)/bankAlloc.s
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
 SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.c)
-SOURCES += $(SRCDIR)/main.s
+SOURCES += $(SRCDIR)/main.s $(SRCDIR)/bankedCopy.s
 SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.a65)
 
 # Set OBJECTS to something like 'obj/c64/foo.o obj/c64/bar.o'.
