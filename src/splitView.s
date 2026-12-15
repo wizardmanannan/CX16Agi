@@ -445,10 +445,11 @@ bra @storeFinalResultLoop
 rts
 .endif
 
-.segment "BANKRAM0C"
+.segment "SPLITWORK"
 SPLIT_BUFFER_SIZE = 4000
 _bCSplitBuffer: .res SPLIT_BUFFER_SIZE
 bCSplitBufferSegments: .res 32
+.segment "BANKRAM0C"
 
 ;Still uses Uses ZP_TMP_14 as temp
 WIDTH_SEG_COUNTER = ZP_TMP_16 ;Counter for which width segment we are currently using

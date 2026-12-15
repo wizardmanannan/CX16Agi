@@ -1997,11 +1997,9 @@ void bAPopulatePrecomputedPriorityTable()
 
 #pragma code-name (pop)
 
-#define VIEW_HEADER_BUFFER_SIZE 501
-#define LOOP_HEADER_BUFFER_SIZE 501
 #define VIEW_BUFFERS_BANK 9
-extern byte viewHeaderBuffer[VIEW_HEADER_BUFFER_SIZE];
-extern byte loopHeaderBuffer[LOOP_HEADER_BUFFER_SIZE];
+extern byte viewHeaderBuffer[];
+extern byte loopHeaderBuffer[];
 
 #define POSITION_OF_NO_LOOPS 2
 #define POSITION_OF_CELS_OFFSET 1
@@ -2011,9 +2009,6 @@ extern byte loopHeaderBuffer[LOOP_HEADER_BUFFER_SIZE];
 #define CEL_HEADER_SIZE 3
 #define POSITION_OF_LOOPS_OFFSET 5
 #define POSITION_OF_DESCRIPTION 3
-
-#define NO_LOOPS_INDEX_BYTES_AVERAGE 14
-#define NO_CELLS_INDEX_BYTES_AVERAGE 14
 
 extern int currentLog;
 
@@ -2193,14 +2188,12 @@ static boolean setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 #ifdef VERBOSE_LOAD_VIEWS
 	byte tmp[10];
 #endif
-	memCpyBankedBetween((byte*)&viewHeaderBuffer[0], VIEW_BUFFERS_BANK, tempAGI->code, tempAGI->codeBank, NO_LOOPS_INDEX_BYTES_AVERAGE + POSITION_OF_LOOPS_OFFSET); //Guessing at 7 loops, this should copy enough 99% of the time, and we can copy again once we have the first byte (loopCounter), is necessary . If there is less loops than we have just copied bytes which will be ignored
-	numberOfLoops = viewHeaderBuffer[POSITION_OF_NO_LOOPS];
-
-	if (numberOfLoops > NO_LOOPS_INDEX_BYTES_AVERAGE)
-	{
-		memCpyBankedBetween((byte*)&viewHeaderBuffer[0], VIEW_BUFFERS_BANK, tempAGI->code, tempAGI->codeBank, numberOfLoops * 2 + POSITION_OF_LOOPS_OFFSET);
-	}
-
+	/* Counts are entries, offsets are words. Copy each table exactly once. */
+	if (tempAGI->codeSize < POSITION_OF_LOOPS_OFFSET) return FALSE;
+	numberOfLoops = b9ViewResourceByte(tempAGI, POSITION_OF_NO_LOOPS);
+	if (!numberOfLoops || POSITION_OF_LOOPS_OFFSET + 2U * numberOfLoops > tempAGI->codeSize) return FALSE;
+	memCpyBankedBetween(viewHeaderBuffer, VIEW_BUFFERS_BANK, tempAGI->code,
+		tempAGI->codeBank, POSITION_OF_LOOPS_OFFSET + 2U * numberOfLoops);
 
 #ifdef VERBOSE_SET_VIEW
 	printf("setting view number %d\n", viewNum);
@@ -2257,7 +2250,7 @@ static boolean setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 }
 
 #define POSITION_OF_NO_CELS 0
-static boolean setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopHeaderData, byte viewNum, byte loopNum)
+static boolean setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, unsigned int loopOffset, byte viewNum, byte loopNum)
 {
 	byte numberOfCels;
 	byte celsBank;
@@ -2269,23 +2262,18 @@ static boolean setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, b
 	{
 		getLoadedLoop(localView, localLoop, loopNum);
 
-		memCpyBankedBetween(&loopHeaderBuffer[0], VIEW_BUFFERS_BANK, loopHeaderData, tempAGI->codeBank, NO_CELLS_INDEX_BYTES_AVERAGE + POSITION_OF_CELS_OFFSET); //Guessing at 7 cels, this should copy enough 99% of the time, and we can copy again once we have the first byte (loopCounter), is necessary . If there is less loops than we have just copied bytes which will be ignored
-		numberOfCels = loopHeaderBuffer[POSITION_OF_NO_CELS];
-
-#ifdef VERBOSE_SET_LOOPS
-		printf("The numberOfCels is %d\n", numberOfCels);
-#endif
-
-		if (numberOfCels * 2 > NO_CELLS_INDEX_BYTES_AVERAGE)
-		{
-			memCpyBankedBetween((byte*)&loopHeaderBuffer[0], VIEW_BUFFERS_BANK, loopHeaderData, tempAGI->codeBank, numberOfCels * 2 + POSITION_OF_CELS_OFFSET);
-		}
+		if (loopOffset >= tempAGI->codeSize) return FALSE;
+		numberOfCels = b9ViewResourceByte(tempAGI, loopOffset);
+		if (!numberOfCels || POSITION_OF_CELS_OFFSET + 2U * numberOfCels >
+			tempAGI->codeSize - loopOffset) return FALSE;
+		memCpyBankedBetween(loopHeaderBuffer, VIEW_BUFFERS_BANK, tempAGI->code + loopOffset,
+			tempAGI->codeBank, POSITION_OF_CELS_OFFSET + 2U * numberOfCels);
 
 #ifdef VERBOSE_SET_LOOPS
 		printf("setting loop number %d on view %d\n", loopNum, viewNum);
 		printf("there are %d cels\n", numberOfCels);
 		printf("The address of loop header buffer is %p\n", &loopHeaderBuffer[0]);
-		printf("Loop header data is at %p, on bank %d\n", loopHeaderData, tempAGI->codeBank);
+		printf("Loop header data is at %p, on bank %d\n", tempAGI->code + loopOffset, tempAGI->codeBank);
 #endif
 
 		localLoop->cels = (Cel*)b9AllocViewResource(numberOfCels * sizeof(Cel), &celsBank);
@@ -2342,7 +2330,7 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 	Loop localLoop;
 	Cel localCel;
 	byte* cellPosition;
-	int* loopOffsets = (int*)(viewHeaderBuffer + POSITION_OF_LOOPS_OFFSET);
+	unsigned int* loopOffsets = (unsigned int*)(viewHeaderBuffer + POSITION_OF_LOOPS_OFFSET);
 	int* cellOffsets;
 	byte celHeader[CEL_HEADER_SIZE];
 	byte maxLoopVeraSlots = 1;
@@ -2372,6 +2360,7 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 		}
 		if (!setViewData(viewNum, &tempAGI, &localView))
 		{
+			if (b6RestoreLoadActive) b6RestoreLoadFailed = TRUE;
 			b10BankedDealloc(tempAGI.code, tempAGI.codeBank);
 			return FailToAllocate;
 		}
@@ -2391,7 +2380,7 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 			printf("View code starts at %p. The loop offset is %x, we means we expect to find a loop at %x\n", tempAGI.code, loopOffsets[l], tempAGI.code + loopOffsets[l]);
 #endif // VERBOSE_SET_LOOPS
 
-			if (!setLoopData(&tempAGI, &localView, &localLoop, tempAGI.code + loopOffsets[l], viewNum, l))
+			if (!setLoopData(&tempAGI, &localView, &localLoop, loopOffsets[l], viewNum, l))
 				goto failed;
 
 			cellOffsets = (int*)(loopHeaderBuffer + POSITION_OF_CELS_OFFSET);
@@ -2511,6 +2500,7 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 	return paletteGetResult;
 
 failed:
+	if (b6RestoreLoadActive) b6RestoreLoadFailed = TRUE;
 	b9DiscardView(viewNum);
 	return FailToAllocate;
 }

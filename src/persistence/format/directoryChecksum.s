@@ -50,7 +50,7 @@ counts:  .addr _numLogics, _numPictures, _numViews, _numSounds
 entries: .addr _logdir, _picdir, _viewdir, _snddir
 .endproc
 
-.segment "CODE"
+.segment "LOWCODE"
 
 ; Resident while the directory data occupies the bank window. The IRQ handler
 ; saves and restores RAM_BANK. No copy buffer or interrupt masking is needed.
