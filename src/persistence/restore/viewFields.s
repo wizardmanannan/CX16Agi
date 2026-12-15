@@ -1,20 +1,19 @@
-.export _b6ValidateSavedViewFields, _b6ValidateSavedViewPayload
+.export _b6ValidateSavedViewPayload
 .import return0
 .segment "CODE"
 
 ; Offsets, field widths and the flag mask are checked in stateValidation.h.
 .proc _b6ValidateSavedViewPayload
-    clc
-    .byte $a0                   ; LDY immediate skips SEC on the payload entry.
-domain:
-    sec
     sta ptr1
     stx ptr1+1
     ldy #28                     ; All low flag bits are allowed.
     lda (ptr1),y
     and #$d4
-    bcs domainFields
-
+    ldy #5                      ; Fold the coordinate high bytes into the flag check.
+    ora (ptr1),y
+    dey
+    dey
+    ora (ptr1),y
     ldy #10                     ; Fold both saved pointers into the flag check.
     ora (ptr1),y
     iny
@@ -27,7 +26,7 @@ domain:
     ldy #27
     lda (ptr1),y
     and #$41                    ; Only drawn or animated rows need loop and cel bounds.
-    beq check
+    beq domainFields
     ldy #8
     lda (ptr1),y
     iny
@@ -37,22 +36,15 @@ domain:
     lda (ptr1),y
     iny
     cmp (ptr1),y
-    bcc check
+    bcc domainFields
 invalid:
     jmp return0
 
 domainFields:
-    ldy #5                      ; Fold the coordinate high bytes into the flag check.
-    ora (ptr1),y
-    dey
-    dey
-    ora (ptr1),y
-    bne invalid
     ldy #26
     lda (ptr1),y
     cmp #16
     bcs invalid
-check:
     ldy #23
     lda (ptr1),y
     cmp #9
@@ -76,35 +68,19 @@ check:
     rts
 .endproc
 
-_b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
-
 .import _b6ValidateViewSelection
 .export _b6ValidateSavedViews
-
-.export _b6InspectSavedViews
-_b6InspectSavedViews:
-    ldy #$80                    ; Payload pass checks serialized fields only.
-    bra scanViews
 
 ; The whole table fits in span one. Only a new resource selection needs
 ; to leave that bank. ptr1 walks the rows and tmp3 counts validated rows.
 .proc _b6ValidateSavedViews
-    ldy #0
-scan:
-    sty tmp3
+    stz tmp3
     ldy RAM_BANK
     phy
     ldy #FIRST_BANK
     sty RAM_BANK
 row:
-    bit tmp3
-    bpl domain
     jsr _b6ValidateSavedViewPayload
-    cmp #0
-    bne next
-    bra finish
-domain:
-    jsr _b6ValidateSavedViewFields
     cmp #0
     beq finish
     ldy #9
@@ -127,7 +103,6 @@ idle:
 next:
     inc tmp3
     lda tmp3
-    and #$7f
     cmp #20
     beq valid
     lda ptr1
@@ -230,4 +205,3 @@ miss:
     rts
 fields: .byte 13, 9, 8, 6, 12
 .endproc
-scanViews = _b6ValidateSavedViews::scan
