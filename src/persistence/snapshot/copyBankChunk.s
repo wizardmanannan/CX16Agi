@@ -123,32 +123,25 @@
     ; Y wraps to zero on full pages. Enter the same loop partway
     ; through for the tail so the final group ends at tmp4.
     stz tmp4
-@four:
-    copyFoldByte
-@three:
-    copyFoldByte
 @pair:
     copyFoldByte
 @last:
     copyFoldByte
     cpy tmp4
-    bne @four
+    bne @pair
     tya
     bne @store
     inc ptr1+1
     inc ptr2+1
     dec sreg
-    bne @four
+    bne @pair
 @partial:
     lda tmp3
     sta tmp4
     beq @store
-    and #3
-    beq @four
-    cmp #2
+    and #1
     beq @pair
-    bcc @last
-    bra @three
+    bra @last
 @banked:
     lda ptr2+1
     pha

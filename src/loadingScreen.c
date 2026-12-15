@@ -15,6 +15,7 @@ extern void b10InvalidateStatusBar(void);
 extern void _BANKRAM3F_SIZE__[], _SCENE0_SIZE__[], _SCENE1_SIZE__[];
 extern void _SCENE2_SIZE__[], _SCENE3_SIZE__[];
 extern byte chooseLoadingScene(void);
+extern boolean loadingRendererMatches(void);
 byte loadingBank;
 
 static boolean readImage(const char* name, byte* dest, size_t size)
@@ -38,6 +39,7 @@ static boolean loadOverlay(void)
     boolean loaded;
     RAM_BANK = loadingBank;
     loaded = readImage("agi.cx16.3f", BANK_RAM, (size_t)_BANKRAM3F_SIZE__);
+    if (loaded) loaded = loadingRendererMatches();
     if (loaded)
     {
         id = chooseLoadingScene();
