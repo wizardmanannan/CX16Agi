@@ -215,17 +215,9 @@ boolean b1Posn() // 5, 0x00
 
 boolean b1Have_key() // 0, 0x00
 {
-	byte key;
-
-	key = var[19];
-
-	if (!key)
-	{
-		GET_IN(key);
-		var[19] = key;
-	}
-
-	return key;
+	if (loadingScreenInputBlocked) return FALSE;
+	if (!var[19]) GET_IN(var[19]);
+	return var[19];
 }
 
 boolean b1Said()
@@ -1612,7 +1604,7 @@ void b3Clear_lines() // 3, 0x00
 
 void b4Text_screen() // 0, 0x00 
 {
-	b6TextMode();
+	b6TextMode(FALSE);
 }
 
 void b4Graphics() // 0, 0x00 
@@ -1908,6 +1900,7 @@ byte b4Restart_game() // 0, 0x00
 		flag[6] = TRUE;
 		b5ResetAllScanStarts();
 		b6GraphicsMode();
+		b6DisplayLoadingScreen();
 		return 0;
 	}
 	return 1;

@@ -21,7 +21,7 @@
 #define EXTRA_SMALL_NO_SEGMENTS 50
 #define SMALL_NO_SEGMENTS 60
 #define MEDIUM_NO_SEGMENTS 24
-#define LARGE_NO_SEGMENTS 18
+#define LARGE_NO_SEGMENTS 19
 
 //Warning: All of these sizes must be multiples of 8000, otherwise the program will crash
 #define TINY_SIZE  100
@@ -35,7 +35,7 @@
 #define EXTRA_SMALL_NO_BANKS 1
 #define SMALL_NO_BANKS 12
 #define MEDIUM_NO_BANKS 12
-#define LARGE_NO_BANKS 18
+#define LARGE_NO_BANKS 19
 
 #define TINY_FIRST_BANK  0x13
 #define EXTRA_SMALL_FIRST_BANK 0x14
@@ -70,7 +70,6 @@
 #define LINE_DRAW_BANK 8
 #define CONTROLLER_BANK 0x1
 
-#define NO_CODE_BANKS 18
 #define LRU_CACHE_LOGIC_DATA_SIZE 10
 //Code Banks
 #define TEXT_CODE_BANK 3
@@ -172,10 +171,6 @@
 
 extern int _noSegments;
 
-#ifndef _MSC_VER
-extern char _BANKRAM01_SIZE__[], _BANKRAM02_SIZE__[], _BANKRAM03_SIZE__[], _BANKRAM04_SIZE__[], _BANKRAM05_SIZE__[], _BANKRAM06_SIZE__[], _BANKRAM07_SIZE__[], _BANKRAM08_SIZE__[], _BANKRAM09_SIZE__[], _BANKRAM0A_SIZE__[], _BANKRAM0B_SIZE__[], _BANKRAM0C_SIZE__[], _BANKRAM0D_SIZE__[], _BANKRAM0E_SIZE__[], _BANKRAM0F_SIZE__[], _BANKRAM10_SIZE__[], _BANKRAM11_SIZE__[], _BANKRAM12_SIZE__[], _BANKRAMFLOOD_SIZE__[];
-#endif // !_MSC_VER
-
 typedef struct {          /* DIR entry structure */
 	byte firstBank;
 	byte noBanks;
@@ -184,14 +179,13 @@ typedef struct {          /* DIR entry structure */
 	byte* start;
 } MemoryArea;
 
-void b10InitDynamicMemory();
 void b10InitZeroPage();
-
-void bInitMemoryMangerInit();
 
 extern void trampoline(); //DOTO: Really should come from helpers but there would be a circular dependency if I included it. Split helpers up to make this possible
 
 #pragma wrapped-call (push, trampoline, MEMORY_MANAGEMENT_BANK)
+byte b10BorrowLoadingBank(void);
+void b10InitDynamicMemory(void);
 /* Return NULL on failure and leave the bank output unchanged. */
 byte* b10TryBankedAlloc(int size, byte* bank);
 byte* b10BankedAlloc(int size, byte* bank);

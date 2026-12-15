@@ -74,8 +74,6 @@ boolean b6GetPictureOperation(unsigned int index, PictureDrawOperation* operatio
 boolean b6SetPictureOperation(unsigned int index, const PictureDrawOperation* operation);
 #pragma wrapped-call (push, trampoline, MEKA_BANK)
 extern void b6InitPictures();
-/* During restore, TRUE means the picture was already cached. Check
- * b6RestoreLoadFailed before using a newly loaded picture. */
 boolean b6LoadPictureFile(int picFileNum);
 void b6ShowPicture();
 void b6DiscardPictureFile(int picFileNum);

@@ -21,92 +21,6 @@ const char B10_OUT_DYNAMIC[] = "Out of dynamic memory. Amount %d\n";
 #pragma bss-name (push, "BANKRAM10")
 byte allocationArray[ALLOCATION_ARRAY_SIZE];
 #pragma bss-name (pop)
-#pragma code-name (push, "RAMINIT")
-void bInitBankedRamInit()
-{
-#define FILE_NAME_LENGTH 13
-#define FLOOD_MESSAGE_LENGTH 30
-	
-	byte previousRamBank = RAM_BANK;
-	
-	int i, j = 0;
-	FILE* fp;
-	char fileName[FILE_NAME_LENGTH];
-	char openFloodFileMessage[FLOOD_MESSAGE_LENGTH];
-
-	unsigned char fileByte;
-	int bankRamSizes[NO_CODE_BANKS] = {
-		(int)_BANKRAM01_SIZE__,
-		(int)_BANKRAM02_SIZE__,
-		(int)_BANKRAM03_SIZE__,
-		(int)_BANKRAM04_SIZE__,
-		(int)_BANKRAM05_SIZE__,
-		(int)_BANKRAM06_SIZE__,
-		(int)_BANKRAM07_SIZE__,
-		(int)_BANKRAM08_SIZE__,
-		(int)_BANKRAM09_SIZE__,
-		(int)_BANKRAM0A_SIZE__,
-		(int)_BANKRAM0B_SIZE__,
-		(int)_BANKRAM0C_SIZE__,
-		(int)_BANKRAM0D_SIZE__,
-		(int)_BANKRAM0E_SIZE__,
-		(int)_BANKRAM0F_SIZE__,
-		(int)_BANKRAM10_SIZE__,
-		(int)_BANKRAM11_SIZE__,
-		(int)_BANKRAM12_SIZE__
-	};
-
-	for (i = 1; i < get_numbanks(); i++) //Don't do bank zero as it as a system bank
-	{
-		RAM_BANK = i;
-		memset(&BANK_RAM[0], 0, BANK_SIZE);
-	}
-	RAM_BANK = previousRamBank;
-
-	for (i = 0; i < NO_CODE_BANKS; i++)
-	{
-		printf("Loading MEKA Resource %d of %d\n", i + 1, NO_CODE_BANKS);
-#ifdef VERBOSE
-		printf("The bank ram size %p is %d\n", i + 1, bankRamSizes[i]);
-#endif // VERBOSE
-
-		if (i < 15)
-		{
-			sprintf(fileName, "agi.cx16.0%x", i + 1);
-		}
-		else
-		{
-			sprintf(fileName, "agi.cx16.%x", i + 1);
-		}
-
-
-#ifdef VERBOSE
-		printf("Loading file %s\n", fileName);
-#endif // VERBOSE
-
-		RAM_BANK = i + 1;
-		if ((fp = fopen(fileName, "rb")) != NULL) {
-
-			if (RAM_BANK < 0xa)
-			{
-				fgetc(fp);
-				fgetc(fp);
-			}
-
-			fread(&BANK_RAM[0], 1, bankRamSizes[i], fp);
-
-			fclose(fp);
-		}
-		else {
-#ifdef VERBOSE
-			printf("Cannot find file");
-#endif // VERBOSE
-		}
-	}
-
-	RAM_BANK = previousRamBank;
-}
-#pragma code-name (pop)
 #pragma code-name (push, "BANKRAM10")
 
 void b10InitSegments(byte segOrder, byte noBanks, int segmentSize, byte noSegments, byte firstBank)
@@ -163,6 +77,23 @@ void b10InitDynamicMemory()
 //{
 //	return _memoryAreas[memoryArea].start - &[ALLOCATION_ARRAY_START_INDEX]
 //}
+
+/* Borrow the last free large slot so restart never evicts a live resource.
+ * The overlay is optional, unlike the normal fatal allocation path. */
+byte b10BorrowLoadingBank(void)
+{
+    byte i = LARGE_NO_SEGMENTS;
+    while (i)
+    {
+        --i;
+        if (!allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i])
+        {
+            allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i] = TRUE;
+            return LARGE_FIRST_BANK + i;
+        }
+    }
+    return 0;
+}
 
 byte* b10TryBankedAlloc(int size, byte* bank)
 {
@@ -277,21 +208,6 @@ boolean b10BankedDealloc(byte* ptr, byte bank)
 	return result;
 }
 
-#pragma code-name (pop);
-#pragma code-name (push, "RAMINIT")
-void bInitMemoryMangerInit()
-{
-	byte previousRamBank = RAM_BANK;
-
-	bInitBankedRamInit();
-
-	RAM_BANK = MEMORY_MANAGEMENT_BANK;
-
-	b10InitDynamicMemory();
-	b10InitZeroPage();
-
-	RAM_BANK = previousRamBank;
-}
 #pragma code-name (pop);
 
 

@@ -120,7 +120,7 @@ jsr b6HandleTimeComponent
 beq @end                                       ; No day rollover → done
 
 @days:
-inc SET_VAR_OFFSET + DAYS_VAR                  ; Day 255 wraps to zero.
+inc SET_VAR_OFFSET + DAYS_VAR                  ; Preserve the donor’s byte wrap.
 
 @end:
 rts

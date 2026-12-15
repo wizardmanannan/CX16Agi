@@ -9,6 +9,8 @@ IRQ_INC = 1
 
 .import _mainLoopCounter
 .import _menuDirty
+.import _b6LoadingFrame, _loadingBank
+.include "loadingScreen/progress/busy.s"
 
 .macro SEND_IRQ_COMMAND command, vSyncToCheck
 sei
@@ -217,6 +219,7 @@ SHOW_OBJ = 8
 CLEAR_OBJ = 9
 SET_BACKGROUND = 10
 HIGHLIGHT_INVENTORY_ROW = 11
+IRQ_CMD_PRESENT_TEXT = 12
 
 
 LAYER_0_1_SPRITES_ENABLE = $71
@@ -238,7 +241,7 @@ lastMainLoopCounter: .byte $FF
 _vSyncCounter: .word $0
 debugVSyncCounter: .word $0
 
-custom_irq_handler: ;For some reason the jmpTableBank seems disused and we are trampoling: TODO FIX as this wastes cycles 
+custom_irq_handler:
 lda RAM_BANK
 sta @previousRamBank 
 
@@ -254,6 +257,8 @@ sta RAM_BANK
 jsr bBSoundHandler
 
 @handleDisplayInputLine:
+lda _loadingScreenInputBlocked
+bne @checkMainLoopCounter
 lda #PARSER_BANK
 sta RAM_BANK
 jsr b7HandleInputLine
@@ -284,13 +289,28 @@ sta RAM_BANK
 jsr bEHandleSpriteUpdates
 
 @sendIrqCommand:
-lda sendIrqCommand
-tax
+lda _loadingScreenDisplayed
+bne @overlay
+lda busyDepth
+beq @dispatchIrqCommand
+lda #4
+sta RAM_BANK
+jsr busyFrame
+bra @dispatchIrqCommand
+@overlay:
+lda _loadingBank
+beq @dispatchIrqCommand
+sta RAM_BANK
+jsr _b6LoadingFrame
 
-lda @jmpTableBank, x
+@dispatchIrqCommand:
+ldx sendIrqCommand
+bne :+
+jmp @vSyncCounter
+:
+lda @jmpTableBank,x
 sta RAM_BANK
 txa
-clc
 asl
 tax
 jmp (@jmpTableIrq,x)
@@ -309,9 +329,14 @@ jmp @resetSetIrqState
 
 @normal:
 lda #LAYER_0_1_SPRITES_ENABLE
+ldy #IRQ_CMD_NORMAL
+bra @setGraphicsVideo
+@prepareGraphics:
+lda #LAYER_0_1_SPRITES_DISABLE
+ldy #IRQ_CMD_BLACKSCREEN
+@setGraphicsVideo:
 sta VERA_dc_video
-lda #IRQ_CMD_NORMAL
-sta currentIrqState
+sty currentIrqState
 
 lda #DISPLAY_SCALE_GRAPHICS
 sta VERA_dc_hscale
@@ -324,13 +349,19 @@ jmp @resetSetIrqState
 
 @normalLdaTileByte:
 lda #TILE_BYTE_2
-TRAMPOLINE #TEXT_BANK, _b3InitLayer1Mapbase
-TRAMPOLINE #GRAPHICS_BANK, _b6InitInput
+jsr _b3InitLayer1Mapbase
+ldy #GRAPHICS_BANK
+sty RAM_BANK
+jsr _b6InitInput
 
 bra @resetSetIrqState
 
 @textOnly:
 lda #LAYER_0_SPRITES_DISABLE_1_ENABLE
+bra @setTextVideo
+@prepareText:
+lda #LAYER_0_1_SPRITES_DISABLE
+@setTextVideo:
 sta VERA_dc_video
 
 ; lda #$FF
@@ -342,6 +373,9 @@ lda #DISPLAY_SCALE_TEXT_V
 sta VERA_dc_vscale
 
 
+lda sendIrqCommand
+cmp #IRQ_CMD_PRESENT_TEXT
+beq @resetSetIrqState
 lda _b3TextModeTileByte
 jsr _b3InitLayer1Mapbase
 lda #TILE_BYTE_2
@@ -360,11 +394,11 @@ CALL_CLEAR
 bra @resetSetIrqState
 
 @showObj:
-TRAMPOLINE #SHOW_OBJ_BANK, b11ShowObjIrqHandler
+jsr b11ShowObjIrqHandler
 bra @resetSetIrqState
 
 @clearObj:
-TRAMPOLINE #SHOW_OBJ_BANK, b11ClearObjIrqHandler
+jsr b11ClearObjIrqHandler
 bra @resetSetIrqState
 
 @setBackground:
@@ -411,9 +445,15 @@ jmp (default_irq_vector)
 .addr @clearObj
 .addr @setBackground
 .addr @highlightInventoryRow
+.addr @textOnly
+.addr @prepareText
+.addr @prepareGraphics
 
 
-@jmpTableBank: .byte $0, $0, TEXT_BANK, $0, TEXT_BANK, $0,$0,$0,$0,$0,GRAPHICS_BANK,OBJECT_BANK ;In order of IRQ_CMDS
+@jmpTableBank: ; Same order as @jmpTableIrq. The IRQ epilogue restores the caller.
+.byte 0, 0, TEXT_BANK, 0, TEXT_BANK, 0, 0, TEXT_BANK
+.byte SHOW_OBJ_BANK, SHOW_OBJ_BANK, GRAPHICS_BANK, OBJECT_BANK
+.byte TEXT_BANK, TEXT_BANK, TEXT_BANK
 @previousRamBank: .byte $0
 
 .endif ; IRQ_INC

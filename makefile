@@ -27,7 +27,7 @@ CONFIG  :=
 
 # Additional C compiler flags and options.
 # Default: none
-CFLAGS  = -O -Wc --disable-opt,OptPush1 -Wc --disable-opt,OptPush2 -Wc --disable-opt,OptPushPop1 -Wc --disable-opt,OptStore1 -Wc --disable-opt,OptStore2 -Wc --disable-opt,OptStore3 -Wc --disable-opt,OptStore4 -Wc --disable-opt,OptStore5 -Wc --disable-opt,OptStackOps -Wc --disable-opt,OptStackPtrOps -Wc --disable-opt,OptGotoSPAdj -Wc --disable-opt,OptUnusedStores -Wc --disable-opt,OptStoreLoad #These wc arguments are required because I have noticed the 3d effect is broken without them. Likely this happens because assembly function calls have arguments reordered
+CFLAGS  = -O -Wc --disable-opt,OptPush1 -Wc --disable-opt,OptPush2 -Wc --disable-opt,OptPushPop1 -Wc --disable-opt,OptStore1 -Wc --disable-opt,OptStore2 -Wc --disable-opt,OptStore3 -Wc --disable-opt,OptStore4 -Wc --disable-opt,OptStore5 $(STACK_OPS_CFLAGS) -Wc --disable-opt,OptStackPtrOps -Wc --disable-opt,OptGotoSPAdj -Wc --disable-opt,OptUnusedStores -Wc --disable-opt,OptStoreLoad #These wc arguments are required because I have noticed the 3d effect is broken without them. Likely this happens because assembly function calls have arguments reordered
 
 # Additional assembler flags and options.
 # Default: none
@@ -151,6 +151,12 @@ else
   CC := cl65
 endif
 
+# Keep the legacy optimization disabled when the compiler exposes it.
+CC65_COMPILER := $(if $(CC65_HOME),$(CC65_HOME)/bin/)cc65
+ifneq ($(filter OptStackOps,$(shell "$(CC65_COMPILER)" --list-opt-steps)),)
+  STACK_OPS_CFLAGS := -Wc --disable-opt,OptStackOps
+endif
+
 # Default emulator commands and options for particular targets.
 # Set EMUCMD to override.
 c64_EMUCMD := $(VICE_HOME)x64 -kernal kernal -VICIIdsize -autoload
@@ -232,6 +238,9 @@ SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.a65)
 # Set OBJECTS to something like 'obj/c64/foo.o obj/c64/bar.o'.
 OBJECTS := $(addsuffix .o,$(basename $(addprefix $(TARGETOBJDIR)/,$(notdir $(SOURCES)))))
 
+# The loader keeps its rendering and banked assets in separate objects.
+OBJECTS += $(TARGETOBJDIR)/loadingScreenVera.o $(TARGETOBJDIR)/loadingScreenAssets.o
+
 # Set DEPENDS to something like 'obj/c64/foo.d obj/c64/bar.d'.
 DEPENDS := $(OBJECTS:.o=.d)
 
@@ -296,6 +305,12 @@ vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/persistence
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -I $(SRCDIR) -o $@ $<
 
+$(TARGETOBJDIR)/loadingScreenVera.o: $(SRCDIR)/loadingScreen/render/vera.s | $(TARGETOBJDIR)
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
+
+$(TARGETOBJDIR)/loadingScreenAssets.o: $(SRCDIR)/loadingScreen/assets.s | $(TARGETOBJDIR)
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
+
 vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
 
 $(TARGETOBJDIR)/%.o: %.s | $(TARGETOBJDIR)
@@ -311,8 +326,8 @@ vpath %.a65 $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
 $(TARGETOBJDIR)/%.o: %.a65 | $(TARGETOBJDIR)
 	$(CC) -O -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
 
-$(PROGRAM): $(CONFIG) $(OBJECTS) $(LIBS)
-	$(CC) -t $(CC65TARGET) $(LDFLAGS)  -o $@ $(patsubst %.cfg,-C %.cfg,$^) -C cx16-bank.cfg --mapfile "/home/alay/CLionProjects/CX16Agi/map.txt"
+$(PROGRAM): $(CONFIG) $(OBJECTS) $(LIBS) cx16-bank.cfg
+	$(CC) -t $(CC65TARGET) $(LDFLAGS)  -o $@ $(patsubst %.cfg,-C %.cfg,$^) --mapfile "$@.map"
 
 test: $(PROGRAM)
 	$(PREEMUCMD)
@@ -323,7 +338,7 @@ clean:
 	$(call RMFILES,$(OBJECTS))
 	$(call RMFILES,$(DEPENDS))
 	$(call RMFILES,$(REMOVES))
-	$(call RMFILES,$(PROGRAM))
+	$(call RMFILES,$(PROGRAM) $(PROGRAM).map)
 
 else # $(words $(TARGETLIST)),1
 
@@ -343,8 +358,75 @@ zap:
 love:
 	@echo "Not war, eh?"
 
-###################################################################
-###  Place your additional targets in the additional Makefiles  ###
-### in the same directory - their names have to end with ".mk"! ###
-###################################################################
+# Release artifacts and the verified runtime bundle.
+RELEASE_BUILD_DIR ?= obj/cx16/release-build
+RELEASE_BUNDLE ?= obj/cx16/release
+RELEASE_BANKS = 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12
+RELEASE_CONFIG ?= cx16-bank.cfg
+RELEASE_MAP ?= $(RELEASE_BUILD_DIR)/agi.cx16.map
+RELEASE_MANIFEST = awk -v banks='$(RELEASE_BANKS)' -f tools/release-manifest.awk "$(RELEASE_CONFIG)" "$(RELEASE_MAP)"
+
+.PHONY: release-build release-bundle package-release-bundle verify-release-bundle
+# Relink all sidecars together while reusing the compiled objects.
+release-build:
+	$(MAKE) -W cx16-bank.cfg all TARGETS=cx16 PROGRAM="$(RELEASE_BUILD_DIR)/agi" \
+		OBJDIR="$(RELEASE_BUILD_DIR)/obj" LDFLAGS="-Ln $(abspath $(RELEASE_BUILD_DIR))/agi.cx16.lbl"
+
+release-bundle: release-build
+	$(MAKE) package-release-bundle
+
+package-release-bundle:
+	@set -eu; \
+	bundle="$(abspath $(RELEASE_BUNDLE))"; \
+	mkdir -p "$$(dirname "$$bundle")"; \
+	work=$$(mktemp -d "$$bundle.XXXXXX"); \
+	cleanup() { \
+		if [ -d "$$work/previous" ] && [ ! -e "$$bundle" ]; then \
+			mv "$$work/previous" "$$bundle" || { echo "Previous bundle retained at $$work/previous" >&2; return 1; }; \
+		fi; \
+		rm -rf "$$work"; \
+	}; \
+	trap cleanup EXIT; trap 'exit 1' HUP INT TERM; \
+	mkdir "$$work/package"; \
+	$(RELEASE_MANIFEST) > "$$work/package/MANIFEST"; \
+	while read -r name size; do \
+		[ "$$name" = CX16-AGI-BUNDLE ] && continue; \
+		image="$(RELEASE_BUILD_DIR)/$$name"; \
+		[ -s "$$image" ] || { echo "Missing or empty release image: $$image" >&2; exit 1; }; \
+		cp "$$image" "$$work/package/$$name"; \
+	done < "$$work/package/MANIFEST"; \
+	$(MAKE) --no-print-directory verify-release-bundle RELEASE_BUNDLE="$$work/package"; \
+	if [ -e "$$bundle" ] || [ -L "$$bundle" ]; then \
+		[ -d "$$bundle" ] && [ ! -L "$$bundle" ]; \
+		mv "$$bundle" "$$work/previous"; \
+	fi; \
+	mv "$$work/package" "$$bundle"
+
+verify-release-bundle:
+	@set -eu; \
+	bundle="$(abspath $(RELEASE_BUNDLE))"; \
+	expected=$$($(RELEASE_MANIFEST)); \
+	printf '%s\n' "$$expected" | cmp -s - "$$bundle/MANIFEST" || { echo "Invalid release MANIFEST" >&2; exit 1; }; \
+	images=MANIFEST; \
+	while read -r name size; do \
+		[ "$$name" = CX16-AGI-BUNDLE ] && continue; \
+		images="$$images $$name"; \
+		image="$$bundle/$$name"; \
+		[ -f "$$image" ] || { echo "Missing release image: $$name" >&2; exit 1; }; \
+		[ "$$(wc -c < "$$image")" -eq "$$size" ] || { echo "Incorrect release image size: $$name" >&2; exit 1; }; \
+		case "$$name" in agi.cx16.0[1-9]) \
+			header=$$(od -An -tx1 -N2 "$$image" | tr -d '[:space:]'); \
+			[ "$$header" = 00a0 ] || { echo "Invalid bank load address: $$name" >&2; exit 1; } ;; \
+		esac; \
+		cmp -s "$$image" "$(RELEASE_BUILD_DIR)/$$name" || { echo "Release image differs from the link: $$name" >&2; exit 1; }; \
+	done < "$$bundle/MANIFEST"; \
+	for entry in "$$bundle"/* "$$bundle"/.[!.]* "$$bundle"/..?*; do \
+		[ -e "$$entry" ] || [ -L "$$entry" ] || continue; \
+		name=$${entry##*/}; found=0; \
+		for expected_name in $$images; do \
+			if [ "$$name" = "$$expected_name" ]; then found=1; break; fi; \
+		done; \
+		[ "$$found" -eq 1 ] || { echo "Unexpected release bundle entry: $$name" >&2; exit 1; }; \
+	done
+
 -include *.mk

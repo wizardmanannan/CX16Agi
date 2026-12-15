@@ -13,14 +13,12 @@ TOTAL_BLOCKS = 2304       ; The number of block MUST be a multiple of 256, so th
 SPRITE_ALLOC_TERMINATOR = $FF  ; Terminator value in allocation table.
 FAST_LOOKUP_SIZE = 130     ; Fast lookup table length for block counts
 
-.segment "ZEROPAGE"                        ; Zero-page variables for speed
-LAST_BLOCK_CHECKED: .byte $0    ; Index of last block checked
-BLOCKS_CHECKED_COUNTER: .word $0 ; Counter to limit search iterations
-BLOCKS_TO_FIND: .byte $0        ; Number of contiguous blocks requested
-CONSECUTIVE_BLOCKS: .byte $0     ; Counter of consecutive free blocks found
+BLOCKS_TO_FIND = sreg2          ; The free path uses sreg2 for its jump after reading the count.
 FIRST_THREE_BYTE_ALLOC_NUMBER = 176 ; Threshold for using 3-byte VRAM addresses
 
-
+; The foreground scan makes no calls, and IRQ handlers leave sreg alone.
+; Both search exits clear this byte for the 32-bit C result.
+SEARCH_PAGES_LEFT = sreg + 1
 
 .segment "BANKRAM0E"
 ZP_WIDTH = ZP_TMP_24 ;Starting from 3 as allocate functions use one tmp ZP
@@ -133,12 +131,8 @@ bDFindFreeVramBlock:
      bra findFirstFreeVRamBlock_occupy ;This code is dynamically turned into NOP if we are not in optimistic mode
 
     ldy BLOCKS_TO_FIND            ; Initialize consecutive counter
-    ldx #$0                        ; Reset X
-    lda #<TOTAL_BLOCKS            ; Low byte of total blocks
-    sta BLOCKS_CHECKED_COUNTER    ; Store search limit low
     lda #>TOTAL_BLOCKS            ; High byte
-    sta BLOCKS_CHECKED_COUNTER + 1 ; Store high
-    stz CONSECUTIVE_BLOCKS        ; Reset consecutive free blocks counter
+    sta SEARCH_PAGES_LEFT
 
 findFirstFreeVRamBlock_highByteLoop:
     ldx #$0                        ; Start at table offset 0
@@ -165,7 +159,7 @@ findFirstFreeVRamBlock_incrementX:
     inc findFreeVRamLowByteLoop + 2
 
 findFirstFreeVRamBlock_highByteCheckLoop:
-    dec BLOCKS_CHECKED_COUNTER + 1 ; Decrement search limit high
+    dec SEARCH_PAGES_LEFT         ; Count page transitions and table restarts
     bmi findFirstFreeVRamBlock_endFail ; Fail if exhausted
     bra findFirstFreeVRamBlock_highByteLoop ; Continue scanning
 
@@ -179,7 +173,6 @@ findFirstFreeVRamBlock_endFail:
 findFirstFreeVRamBlock_handleTerminator:
     ldy BLOCKS_TO_FIND            ; On terminator, restart scanning
     RESET_SPRITE_TABLE_POINTER    ; Reset pointer to table start
-    stz CONSECUTIVE_BLOCKS        ; Reset free counter
     bra findFirstFreeVRamBlock_highByteCheckLoop ; Retry
 
 ; Mark the blocks as occupied and calculate VRAM address

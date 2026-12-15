@@ -17,6 +17,9 @@
 #include "dependencyResolver.h"
 #include "persistence/restore/game.h"
 
+extern void b4BeginBusy(void);
+extern void b4EndBusy(void);
+
 #pragma bss-name (push, "BANKRAM04")
 #define INDEX_CACHE_SIZE 768 
 #define LOGIC_METADATA_SIZE 700
@@ -236,7 +239,9 @@ void b4LoadUnloadDependencies(byte scriptNumber, boolean shouldLoad, boolean for
             b4IsHandlingZeroOrDependencies = TRUE;
         }
 
+        if (shouldLoad) b4BeginBusy();
         b4LoadUnloadResources(scriptNumber, shouldLoad, forceLoadSubDependencies, DEPENDENCY_LOGIC);
+        if (shouldLoad) b4EndBusy();
 
 
         if (scriptNumber == 0)

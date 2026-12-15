@@ -194,7 +194,9 @@ void b6Interpret()
         flag[12] = TRUE;
         b6GameRestored = FALSE;
     }
+    b6UpdateLoadingScreenProgress(100);
     b7PollKeyboard();
+    b6DismissLoadingScreen();
     //if (controlMode == PROGRAM_CONTROL)
     //   dirnOfEgo = var[6];
     //else
@@ -232,7 +234,7 @@ void b6Interpret()
         flag[2] = FALSE;
         var[9] = 0;
 
-        if (!hasEnteredNewRoom)
+        if (!hasEnteredNewRoom && !loadingScreenInputBlocked)
         {
             flag[5] = 0;
         }
@@ -348,6 +350,8 @@ void b6Initialise()
     b6TellMeTheAddressPlease();
     bFInitPaletteManager();
     b1InitControllers();
+    b6DisplayLoadingScreen();
+    b6UpdateLoadingScreenProgress(75);
 }
 
 
@@ -391,6 +395,10 @@ void main()
 #endif // VERBOSE
             b6Interpret();
             mainLoopCounter++;
+            if (loadingScreenInputBlocked && !loadingScreenDisplayed) {
+                b6PresentLoadedFrame(screenMode == AGI_TEXT ? PRESENT_TEXT : NORMAL);
+                flag[5] = FALSE;
+            }
         }
     }
 }
