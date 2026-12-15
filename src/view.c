@@ -719,7 +719,7 @@ void testCollide()
 
 #ifdef TEST_CAN_BE_HERE
 extern boolean b9CanBeHere(ViewTable* localViewtab, byte entryNum);
-extern void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
+extern boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
 extern void b9ResetViewtabs();
 #pragma wrapped-call (push, trampoline, 8)
 extern void b8SetupLineTables();
@@ -2412,6 +2412,7 @@ void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int bCol)
 {
 	int i, j, trans, c, boxWidth;
 	byte calcYCoord;
+	byte operation[7];
 	View localView;
 	Loop localLoop;
 	Cel localCel;
@@ -2425,6 +2426,17 @@ void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int bCol)
 	//printf("x and y are %p, %p, %d, %d. the height is %d %p\n", x, calcYCoord, x, calcYCoord, localCel.height, localCel.height);
 
 	b9CelToVera(&localCel, localLoop.celsBank, b8GetVeraPictureAddress(x, calcYCoord), bCol, BYTES_PER_ROW, x, calcYCoord, pNum, 1);
+	if (!b6PictureReplay)
+	{
+		operation[0] = (byte)vNum;
+		operation[1] = (byte)lNum;
+		operation[2] = (byte)cNum;
+		operation[3] = (byte)x;
+		operation[4] = (byte)y;
+		operation[5] = (byte)pNum;
+		operation[6] = (byte)bCol;
+		b6RecordPictureOperation(B6_PICTURE_OPERATION_ADD_TO_PIC, operation);
+	}
 
 	//TODO: Finish implementing the priority and control line stuff
 //

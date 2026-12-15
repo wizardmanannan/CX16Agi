@@ -137,6 +137,9 @@ void b6NewRoom()
     memsetBanked(b7Directions, 0, 9, STRING_BANK);
     /* rectfill(screen, 0, 20+(22*16), 639, 463, 0); */   /* Clear screen */
     b6SetAndWaitForIrqState(CLEAR);
+	b6PictureOperationCount = 0;
+	b6PictureOperationOverflow = FALSE;
+	b6PictureBaseValid = FALSE;
 
     b4SetLastRoomLoaded(newRoomNum);
 
@@ -365,6 +368,7 @@ void main()
     srand(*((unsigned int*)0xA000)); //Memory starts as random gibberish
 
     loadInitBankAndInitMemory();
+    b6InitPictureHistory();
     RAM_BANK = DEBUG_INIT_BANK;
     b5InitializeDebugging();
 

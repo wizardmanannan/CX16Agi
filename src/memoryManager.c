@@ -143,8 +143,11 @@ void b10InitZeroPage()
 	memset((byte*)FIRST_ZERO_PAGE_ENTRY, 0, NO_ZERO_PAGE_ENTRIES);
 }
 
+extern void b6InvalidatePictureHistory(void);
+
 void b10InitDynamicMemory()
 {
+	b6InvalidatePictureHistory();
 #ifdef __CC65__
 	b10ResetSlots(ALLOCATION_ARRAY_SIZE);
 #else

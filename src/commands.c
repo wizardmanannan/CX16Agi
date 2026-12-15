@@ -61,7 +61,6 @@ extern boolean hasEnteredNewRoom, exitAllLogics;
 extern byte horizon;
 extern int controlMode;
 
-//extern int picFNum;   // Just a debug variable. Delete at some stage!!
 
 int currentLog, agi_bg = 1, agi_fg = 16;
 extern char cursorChar;
@@ -372,10 +371,8 @@ void b2Draw_pic() // 1, 0x80
 
 	b0CGetLoadedPicture(&loadedPicture, pNum);
 
-	//picFNum = pNum;  // Debugging. Delete at some stage!!!
-
-	b11DrawPic(loadedPicture.data, loadedPicture.size, TRUE, pNum);
-	bAResetSpriteMemory(TRUE);
+	if (b11DrawPic(loadedPicture.data, loadedPicture.size, TRUE, pNum))
+		bAResetSpriteMemory(TRUE);
 
 	return;
 }
@@ -403,8 +400,8 @@ void b2Overlay_pic() // 1, 0x80
 
 	b0CGetLoadedPicture(&loadedPicture, pNum);
 
-	b11DrawPic(loadedPicture.data, loadedPicture.size, FALSE, pNum);
-	bAResetSpriteMemory(TRUE);
+	if (b11DrawPic(loadedPicture.data, loadedPicture.size, FALSE, pNum))
+		bAResetSpriteMemory(TRUE);
 
 	return;
 }
@@ -1892,6 +1889,9 @@ byte b4Restart_game() // 0, 0x00
 		//TODO: Blocking	 
 		asm("sei");
 		b6Clear();
+		b6PictureOperationCount = 0;
+		b6PictureOperationOverflow = FALSE;
+		b6PictureBaseValid = FALSE;
 		b4Status_line_off();
 		REENABLE_INTERRUPTS();
 		b6DiscardLogicFile(currentLog);

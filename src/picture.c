@@ -475,6 +475,69 @@ void b11SplitPriority()
 int picFNum = 0;
 boolean showPicCalled = FALSE;
 
+
+#pragma bss-name (push, "BANKRAM0E")
+unsigned int b11PictureLength;
+#pragma bss-name (pop)
+extern unsigned int b11PictureBytesRead;
+#pragma zpsym("b11PictureBytesRead")
+extern byte* b11PictureBufferEnd;
+#pragma zpsym("b11PictureBufferEnd")
+extern boolean b11PictureReadFailed;
+#pragma zpsym("b11PictureReadFailed")
+
+#pragma wrapped-call (push, trampoline, 0x0E)
+static boolean b11ValidatePictureStream(byte* bankedData, unsigned int length, byte bank);
+#pragma wrapped-call (pop)
+#pragma bss-name (push, "BANKRAM0E")
+static BufferStatus* b11ActiveBufferStatus;
+#pragma bss-name (pop)
+
+#pragma code-name (push, "BANKRAM0E")
+static boolean b11RefreshPictureBuffer(BufferStatus* bufferStatus)
+{
+	unsigned int remaining, amount;
+	if (b11PictureBytesRead >= b11PictureLength)
+	{
+		b11PictureReadFailed = TRUE;
+		b11PictureBufferEnd = GOLDEN_RAM_WORK_AREA;
+		return FALSE;
+	}
+	remaining = b11PictureLength - b11PictureBytesRead;
+	amount = remaining > LOCAL_WORK_AREA_SIZE ? LOCAL_WORK_AREA_SIZE : remaining;
+	memCpyBanked(GOLDEN_RAM_WORK_AREA,
+		bufferStatus->bankedData + b11PictureBytesRead, bufferStatus->bank, amount);
+	++bufferStatus->bufferCounter;
+	b11PictureBufferEnd = GOLDEN_RAM_WORK_AREA + amount;
+	return TRUE;
+}
+
+void b11RefillPictureBufferAsm(void)
+{
+	if (!b11RefreshPictureBuffer(b11ActiveBufferStatus))
+		b11PictureReadFailed = TRUE;
+}
+
+static boolean b11ValidatePictureStream(byte* bankedData, unsigned int length, byte bank)
+{
+	extern boolean b11AsmValidatePictureStream(void);
+	BufferStatus bufferStatus;
+	byte** data = PICTURE_DATA_ZP
+
+	bufferStatus.bank = bank;
+	bufferStatus.bankedData = bankedData;
+	bufferStatus.bufferCounter = 0;
+	b11ActiveBufferStatus = &bufferStatus;
+	b11PictureBytesRead = 0;
+	b11PictureLength = length;
+	b11PictureReadFailed = FALSE;
+	b11PictureBufferEnd = GOLDEN_RAM_WORK_AREA;
+	*data = GOLDEN_RAM_WORK_AREA;
+	if (!b11RefreshPictureBuffer(&bufferStatus)) return FALSE;
+	return b11AsmValidatePictureStream();
+}
+#pragma code-name (pop)
+
 /**************************************************************************
 ** drawPic
 **
@@ -483,7 +546,7 @@ boolean showPicCalled = FALSE;
 **  pLen = length of PICTURE data
 **************************************************************************/
 extern boolean disableIrq;
-void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum)
+boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum)
 {
 	unsigned long i;
 	byte action, returnedAction = 0;
@@ -494,6 +557,7 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	BufferStatus localBufferStatus;
 	BufferStatus* bufferStatus = &localBufferStatus;
 	boolean cleanPic = TRUE;
+	byte operation[7] = { 0, 0, 0, 0, 0, 0, 0 };
 
 	picDrawEnabled = FALSE;
 	priDrawEnabled = FALSE;
@@ -505,6 +569,8 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 #endif
 
 	b0CGetLoadedPicture(&loadedPicture, picNum);
+	if (!loadedPicture.loaded || !loadedPicture.size || !loadedPicture.data) return FALSE;
+	*data = GOLDEN_RAM_WORK_AREA;
 
 #ifdef VERBOSE
 	printf("Preparing To Draw %d of size %d\n", picNum, loadedPicture.size);
@@ -610,39 +676,32 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 			}
 			returnedAction = b11PlotBrush(data, bufferStatus); break;
 		default:
-			printf(B11_UNKNOWN_PIC, action);
-			printf(B11_THE_BUFFER_STATUS, bufferStatus->bank, bufferStatus->bankedData, bufferStatus->bufferCounter, picNum);
-			printf(B11_LOADED_PIC, loadedPicture.data, loadedPicture.bank, loadedPicture.size);
-			for (;;);
-			exit(0);
+			REENABLE_INTERRUPTS();
+			return FALSE;
 		}
-
-		//if (picFNum == 3) {
-		//   showPicture();
-		//   if ((readkey() >> 8) == KEY_ESC) closedown();
-		//}
-#ifdef VERBOSE
-		printf(" data %p pLen %d data + pLen %p stillDrawing %d \n", data, pLen, data + pLen, stillDrawing);
-#endif
-	} while ((data < (data + pLen)) && stillDrawing);
+	} while (stillDrawing);
 
 	b11SplitPriority();
 
 	REENABLE_INTERRUPTS(); //Loading screen stays on until showPic command
 
 	showPicCalled = FALSE;
-}
-
-void b6InitPictures()
-{
-	int i;
-	PictureFile loadedPicture;
-	for (i = 0; i < 256; i++) {
-		b0CGetLoadedPicture(&loadedPicture, i);
-		loadedPicture.loaded = FALSE;
-		b0CSetLoadedPicture(&loadedPicture, i);
+	if (!b6PictureReplay)
+	{
+		if (okToClearScreen)
+		{
+			picFNum = picNum;
+			b6PictureOperationCount = 0;
+			b6PictureOperationOverflow = FALSE;
+			b6PictureBaseValid = TRUE;
+		}
+		else
+		{
+			operation[0] = picNum;
+			b6RecordPictureOperation(B6_PICTURE_OPERATION_OVERLAY, operation);
+		}
 	}
-	asm("stp");
+	return TRUE;
 }
 
 #pragma code-name (pop)
@@ -659,6 +718,7 @@ void b6LoadPictureFile(int picFileNum)
 	PictureFile loadedPicture;
 
 	b0CGetLoadedPicture(&loadedPicture, picFileNum);
+	if (loadedPicture.loaded) return;
 
 	b10GetLogicDirectory(&agiFilePosType, &picdir[picFileNum]);
 
@@ -671,6 +731,12 @@ void b6LoadPictureFile(int picFileNum)
 	b6LoadAGIFile(PICTURE, &agiFilePosType, &tempAGI);
 
 
+	/* Validate once before publishing an immutable cache entry. */
+	if (!b11ValidatePictureStream(tempAGI.code, tempAGI.totalSize, tempAGI.codeBank))
+	{
+		b10BankedDealloc(tempAGI.code, tempAGI.codeBank);
+		return;
+	}
 	loadedPicture.size = tempAGI.totalSize;
 
 	loadedPicture.data = tempAGI.code;
@@ -682,6 +748,7 @@ void b6LoadPictureFile(int picFileNum)
 #ifdef VERBOSE
 	printf("Loaded Picture %d, data %p, bank %d, loaded %d\n", loadedPicture.size, loadedPicture.data, loadedPicture.bank, loadedPicture.loaded);
 #endif // VERBOSE
+
 }
 
 void b6DiscardPictureFile(int picFileNum)

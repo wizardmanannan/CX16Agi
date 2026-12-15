@@ -76,6 +76,11 @@ ZP_TMP_41: .word $0
 ZP_TMP_42: .word $0
 ZP_TMP_43: .word $0
 
+; Picture validation and VIEW metadata processing use this scratch at different times.
+.exportzp _b11PictureBytesRead := ZP_TMP_33
+.exportzp _b11PictureBufferEnd := ZP_TMP_34
+.exportzp _b11PictureReadFailed := ZP_TMP_35
+
 .segment "CODE"
 
 
