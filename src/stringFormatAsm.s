@@ -14,7 +14,7 @@
 .import _b5GetLogicFile, _var, _currentLog
 .global _trampoline
 .import _b7String, _b7WordText, _numInputWords, _bDObjects, _bDNumObjects
-.importzp ptr1, ptr2, ptr4, tmp4, sp
+.importzp ptr1, ptr4, tmp4, sp
 .import incsp6, pushax
 .export _expandFormatCodes, _formatIndex, _formatTextBank
 
@@ -61,24 +61,8 @@ formatCursorsHi:        .res 8
 .segment "CODE"
 
 ; ---------------------------------------------------------------------
-; char formatPeek(void)
-; {
-;     set_bank(formatBank);          // sta $00
-;     ptr1 = formatCursor;           // lda/sta ptr1
-;     return *ptr1;                  // lda (ptr1)
-; }
-; ---------------------------------------------------------------------
-formatPeek:
-        lda formatBank              ; A = formatBank
-        sta $00                     ; set_bank(formatBank)
-        lda formatCursor            ; A = formatCursor.lo
-        sta ptr1                    ; ptr1.lo = A
-        lda formatCursor+1          ; A = formatCursor.hi
-        sta ptr1+1                  ; ptr1.hi = A
-        lda (ptr1)                  ; A = *ptr1
-        rts
-
-; ---------------------------------------------------------------------
+; formatScan maps the source for the entire token or escape. A buffer
+; flush restores that mapping before parsing continues.
 ; void formatNext(void)
 ; {
 ;     formatCursor++;
@@ -171,12 +155,8 @@ _expandFormatCodes:
         ; *destination = 0;
         lda _formatDestinationBank
         sta $00
-        lda _formatDestination
-        sta ptr2
-        lda _formatDestination+1
-        sta ptr2+1
         lda #0
-        sta (ptr2)                  ; *destination = '\0'
+        sta (_formatDestination)                  ; *destination = '\0'
 
         lda formatPreviousBank
         sta $00                     ; restore caller's bank
@@ -201,14 +181,10 @@ formatFlush:
         pha                         ; save current bank
         lda _formatDestinationBank
         sta $00                     ; set_bank(destinationBank)
-        lda _formatDestination
-        sta ptr2
-        lda _formatDestination+1
-        sta ptr2+1
         dey                         ; Y = buffered - 1
 @copy:
         lda _formatBuffer,y         ; A = buffer[Y]
-        sta (ptr2),y                ; destination[Y] = A
+        sta (_formatDestination),y                ; destination[Y] = A
         dey
         bpl @copy                   ; while (Y >= 0)
         clc
@@ -262,17 +238,13 @@ formatScan:
 
 :       lda formatBank
         sta $00                     ; set_bank(bank)
-        lda formatCursor
-        sta ptr1
-        lda formatCursor+1
-        sta ptr1+1
         ldx _formatBuffered         ; X = buffered (index into buffer)
-        ldy #0                      ; Y = offset from ptr1
+        ldy #0                      ; Y = offset from formatCursor
         jsr formatBeginRun          ; compute how far we may copy
 
-; while ((c = ptr1[Y]) != 0 && c != '%' && c != '\\' && X < runLimit)
+; while ((c = formatCursor[Y]) != 0 && c != '%' && c != '\\' && X < runLimit)
 formatLiteral:
-        lda (ptr1),y                ; c = ptr1[Y]
+        lda (formatCursor),y        ; c = formatCursor[Y]
         beq formatLiteralEnd        ; if (c == 0) end of string
         cmp #$25                    ; '%'
         beq formatLiteralToken
@@ -282,7 +254,7 @@ formatLiteral:
         inx                         ; X++
         iny                         ; Y++
         bne :+
-        inc ptr1+1                  ; handle 16-bit pointer wrap
+        inc formatCursor+1          ; handle 16-bit pointer wrap
 :       cpx formatRunLimit
         bne formatLiteral           ; while (X < runLimit)
         jsr formatEndRun            ; commit the run (update remaining)
@@ -315,15 +287,13 @@ formatLiteralEscape:
 formatSaveLiteral:
         jsr formatEndRun
 formatSaveCursor:
-        ; cursor = ptr1 + Y
         tya
         clc
-        adc ptr1
+        adc formatCursor
         sta formatCursor
-        lda ptr1+1
-        adc #0
-        sta formatCursor+1
-        rts
+        bcc :+
+        inc formatCursor+1
+:       rts
 
 ; ---------------------------------------------------------------------
 ; void formatBeginRun(void)   // X = current buffered count
@@ -390,7 +360,7 @@ formatEndRun:
 ; ---------------------------------------------------------------------
 formatEscape:
         jsr formatNext              ; cursor++
-        jsr formatPeek              ; A = *cursor
+        lda (formatCursor)              ; A = *cursor
         bne :+
         lda #$5c                    ; '\\'
         jsr formatAppend            ; append('\\')
@@ -413,7 +383,7 @@ formatEscape:
 ; ---------------------------------------------------------------------
 formatToken:
         jsr formatNext              ; cursor++
-        jsr formatPeek
+        lda (formatCursor)
         bne :+
         lda #$25                    ; '%'
         jsr formatAppend            ; lone '%' at end
@@ -425,7 +395,7 @@ formatToken:
 
 ; while (isdigit(*cursor))
 formatParseIndex:
-        jsr formatPeek
+        lda (formatCursor)
         cmp #$30                    ; '0'
         jcc formatIndexDone
         cmp #$3a                    ; '9'+1
@@ -472,7 +442,7 @@ formatIndexDone:
         inc formatHasWidth          ; hasWidth = 1
         jsr formatNext
 formatParseWidth:
-        jsr formatPeek
+        lda (formatCursor)
         cmp #$30
         jcc formatNumber
         cmp #$3a
@@ -551,22 +521,18 @@ formatCopyText:
         rts
 :       lda _formatTextBank
         sta $00                     ; set_bank(textBank)
-        lda _formatText
-        sta ptr1
-        lda _formatText+1
-        sta ptr1+1
         ldx _formatBuffered
         ldy #0
         jsr formatBeginRun
 
 formatCopyLiteral:
-        lda (ptr1),y
+        lda (_formatText),y
         beq formatCopyLiteralEnd
         sta _formatBuffer,x
         inx
         iny
         bne :+
-        inc ptr1+1
+        inc _formatText+1
 :       cpx formatRunLimit
         bne formatCopyLiteral
         jsr formatEndRun
