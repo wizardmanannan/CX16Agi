@@ -93,6 +93,8 @@ static boolean b6TransferSaveLogicEntries(SaveStream* stream);
 boolean b6TransferSavePictureControls(SaveStream* stream);
 #pragma wrapped-call (pop)
 
+boolean __fastcall__ b6PictureSeen(byte picture, byte* seen);
+
 boolean b6TransferSaveExtended(register SaveStream* stream)
 {
 	byte byteValue;
@@ -104,19 +106,32 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 	byteValue = b6PictureOperationCount;
 	if (!b6TransferSaveByte(stream, &byteValue)) return FALSE;
 	stream->pictureOperationCount = byteValue;
-	if (!stream->writing)
+	if (!stream->writing && stream->apply) b6PictureOperationCount = byteValue;
+	if (!stream->writing && byteValue)
 	{
-		register byte operationIndex;
-		PictureDrawOperation operation;
-		if (stream->apply) b6PictureOperationCount = byteValue;
-		for (operationIndex = 0; operationIndex < byteValue; ++operationIndex)
+		byte operationIndex = 0;
+		byte seen[32] = {0};
+		PictureDrawOperation rows[4];
+		if (stream->pictureBaseValid) b6PictureSeen((byte)stream->picture, seen);
+		do
 		{
-			if (!b6TransferSaveData(stream, (byte*)&operation, sizeof(operation), 0, FALSE, TRUE)) return FALSE;
-			if (!b6ValidateRestorePictureOperation(&operation, !stream->apply)) return FALSE;
-			if (stream->apply && !b6SetPictureOperation(operationIndex, &operation)) return FALSE;
-		}
+			byte batch = byteValue > 4 ? 4 : byteValue;
+			PictureDrawOperation* row = rows;
+			if (!b6TransferSaveData(stream, (byte*)rows, batch * sizeof(*row), 0, FALSE, TRUE)) return FALSE;
+			byteValue -= batch;
+			do
+			{
+				/* Only overlay lookup depends solely on the picture ID. A failed
+				 * probe ends the traversal before its bit can be reused. */
+				if ((row->type != B6_PICTURE_OPERATION_OVERLAY || !b6PictureSeen(row->arguments[0], seen)) &&
+					!b6ValidateRestorePictureOperation(row, !stream->apply)) return FALSE;
+				if (stream->apply && !b6SetPictureOperation(operationIndex, row)) return FALSE;
+				++operationIndex;
+				++row;
+			} while (--batch);
+		} while (byteValue);
 	}
-	else if (!b6WriteSavePictureOperations(stream)) return FALSE;
+	else if (stream->writing && !b6WriteSavePictureOperations(stream)) return FALSE;
 	if (!b6TransferBankedSaveData(stream, b6RandomNumbers, NO_RANDOM_NUMBERS, RANDOM_BANK,
 		TRUE, stream->apply)) return FALSE;
 	byteValue = b6RandomCounter;
