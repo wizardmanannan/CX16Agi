@@ -80,9 +80,14 @@ MACPTR = $FF44
 ; length. The caller owns CHKIN/CLRCHN. Return READST (or $ff on a bad
 ; count) so the caller can distinguish a short EOF from a device error.
 .segment "CODE"
-.export readBankSpan
+.export readBankSpan, readSaveBankSpan
+.importzp tmp1
+readBankSpan:
+    ldy #0
+readSaveBankSpan:
+    sty tmp1
 ; R49 may defer EOI until the next block. Keep the actual remaining count.
-.proc readBankSpan
+.proc transferSpan
     lda $00
     pha
     stx $00
@@ -92,7 +97,12 @@ next:
     ; A zero request permits up to 512 bytes, possibly past the buffer.
     lda ptr1
     ldx ptr1+1
-    beq :+
+    bne full
+    sec
+    sbc tmp1                    ; Save reads leave the final byte for R49 EOI.
+    beq byteRead
+    bra :+
+full:
     lda #255
 :
     ldx ptr2
@@ -104,6 +114,12 @@ next:
     bne failed
     txa
     beq empty
+    adc ptr2                    ; MACPTR clears carry when supported.
+    sta ptr2
+    bcc :+
+    inc ptr2+1
+:
+    txa
     eor #$ff
     sec
     adc ptr1
@@ -112,13 +128,6 @@ next:
     sbc #0
     bcc failed
     sta ptr1+1
-    txa
-    clc
-    adc ptr2
-    sta ptr2
-    bcc :+
-    inc ptr2+1
-:
     jsr READST
     bne status
     lda ptr1
