@@ -61,7 +61,7 @@
     lda tmp4
     beq @banked_tail
 @banked_page:
-    .repeat 2
+    .repeat 4
         lda tmp2
         sta RAM_BANK
         lda (ptr1),y
@@ -90,37 +90,82 @@
     rts
 .endproc
 
-; The transfer arguments stay on the stack until copy_prepared returns.
-; Hash the destination with its bank still mapped, even across a split.
+; X indexes the resident CRC tables. Banked copies need X for the
+; destination bank and must scrub VIEW pointers before hashing instead.
+.import crcLow, crcHigh
+.macro copyFoldByte
+    lda (ptr1),y
+    sta (ptr2),y
+    eor tmp2
+    tax
+    lda crcHigh,x
+    eor tmp1
+    sta tmp2
+    lda crcLow,x
+    sta tmp1
+    iny
+.endmacro
 .proc copy_bank_chunk_digest
     lda RAM_BANK
     pha
+    lda sreg
+    pha
+    lda tmp1
+    pha
+    lda (c_sp)
+    bne @banked
+    ; Resident input can be hashed directly from A at the store.
+    sty RAM_BANK
+    jsr @load
+    txa
+    sta sreg
+    beq @partial
+    ; Y wraps to zero on full pages. Enter the same loop partway
+    ; through for the tail so the final group ends at tmp4.
+    stz tmp4
+@four:
+    copyFoldByte
+@three:
+    copyFoldByte
+@pair:
+    copyFoldByte
+@last:
+    copyFoldByte
+    cpy tmp4
+    bne @four
+    tya
+    bne @store
+    inc ptr1+1
+    inc ptr2+1
+    dec sreg
+    bne @four
+@partial:
+    lda tmp3
+    sta tmp4
+    beq @store
+    and #3
+    beq @four
+    cmp #2
+    beq @pair
+    bcc @last
+    bra @three
+@banked:
     lda ptr2+1
     pha
     phx
-    lda (c_sp)                  ; banked
-    beq @linear
     phy
     ldy #1                      ; source bank
     lda (c_sp),y
     sta tmp2
     ply
     jsr copy_between_banks
-    bra @digest
-@linear:
-    sty RAM_BANK
-    jsr copy_snapshot_linear
-@digest:
+
     plx                         ; Full pages copied.
     pla
     sta ptr2+1                 ; CRC begins at the original snapshot address.
     lda ptr1
     pha
     lda ptr1+1
-    pha
-    lda sreg
-    pha
-    lda tmp1
     pha
     lda tmp3
     sta tmp4                    ; Preserve the tail even with the scalar CRC's tmp3 scratch.
@@ -148,20 +193,19 @@
     bne @row
     plx
 @hash:
-    ldy #19
-    lda (ptr4),y
-    sta tmp1
-    iny
-    lda (ptr4),y
-    sta tmp2
-    ldy #0
+    jsr @load
     cpx #0
     beq @tail
     jsr crcPages
 @tail:
     ldx tmp4
-    beq @store
+    beq @restore
     jsr crcSpan
+@restore:
+    pla
+    sta ptr1+1
+    pla
+    sta ptr1
 @store:
     ldy #19
     lda tmp1
@@ -174,15 +218,20 @@
     sta tmp1
     pla
     sta sreg
-    pla
-    sta ptr1+1
-    pla
-    sta ptr1
     lda #SNAPSHOT_COPY_DIGEST
     sta tmp2
     pla
     sta RAM_BANK
     ldy tmp4
+    rts
+@load:
+    ldy #19
+    lda (ptr4),y
+    sta tmp1
+    iny
+    lda (ptr4),y
+    sta tmp2
+    ldy #0
     rts
 .endproc
 

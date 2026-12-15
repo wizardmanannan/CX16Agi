@@ -1,4 +1,5 @@
 .segment "CODE"
+.export crcLow, crcHigh
 
 ; A carries the high byte. Alternate the low byte between tmp1 and tmp2.
 ; Leave Z set by INY so a full page needs no endpoint comparison.
