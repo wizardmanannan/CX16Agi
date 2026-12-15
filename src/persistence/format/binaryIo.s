@@ -1,6 +1,6 @@
 ; Compose the MEKS format routines in link order.
 .setcpu "65C02"
-.include "../../x16.inc"
+.include "../../x16.s"
 
 .export crcPages, crcSpan, _b6SaveCrc16Bytes, _b6SaveDirectoryHasResource
 .export _b6TransferSaveByte, _b6TransferSaveWord

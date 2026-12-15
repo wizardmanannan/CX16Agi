@@ -15,6 +15,9 @@
     rts
 .endproc
 
+; Private banked mode for a complete pointer-bearing table in span one.
+VIEW_WRITE = 2
+
 ; Only the fixed game tables are guaranteed disjoint from the snapshot.
 ; Only apply may write to live tables. Inspection retains its verified skip.
 .proc _b6TransferBankedSaveData
@@ -90,6 +93,13 @@ layout:
     lda ptr3
     beq disjoint
 copyStaged:
+    lda (c_sp)
+    cmp #VIEW_WRITE
+    bne :+
+    ldx #viewRow
+    lda #0
+    jmp stageRows
+:
     lda #1
 staged:
     jmp _b6TransferStagedSaveData
@@ -139,6 +149,15 @@ bounds:
     sbc tmp2
     bcc copyStaged
 
+    lda (c_sp)
+    cmp #VIEW_WRITE
+    bne :+
+    lda tmp1
+    cmp #<(FIRST_SIZE+1)
+    lda tmp2
+    sbc #>(FIRST_SIZE+1)
+    bcs copyStaged
+:
     ; Commit the new position, then run the reader with its scratch prepared.
     iny
     lda tmp1

@@ -1,5 +1,5 @@
-.include "x16.inc"
-.include "x16.inc"
+.include "x16.s"
+.include "x16.s"
 
 .ifndef  VIEW_INC
 VIEW_INC = 1
