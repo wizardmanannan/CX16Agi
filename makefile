@@ -218,6 +218,7 @@ SOURCES += $(wildcard $(SRCDIR)/*.C)
 SOURCES += $(SRCDIR)/main.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
 SOURCES += $(SRCDIR)/load/volume/stagedRead.s
+SOURCES += $(SRCDIR)/bankAlloc.s $(SRCDIR)/bankedCopy.s
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
