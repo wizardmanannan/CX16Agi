@@ -26,4 +26,5 @@
 #include "restore/stateValidation.h"
 #include "format/payload.h"
 #include "format/files.h"
+#include "restore/gameImpl.h"
 #include "save/gameImpl.h"

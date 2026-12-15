@@ -86,6 +86,9 @@ static boolean b6ValidateSaveFile(const char* path)
 /* The reader's span loop runs in this bank and its stdio call runs in resident code. */
 boolean b6ReadSavePayload(unsigned int payloadSize, unsigned int expectedChecksum, FILE* file);
 
+/* Only this stream may reuse the disk CRC. Snapshot writers clear the pointer. */
+SaveStream* volatile b6CrcVerifiedStream;
+
 static byte b6InspectSaveFile(const char* path, byte validateContents)
 {
 	FILE* file;
@@ -116,7 +119,11 @@ static byte b6InspectSaveFile(const char* path, byte validateContents)
 		validate_get_u16(header + 14) != b6SaveGameDirectoryChecksum()) goto readDone;
 	b6InitSnapshotReader(payloadSize, &stream);
 	checksum = validate_get_u16(header + 20);
-	if (b6ReadSavePayload(payloadSize, checksum, file) && fgetc(file) == EOF) status = SAVE_VALID;
+	if (b6ReadSavePayload(payloadSize, checksum, file) && fgetc(file) == EOF)
+	{
+		b6CrcVerifiedStream = &stream;
+		status = SAVE_VALID;
+	}
 
 readDone:
 #ifdef __CC65__
@@ -126,19 +133,25 @@ readDone:
 #endif
 close:
 	if (ferror(file)) status = SAVE_UNREADABLE;
-	if (fclose(file) != 0) return SAVE_UNREADABLE;
-	if (status != SAVE_VALID || validateContents == SAVE_VERIFY_BYTES) return status;
+	if (fclose(file) != 0) status = SAVE_UNREADABLE;
+	if (status != SAVE_VALID || validateContents == SAVE_VERIFY_BYTES)
+	{
+		b6CrcVerifiedStream = NULL;
+		return status;
+	}
 
 	b6ResourceLoadStatus = B6_RESOURCE_LOAD_OK;
-	if (!b6TransferSavePayload(&stream, objectCount) || stream.checksum != checksum ||
-		!b6ValidateSaveDomains(objectCount, &stream))
+	if (b6CrcVerifiedStream != &stream || !b6TransferSavePayload(&stream, objectCount) ||
+		!b6ValidateSaveDomains(objectCount, &stream) || b6CrcVerifiedStream != &stream)
 	{
+		b6CrcVerifiedStream = NULL;
 		if (b6ResourceLoadStatus == B6_RESOURCE_LOAD_MISSING_VOLUME ||
 			b6ResourceLoadStatus == B6_RESOURCE_LOAD_READ_ERROR ||
 			b6ResourceLoadStatus == B6_RESOURCE_LOAD_NO_MEMORY ||
 			b6ResourceLoadStatus == B6_RESOURCE_LOAD_CAPACITY_LIMIT) return SAVE_UNREADABLE;
 		return SAVE_INVALID;
 	}
+	b6CrcVerifiedStream = NULL;
 	saveSnapshotSize = payloadSize;
 	return SAVE_VALID;
 }

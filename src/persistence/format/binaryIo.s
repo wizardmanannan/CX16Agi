@@ -12,6 +12,7 @@
 ; Private fastcall header read: A/X in and out, Y and ptr1 scratch.
 .export _validate_get_u16 := ldaxi
 
+.import _b6CrcVerifiedStream
 .import popax, return0
 .import popa, mulax5, tosaddax, incsp3
 .import _fgetc, _fputc, _b6SaveSnapshotWrite, _trampoline

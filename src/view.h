@@ -71,7 +71,7 @@ extern void bAInitViews();
 extern void bAInitObjects();
 extern void bAWander(ViewTable* localViewTab, byte entryNum);
 extern void bBUpdateObj(int entryNum);
-extern void bAResetViews();
+extern void bAResetViews(boolean fullReset);
 #pragma wrapped-call (pop)
 
 #pragma wrapped-call (push, trampoline, VIEW_CODE_BANK_3)

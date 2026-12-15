@@ -10,6 +10,7 @@
 ** (c) Lance Ewing, 1998.
 ***************************************************************************/
 #include "general.h"
+#include "persistence/restore/game.h"
 #include "timer.h"
 #include "agifiles.h"
 #include "logic.h"
@@ -188,6 +189,11 @@ void b6Interpret()
     LOGICEntry logicEntry;
     flag[2] = FALSE;   //The player has issued a command line
     flag[4] = FALSE;   //The 'said' command has accepted the input
+    if (b6GameRestored)
+    {
+        flag[12] = TRUE;
+        b6GameRestored = FALSE;
+    }
     b7PollKeyboard();
     //if (controlMode == PROGRAM_CONTROL)
     //   dirnOfEgo = var[6];

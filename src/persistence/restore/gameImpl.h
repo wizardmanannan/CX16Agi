@@ -1,0 +1,230 @@
+extern byte* var;
+extern boolean* flag;
+extern int newRoomNum;
+extern boolean hasEnteredNewRoom;
+extern boolean exitAllLogics;
+extern int picFNum;
+extern boolean b6PictureReplay;
+
+static byte b6GetRestoreView(ViewTable* view, byte index)
+{
+	getViewTab(view, index);
+	return view->numberOfLoops || (view->flags & (DRAWN | ANIMATED));
+}
+#pragma wrapped-call (push, trampoline, GRAPHICS_BANK)
+extern void b6Clear(void);
+#pragma wrapped-call (pop)
+#pragma wrapped-call (push, trampoline, PICTURE_HISTORY_CODE_BANK)
+static void b6ReplayRestorePicture(byte pictureNumber, boolean clear);
+#pragma wrapped-call (pop)
+
+#pragma code-name (push, "BANKRAM01")
+static void b6ReplayRestorePicture(byte pictureNumber, boolean clear)
+{
+	PictureFile picture;
+	boolean wasLoaded = b6LoadPictureFile(pictureNumber);
+	if (b6RestoreLoadFailed) return;
+	b0CGetLoadedPicture(&picture, pictureNumber);
+	if (!b11DrawPic(picture.data, picture.size, clear, pictureNumber))
+	{
+		b6RestoreLoadFailed = TRUE;
+		if (!wasLoaded) b6DiscardPictureFile(pictureNumber);
+		return;
+	}
+	if (!wasLoaded) b6DiscardPictureFile(pictureNumber);
+}
+#pragma code-name (pop)
+
+#pragma code-name (push, "CODE")
+static boolean b6ApplySaveTransaction(void)
+{
+	byte previousRoom = var[0], previousRoomLoaded;
+	byte targetRoom;
+	SaveStream stream;
+	PictureDrawOperation rows[PICTURE_REPLAY_BATCH], *operation;
+	byte left = 0;
+	ViewTable savedView;
+	View loadedView;
+	boolean resetPending = TRUE;
+	unsigned int i;
+
+	b6SaveSnapshotRead(&targetRoom, 0, 1);
+	if (previousRoom != targetRoom)
+	{
+		b6DiscardLogicFile(previousRoom);
+		previousRoomLoaded = b4GetLastRoomLoaded();
+		if (previousRoomLoaded > 0) b4LoadUnloadDependencies(previousRoomLoaded, FALSE, FALSE);
+	}
+	bAResetViews(TRUE);
+	b6InitSnapshotReader(saveSnapshotSize, &stream);
+	stream.apply = TRUE;
+	if (!b6TransferSavePayload(&stream, (unsigned int)bDGetNumObjects()) || stream.position != stream.bufferSize)
+		goto failed;
+	newRoomNum = var[0];
+	hasEnteredNewRoom = FALSE;
+	exitAllLogics = FALSE;
+	b4SetLastRoomLoaded(var[0]);
+	if (previousRoom != var[0])
+	{
+		b4LoadUnloadDependencies(var[0], TRUE, FALSE);
+		if (b6RestoreLoadFailed) goto failed;
+	}
+
+	b6PictureReplay = TRUE;
+	if (b6PictureBaseValid)
+	{
+		b6ReplayRestorePicture((byte)picFNum, TRUE);
+		if (b6RestoreLoadFailed) goto failed;
+	}
+	else b6Clear();
+	for (i = 0; i < b6PictureOperationCount; ++i)
+	{
+		if (!left)
+		{
+			left = b6ReadPictureBatch((byte)i, rows);
+			if (!left)
+			{
+				b6RestoreLoadFailed = TRUE;
+				goto failed;
+			}
+			operation = rows;
+		}
+		if (operation->type == B6_PICTURE_OPERATION_OVERLAY)
+		{
+			b6ReplayRestorePicture(operation->arguments[0], FALSE);
+			if (b6RestoreLoadFailed) goto failed;
+			resetPending = TRUE;
+		}
+		else
+		{
+			/* Consecutive overlays share a single sprite reset. */
+			if (resetPending) bAResetSpriteMemory(TRUE);
+			resetPending = FALSE;
+			b9LoadViewFile(operation->arguments[0]);
+			if (b6RestoreLoadFailed) goto failed;
+			b9AddToPic(operation->arguments[0], operation->arguments[1], operation->arguments[2],
+				operation->arguments[3], operation->arguments[4], operation->arguments[5], operation->arguments[6]);
+			if (b6RestoreLoadFailed) goto failed;
+		}
+		++operation;
+		--left;
+	}
+	if (resetPending) bAResetSpriteMemory(TRUE);
+	b6PictureReplay = FALSE;
+	if (stream.pictureShown) b6ShowPicture();
+
+	for (i = 0; i < VIEW_TABLE_SIZE; ++i)
+	{
+		if (b6GetRestoreView(&savedView, (byte)i))
+		{
+			b9LoadViewFile(savedView.currentView);
+			if (b6RestoreLoadFailed) goto failed;
+			/* SetLoop already binds the selected cel and both live pointers. */
+			getLoadedView(&loadedView, savedView.currentView);
+			savedView.numberOfLoops = loadedView.numberOfLoops;
+			b9SetLoop(&savedView, (byte)i, savedView.currentLoop);
+			if (b6RestoreLoadFailed) goto failed;
+			setViewTab(&savedView, (byte)i);
+		}
+	}
+	flag[12] = TRUE;
+	b6GameRestored = TRUE;
+	return TRUE;
+
+failed:
+	b6PictureReplay = FALSE;
+	return FALSE;
+}
+
+static boolean b6WriteRollbackSnapshot(const char* path)
+{
+	int objectCountValue = bDGetNumObjects();
+	if (objectCountValue < 0 || objectCountValue > MAX_OBJECTS || b6PictureOperationOverflow ||
+		!b6PictureHistoryIsCurrent()) return FALSE;
+	return b6CaptureSaveSnapshot(path, (byte)objectCountValue);
+}
+
+static void b6FatalRestoreRecoveryFailure(void)
+{
+	b6RestoreLoadActive = FALSE;
+	b6RestoreLoadFailed = FALSE;
+	puts("Restore recovery failed.");
+	exit(1);
+}
+
+boolean b6RestoreGame(void)
+{
+	byte rollback, previousTimerEnabled;
+	boolean candidateApplied, rollbackApplied;
+	const char *writePath, *readPath = NULL;
+	boolean previousHasEnteredNewRoom, previousExitAllLogics, previousGameRestored;
+	boolean previousPictureReplay, previousFlag12;
+	int previousNewRoomNum;
+	byte probes[32] = {0};
+
+	b6RestoreLoadActive = FALSE;
+	b6RestoreLoadFailed = FALSE;
+	rollback = b6InspectSaveFile(SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME), TRUE);
+	if (rollback == SAVE_UNREADABLE) goto noMutation;
+	if (rollback == SAVE_INVALID && remove(SAVE_ROLLBACK_FILE_NAME) != 0) goto noMutation;
+	/* A surviving rollback belongs to an earlier session. Preserve it until
+	   success, and always recover this transaction from its own live state. */
+	writePath = rollback == SAVE_VALID ? SAVE_TEMP_FILE_NAME : SAVE_ROLLBACK_FILE_NAME;
+	pictureProbes = probes;
+	if (!b6WriteRollbackSnapshot(writePath)) goto noMutation;
+	readPath = rollback == SAVE_VALID ? SAVE_READ_PATH(SAVE_TEMP_FILE_NAME) : SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME);
+	if (!b6ValidateSaveFile(readPath)) goto noMutation;
+	if (!b6ValidateSave()) goto noMutation;
+	pictureProbes = NULL;
+
+	previousNewRoomNum = newRoomNum;
+	previousHasEnteredNewRoom = hasEnteredNewRoom;
+	previousExitAllLogics = exitAllLogics;
+	previousGameRestored = b6GameRestored;
+	previousPictureReplay = b6PictureReplay;
+	previousFlag12 = flag[12];
+	previousTimerEnabled = timerEnabled;
+	/* Publish the clock variables and phase together, including on rollback. */
+	timerEnabled = FALSE;
+
+	b6RestoreLoadActive = TRUE;
+	b6RestoreLoadFailed = FALSE;
+	candidateApplied = b6ApplySaveTransaction();
+	if (candidateApplied && !b6RestoreLoadFailed)
+	{
+		b6RestoreLoadActive = FALSE;
+		b6RestoreLoadFailed = FALSE;
+		bBStopSound();
+		timerEnabled = previousTimerEnabled;
+		if (rollback == SAVE_VALID) (void)remove(SAVE_TEMP_FILE_NAME);
+		(void)remove(SAVE_ROLLBACK_FILE_NAME);
+		return TRUE;
+	}
+
+	b6RestoreLoadFailed = FALSE;
+	rollbackApplied = b6ValidateSaveFile(readPath) && b6ApplySaveTransaction() &&
+		!b6RestoreLoadFailed;
+	b6RestoreLoadActive = FALSE;
+	b6RestoreLoadFailed = FALSE;
+	if (rollbackApplied)
+	{
+		newRoomNum = previousNewRoomNum;
+		hasEnteredNewRoom = previousHasEnteredNewRoom;
+		exitAllLogics = previousExitAllLogics;
+		b6GameRestored = previousGameRestored;
+		b6PictureReplay = previousPictureReplay;
+		flag[12] = previousFlag12;
+	}
+	timerEnabled = previousTimerEnabled;
+	if (!rollbackApplied) b6FatalRestoreRecoveryFailure();
+	(void)remove(writePath);
+	return FALSE;
+
+noMutation:
+	pictureProbes = NULL;
+	b6RestoreLoadActive = FALSE;
+	b6RestoreLoadFailed = FALSE;
+	if (readPath) (void)remove(writePath);
+	return FALSE;
+}
+#pragma code-name (pop)

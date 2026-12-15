@@ -1,4 +1,5 @@
-.segment "CODE"
+.segment "LOWCODE"
+.export crcLow, crcHigh
 
 ; A carries the high byte. Alternate the low byte between tmp1 and tmp2.
 ; Leave Z set by INY so a full page needs no endpoint comparison.
@@ -69,9 +70,8 @@ crcDone:
 
 ; The input can occupy any RAM bank, so both table halves stay resident.
 .pushseg
-; LOWCODE follows the short startup stub. Both tables start near the
-; beginning of a page without padding, limiting absolute,X crossings.
-.segment "LOWCODE"
+; The directory helpers and CRC loops fill the first partial page after
+; STARTUP. Keep both tables near page starts without any alignment fill.
 
 .macro emitCrcTable byteShift
     .local remainder

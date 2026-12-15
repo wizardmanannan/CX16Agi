@@ -139,8 +139,15 @@ advance:
 advanced:
     ldy #24                     ; Apply is set only after snapshot validation.
     lda (ptr1),y
-    beq checksum
-    dey                         ; Buffered writers still need the CRC.
+    bne skipBufferedReadCrc
+    lda ptr1
+    cmp _b6CrcVerifiedStream
+    bne checksum
+    lda ptr1+1
+    cmp _b6CrcVerifiedStream+1
+    bne checksum
+skipBufferedReadCrc:
+    ldy #23                     ; Buffered writers still need the CRC.
     lda (ptr1),y
     bne checksum
     ldx #0

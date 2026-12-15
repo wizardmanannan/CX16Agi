@@ -14,6 +14,7 @@
 #include <cx16.h>
 
 #include "commands.h"
+#include "persistence/restore/game.h"
 #include "general.h"
 #include "logic.h"
 #include "memoryManager.h"
@@ -1852,10 +1853,10 @@ void b4Save_game() // 0, 0x00
 			AUTO_CALC_COLUMN, TEXTBOX_PALETTE_NUMBER, 27, 7);
 }
 //
-//void b4Restore_game() // 0, 0x00 
-//{
-//	/* Not supported yet */
-//}
+void b4Restore_game() // 0, 0x00
+{
+	if (b6RestoreGame()) exitAllLogics = TRUE;
+}
 
 #pragma wrapped-call (push, trampoline, MEKA_BANK)
 void b6ClearVars();

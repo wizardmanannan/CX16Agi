@@ -135,7 +135,7 @@ void b6LoadLogicFile(byte logFileNum, boolean forceLoadSubDependencies)
 #ifdef VERBOSE
 		printf("Loading Logic %d\n", logFileNum);
 #endif // VERBOSE
-		b6LoadAGIFile(LOGIC, &agiFilePosType, &tempAGI);
+		if (!b6LoadAGIFile(LOGIC, &agiFilePosType, &tempAGI)) return;
 
 		logicData.codeBank = tempAGI.codeBank;
 		logicData.codeSize = tempAGI.codeSize;

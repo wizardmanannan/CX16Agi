@@ -8,6 +8,7 @@
 **************************************************************************/
 
 #include "picture.h"
+#include "persistence/restore/game.h"
 //#define TEST_LINE_DRAW
 //#define TEST_PRIORITY_DRAW_LINES;
 
@@ -711,14 +712,14 @@ boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte pic
 **
 ** Purpose: To load the picture resource with the given number.
 ***************************************************************************/
-void b6LoadPictureFile(int picFileNum)
+boolean b6LoadPictureFile(int picFileNum)
 {
 	AGIFile tempAGI;
 	AGIFilePosType agiFilePosType;
 	PictureFile loadedPicture;
 
 	b0CGetLoadedPicture(&loadedPicture, picFileNum);
-	if (loadedPicture.loaded) return;
+	if (loadedPicture.loaded) return TRUE;
 
 	b10GetLogicDirectory(&agiFilePosType, &picdir[picFileNum]);
 
@@ -728,14 +729,15 @@ void b6LoadPictureFile(int picFileNum)
 	printf("The picture number is %d \n", picFileNum);
 	printf("Loading Picture file %d, position %d\n", agiFilePosType.fileNum, agiFilePosType.filePos);
 #endif
-	b6LoadAGIFile(PICTURE, &agiFilePosType, &tempAGI);
+	if (!b6LoadAGIFile(PICTURE, &agiFilePosType, &tempAGI)) return FALSE;
 
 
 	/* Validate once before publishing an immutable cache entry. */
 	if (!b11ValidatePictureStream(tempAGI.code, tempAGI.totalSize, tempAGI.codeBank))
 	{
 		b10BankedDealloc(tempAGI.code, tempAGI.codeBank);
-		return;
+		if (b6RestoreLoadActive) b6RestoreLoadFailed = TRUE;
+		return FALSE;
 	}
 	loadedPicture.size = tempAGI.totalSize;
 
@@ -748,7 +750,7 @@ void b6LoadPictureFile(int picFileNum)
 #ifdef VERBOSE
 	printf("Loaded Picture %d, data %p, bank %d, loaded %d\n", loadedPicture.size, loadedPicture.data, loadedPicture.bank, loadedPicture.loaded);
 #endif // VERBOSE
-
+	return FALSE;
 }
 
 void b6DiscardPictureFile(int picFileNum)

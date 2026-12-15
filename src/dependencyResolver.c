@@ -15,8 +15,9 @@
  */
 
 #include "dependencyResolver.h"
+#include "persistence/restore/game.h"
 
-#pragma bss-name (push, "BANKRAM04")
+#pragma bss-name (push, "DEPENDENCIES")
 #define INDEX_CACHE_SIZE 768 
 #define LOGIC_METADATA_SIZE 700
 #define SOUND_METADATA_SIZE 400
@@ -57,45 +58,38 @@ extern void __fastcall__ b4LeaveDependency(void);
 
 #pragma code-name (push, "BANKRAM04")
 
-// Opens a metadata file (index or data) and reads its entire contents into the supplied buffer.
-// Returns TRUE if at least one byte was successfully read.
-boolean b4OpenMetadataFile(char* fileName, byte* buffer, int size)
+/* Unused entries have no disk representation. A missing or short pair
+ * must never expose a previous game's offsets. */
+static unsigned b4OpenMetadataFile(char* fileName, byte* buffer, unsigned size)
 {
-    byte fileOpenResult, result = FALSE;
     int bytes;
-
-    fileOpenResult = cbm_open(SEQUENTIAL_LFN, FILE_DEVICE, FILE_OPEN_ADDRESS, fileName);
-
-    if (!fileOpenResult) //This should be not, because cbm_open returns 0 for success and something else for an error code
-    {
-        bytes = cbm_read(SEQUENTIAL_LFN, buffer, size);
-        if (bytes != 0) {
-            result = TRUE;
-        }
-
-        cbm_close(SEQUENTIAL_LFN);
-    }
-
-    return result;
+    if (cbm_open(SEQUENTIAL_LFN, FILE_DEVICE, FILE_OPEN_ADDRESS, fileName)) return 0;
+    bytes = cbm_read(SEQUENTIAL_LFN, buffer, size);
+    cbm_close(SEQUENTIAL_LFN);
+    return bytes > 0 ? bytes : 0;
 }
 
 // Builds the two filenames for a resource type (index + data) and loads both into the provided buffers.
 void b4InitResourceMetadata(char* fileNameTemplate, byte* indexBuffer, byte* metadataBuffer, int metadataSize)
 {
     byte fileName[32];
+    unsigned used, length, i, offset;
 
     sprintf(fileName, fileNameTemplate, b4Folder, gameId, b4IndexExtension, b4FileFlags);
-    b4OpenMetadataFile(fileName, indexBuffer, INDEX_CACHE_SIZE);
+    used = b4OpenMetadataFile(fileName, indexBuffer, INDEX_CACHE_SIZE);
 
     sprintf(fileName, fileNameTemplate, b4Folder, gameId, b4DataExtension, b4FileFlags);
-    b4OpenMetadataFile(fileName, metadataBuffer, metadataSize);
+    length = used ? b4OpenMetadataFile(fileName, metadataBuffer, metadataSize) : 0;
+    for (i = 0; i + 3 <= used; i += 3) {
+        offset = indexBuffer[i] | ((unsigned)indexBuffer[i + 1] << 8);
+        if (offset > length || indexBuffer[i + 2] > length - offset) indexBuffer[i + 2] = 0;
+    }
+    memset(indexBuffer + i, 0, INDEX_CACHE_SIZE - i);
 }
 
 // Loads all three pairs of index/metadata files (logic, sound, view) and marks the resolver as ready.
 void b4InitMetadata()
 {
-    int result;
-
     b4InitResourceMetadata(b4LogicIdsFileName, b4LogicIndex, b4LogicMetadata, LOGIC_METADATA_SIZE);
 
 
@@ -114,24 +108,23 @@ void b4LoadUnloadResources(byte scriptNumber, boolean shouldLoad, boolean forceL
     int index = 0, size = 0, scriptIndex = scriptNumber * 3;
     byte i, resourceToLoad;
     LOGICEntry localLogicEntry;
-    View localView;
-    Loop localLoop;
 
     byte* indexData;
-
-
-    b5GetLogicEntry(&localLogicEntry, scriptNumber);
+    byte* metadata;
 
     switch (dependencyType)
     {
     case DEPENDENCY_LOGIC:
         indexData = b4LogicIndex;
+        metadata = b4LogicMetadata;
         break;
     case DEPENDENCY_VIEW:
         indexData = b4ViewIndex;
+        metadata = b4ViewMetadata;
         break;
     case DEPENDENCY_SOUND:
         indexData = b4SoundIndex;
+        metadata = b4SoundMetadata;
         break;
     }
 
@@ -141,7 +134,9 @@ void b4LoadUnloadResources(byte scriptNumber, boolean shouldLoad, boolean forceL
     {
         // Ensure view + sound dependencies of this logic are handled first
         b4LoadUnloadResources(scriptNumber, shouldLoad, FALSE, DEPENDENCY_VIEW);
+        if (b6RestoreLoadActive && b6RestoreLoadFailed) return;
         b4LoadUnloadResources(scriptNumber, shouldLoad, FALSE, DEPENDENCY_SOUND);
+        if (b6RestoreLoadActive && b6RestoreLoadFailed) return;
     }
 
 
@@ -153,19 +148,7 @@ void b4LoadUnloadResources(byte scriptNumber, boolean shouldLoad, boolean forceL
 
         for (i = 0; i < size; i++, index++)
         {
-            switch (dependencyType)
-            {
-            case DEPENDENCY_LOGIC:
-                resourceToLoad = b4LogicMetadata[index];
-                break;
-            case DEPENDENCY_VIEW:
-                resourceToLoad = b4ViewMetadata[index];
-                break;
-            case DEPENDENCY_SOUND:
-                resourceToLoad = b4SoundMetadata[index];
-            }
-
-
+            resourceToLoad = metadata[index];
             if (shouldLoad)
             {
 
@@ -183,6 +166,7 @@ void b4LoadUnloadResources(byte scriptNumber, boolean shouldLoad, boolean forceL
                     break;
                 }
 
+                if (b6RestoreLoadActive && b6RestoreLoadFailed) return;
 
                 // While handling script 0 (or forced zero-deps) mark the resource so the rest of
                 // the system knows it must stay resident / be treated specially.

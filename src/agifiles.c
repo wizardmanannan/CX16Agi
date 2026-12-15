@@ -19,6 +19,7 @@
 
 
 #include "general.h"
+#include "persistence/restore/game.h"
 #include "agifiles.h"
 #include "decomp.h"
 #include "memoryManager.h"
@@ -724,9 +725,11 @@ boolean b6TryLoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData
 	return b6LoadVolume(resType, location, AGIData, FALSE);
 }
 
-void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
+boolean b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 {
-	b6LoadVolume(resType, location, AGIData, TRUE);
+	if (b6LoadVolume(resType, location, AGIData, !b6RestoreLoadActive)) return TRUE;
+	if (b6RestoreLoadActive) b6RestoreLoadFailed = TRUE;
+	return FALSE;
 }
 #pragma code-name (pop)
 

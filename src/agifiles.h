@@ -61,7 +61,7 @@ extern int numLogics, numPictures, numViews, numSounds;
 #pragma wrapped-call (push, trampoline, FILE_LOADER_HELPERS)
 extern void b6InitFiles();
 extern void b6LoadAGIDirs();
-extern void b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile *AGIData);
+extern boolean b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile *AGIData);
 /* A fresh result owns its allocations on success and is cleared on failure. */
 extern boolean b6TryLoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData);
 extern int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset);

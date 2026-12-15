@@ -10,7 +10,7 @@ SPLITVIEW_INC = 1
 .import _b1DivAndCeil
 .import _memCpyBankedBetween
 
-.import _b10BankedAlloc
+.import _b9AllocViewResource
 .import _b5Multiply
 .import _b5Divide
 
@@ -352,7 +352,13 @@ jsr pushax
 
 lda #< SPLIT_BANK
 ldx #$0
-TRAMPOLINE #BANKED_ALLOC_BANK, _b10BankedAlloc
+jsr _b9AllocViewResource
+cpx #0
+bne :+
+cmp #0
+bne :+
+rts
+:
 sta SPLIT_DATA
 stx SPLIT_DATA + 1
 SET_STRUCT_16_STORED_OFFSET_VALUE_IN_REG _offsetOfSplitCelPointers, CEL_STRUCT_POINTER
@@ -439,10 +445,11 @@ bra @storeFinalResultLoop
 rts
 .endif
 
-.segment "BANKRAM0C"
+.segment "SPLITWORK"
 SPLIT_BUFFER_SIZE = 4000
 _bCSplitBuffer: .res SPLIT_BUFFER_SIZE
 bCSplitBufferSegments: .res 32
+.segment "BANKRAM0C"
 
 ;Still uses Uses ZP_TMP_14 as temp
 WIDTH_SEG_COUNTER = ZP_TMP_16 ;Counter for which width segment we are currently using

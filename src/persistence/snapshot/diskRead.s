@@ -54,6 +54,8 @@ short:
     remaining = 8
 
     php
+    stz _b6CrcVerifiedStream
+    stz _b6CrcVerifiedStream+1
     jsr pushax
     jsr decsp4
     lda #$ff

@@ -1,5 +1,41 @@
 .segment "BANKRAM0C"
 
+.import _viewtab
+.export _b6WriteSaveViews
+viewRow = 39
+viewCount = 20
+viewBytes = viewCount * viewRow
+
+; The wire format excludes both live pointers, at offsets 10 and 14.
+.macro clearViewPointers base
+    lda #0
+    ldy #10
+    sta (base),y
+    iny
+    sta (base),y
+    ldy #14
+    sta (base),y
+    iny
+    sta (base),y
+.endmacro
+
+; The writer owns the address, count and bank. Use whole rows even when
+; a custom stream needs the original one-record transfer boundary.
+.proc _b6WriteSaveViews
+    jsr pushax
+    lda #<_viewtab
+    ldx #>_viewtab
+    jsr pushax
+    lda #<viewBytes
+    ldx #>viewBytes
+    jsr pushax
+    lda #VIEW_WRITE
+    ldx #9
+    jsr pushax
+    lda #0
+    jmp _b6TransferBankedSaveData
+.endproc
+
 ; Fastcall A/X = stream. The payload's history check precedes all writes.
 .proc _b6WriteSavePictureOperations
     jsr pushax
@@ -19,8 +55,11 @@
 ; Fastcall A = copyRead. The caller's arguments immediately follow our frame.
 .proc _b6TransferStagedSaveData
     chunkSize = 40
-    amount = chunkSize
-    copyRead = amount + 1
+    bulkSize = 160
+    .assert viewRow <> bulkSize && viewRow <> chunkSize, error, "VIEW limits must be distinct"
+    amount = bulkSize
+    chunkLimit = amount + 1
+    copyRead = chunkLimit + 1
     banked = copyRead + 1
     bank = banked + 1
     remaining = bank + 1
@@ -28,11 +67,95 @@
     stream = address + 2
     frameSize = stream + 2
 
-    tax
+    ldx #chunkSize
+    ldy _b6CrcVerifiedStream+1  ; No inspector active during capture or apply.
+    beq :+
+    cmp #0
+    beq checkSpan
+:
+    jmp prepare
+
+; Only the production banked tables may use larger chunks.
+bankedBulk:
+    ldx #bulkSize
+checkSpan:
+    pha
+    ldy #6
+    lda (c_sp),y
+    sta ptr3
+    iny
+    lda (c_sp),y
+    sta ptr3+1
+    ldy #14
+:
+    lda (ptr3),y
+    cmp snapshotLayout,y
+    bne smallChunks
+    dey
+    bpl :-
+    ldy #15
+    lda (ptr3),y
+    cmp #<(SNAPSHOT_CAPACITY + 1)
+    iny
+    lda (ptr3),y
+    sbc #>(SNAPSHOT_CAPACITY + 1)
+    bcs smallChunks
+    ldy #2
+    lda (c_sp),y
+    ldy #17
+    adc (ptr3),y
+    sta tmp1
+    ldy #3
+    lda (c_sp),y
+    ldy #18
+    adc (ptr3),y
+    bcs smallChunks
+    sta tmp2
+    ldy #15
+    lda (ptr3),y
+    cmp tmp1
+    iny
+    lda (ptr3),y
+    sbc tmp2
+    bcc smallChunks
+    ; Only the inspector owns a verified reader. For a discarded read,
+    ; advance over the checked span without copying it to the C stack.
+    pla
+    bne prepare
+    lda ptr3
+    cmp _b6CrcVerifiedStream
+    bne stageZero
+    lda ptr3+1
+    cmp _b6CrcVerifiedStream+1
+    bne stageZero
+    ldy #23
+    lda (ptr3),y
+    bne stageZero
+    ldy #17
+    lda tmp1
+    sta (ptr3),y
+    iny
+    lda tmp2
+    sta (ptr3),y
+    lda #1
+    ldx #0
+    ldy #8
+    jmp addysp
+stageZero:
+    lda #0
+    bra prepare
+smallChunks:
+    ldx #chunkSize
+    pla
+prepare:
+    pha
     ldy #banked
     jsr subysp
     txa
-    dey
+    ldy #chunkLimit
+    sta (c_sp),y
+    pla
+    iny
     sta (c_sp),y
 nextChunk:
     ldy #remaining+1
@@ -41,10 +164,12 @@ nextChunk:
     dey
     lda (c_sp),y
     beq success
-    cmp #chunkSize
+    ldy #chunkLimit
+    cmp (c_sp),y
     bcc haveAmount
 fullChunk:
-    lda #chunkSize
+    ldy #chunkLimit
+    lda (c_sp),y
 haveAmount:
     ldy #amount
     sta (c_sp),y
@@ -63,7 +188,17 @@ haveAmount:
     beq failed
     ldy #amount
     sta (c_sp),y
-    bra digest
+    ldy #24
+    lda (ptr3),y
+    bne verified
+    lda ptr3
+    cmp _b6CrcVerifiedStream
+    bne digest
+    lda ptr3+1
+    cmp _b6CrcVerifiedStream+1
+    bne digest
+verified:
+    jmp applyRead               ; The buffered payload was already checksummed.
 stageFile:
     jsr hasFile
     beq failed
@@ -89,18 +224,14 @@ stageWrite:
     sta ptr1
     stx ptr1+1
     jsr copyLinear
+    ; Custom streams retain the one-row fallback.
+    ldy #chunkLimit
+    lda (c_sp),y
+    cmp #viewRow
+    bne digest
+    clearViewPointers c_sp
 
 digest:
-    ; Only buffered application skips the checksum.
-    ldy #24
-    lda (ptr3),y
-    beq fold
-    dey
-    lda (ptr3),y
-    bne fold
-    jsr hasBuffer
-    bne route
-fold:
     ldy #19
     lda (ptr3),y
     sta tmp1
@@ -123,7 +254,6 @@ fold:
     lda tmp2
     sta (ptr3),y
 
-route:
     ldy #23
     lda (ptr3),y
     beq applyRead
@@ -132,6 +262,8 @@ route:
     jsr hasBuffer
     beq apply
 
+    stz _b6CrcVerifiedStream
+    stz _b6CrcVerifiedStream+1
     ldy #17
     lda (ptr3),y
     pha
@@ -272,3 +404,6 @@ selectedBank:
     ldx #0
     jmp copy_bank_chunk
 .endproc
+
+stageTable = _b6TransferStagedSaveData::bankedBulk
+stageRows = _b6TransferStagedSaveData::prepare

@@ -3,18 +3,14 @@ typedef char save_event_scan_layout[(offsetof(EventType, type) == 0 &&
 	512U + MAX_OBJECTS + 480U + 256U * sizeof(EventType) <= SAVE_SNAPSHOT_SPLIT) ? 1 : -1];
 extern boolean __fastcall__ b6ValidateSnapshotEvents(unsigned int offset);
 
-#pragma wrapped-call (push, trampoline, 0x07)
-static boolean b6ValidateSavedViews(unsigned int objectCount);
-#pragma wrapped-call (pop)
-
 #pragma code-name (push, "BANKRAM07")
 
 typedef char saved_view_field_layout[(sizeof(word) == 2 && (word)-1 == 65535U &&
 	sizeof(boolean) == 1 && (boolean)255 == 255 && sizeof(byte) == 1 && (byte)255 == 255 &&
-	VIEW_TABLE_SIZE > 0 && VIEW_TABLE_SIZE <= 255 &&
+	sizeof(ViewTable) == 39 && VIEW_TABLE_SIZE == 20 &&
 	offsetof(ViewTable, xPos) == 2 && sizeof(((ViewTable*)0)->xPos) == 2 &&
 	offsetof(ViewTable, yPos) == 4 && sizeof(((ViewTable*)0)->yPos) == 2 &&
-	offsetof(ViewTable, currentLoop) == 8 && sizeof(((ViewTable*)0)->currentLoop) == 1 &&
+	offsetof(ViewTable, currentView) == 6 && offsetof(ViewTable, currentLoop) == 8 && sizeof(((ViewTable*)0)->currentLoop) == 1 &&
 	offsetof(ViewTable, numberOfLoops) == 9 && sizeof(((ViewTable*)0)->numberOfLoops) == 1 &&
 	offsetof(ViewTable, loopData) == 10 && sizeof(((ViewTable*)0)->loopData) == 2 &&
 	offsetof(ViewTable, currentCel) == 12 && sizeof(((ViewTable*)0)->currentCel) == 1 &&
@@ -31,32 +27,7 @@ typedef char saved_view_field_layout[(sizeof(word) == 2 && (word)-1 == 65535U &&
 	(DRAWN | ANIMATED) == 0x41U &&
 	(DRAWN | IGNOREBLOCKS | FIXEDPRIORITY | IGNOREHORIZON | UPDATE | CYCLING | ANIMATED |
 	 MOTION | ONWATER | IGNOREOBJECTS | ONLAND | FIXLOOP) == 0x2bffU) ? 1 : -1];
-extern boolean __fastcall__ b6ValidateSavedViewFields(const ViewTable* view);
-
-static boolean b6ValidateSavedViewEntry(ViewTable* view)
-{
-	if (!b6ValidateSavedViewFields(view)) return FALSE;
-	if (view->numberOfLoops)
-	{
-		if (!b6ValidateViewSelection(view->currentView, view->currentLoop,
-			view->currentCel, view->numberOfLoops, view->numberOfCels, FALSE, 0, 0)) return FALSE;
-		if (view->numberOfCels) return TRUE;
-	}
-	return (view->flags & (DRAWN | ANIMATED)) == 0;
-}
-static boolean b6ValidateSavedViews(unsigned int objectCount)
-{
-	unsigned int offset = 512U + objectCount + 480U + 256U * sizeof(EventType);
-	byte remaining = VIEW_TABLE_SIZE;
-	ViewTable view;
-	do
-	{
-		b6SaveSnapshotRead((byte*)&view, offset, sizeof(view));
-		if (!b6ValidateSavedViewEntry(&view)) return FALSE;
-		offset += sizeof(view);
-	} while (--remaining);
-	return TRUE;
-}
+extern boolean __fastcall__ b6ValidateSavedViews(const byte* firstRow);
 
 typedef char save_flag_string_scan_layout[(VARS_AREA_SIZE == 256 && FLAGS_AREA_SIZE == 256 &&
 	sizeof(b7String) == 12U * 40U && sizeof(b7String[0]) == 40U &&
@@ -81,7 +52,7 @@ boolean b6ValidateSaveDomains(unsigned int objectCount, SaveStream* stream)
 	offset = 512U + objectCount + 480U;
 	if (!b6ValidateSnapshotEvents(offset)) return FALSE;
 	offset += 256U * sizeof(EventType);
-	if (!b6ValidateSavedViews(objectCount)) return FALSE;
+	if (!b6ValidateSavedViews(saveSnapshot + offset)) return FALSE;
 	offset += VIEW_TABLE_SIZE * sizeof(ViewTable);
 	if (!bFValidateSaveRuntimeFields(saveSnapshot + offset)) return FALSE;
 	if (picture != 0xffffU && picture > 255U) return FALSE;
