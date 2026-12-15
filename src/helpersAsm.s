@@ -299,26 +299,19 @@ jsr _trampoline
 rts
 .endif
 
-;Assumes args are in a/x and C stack
+; Fixed-arity wrapped calls pass arguments in A/X and on the C stack.
+; Y is scratch. Keep each caller's bank on its own hardware stack frame.
 _trampoline:
-sta @aVal ;Preserve a argument
-
-lda RAM_BANK
-pha
-
-lda tmp4
-sta RAM_BANK
-
-lda @aVal
+ldy RAM_BANK
+phy
+ldy tmp4
+sty RAM_BANK
+ora #0                  ; Match the original N/Z from A without changing carry.
 jsr callptr4
-sta @aVal ;Perserve return a
-
-pla
-sta RAM_BANK
-
-lda @aVal
+ply
+sty RAM_BANK
+ora #0                  ; Assembly callers branch directly on the result.
 rts
-@aVal: .byte $0
 
 
 .endif

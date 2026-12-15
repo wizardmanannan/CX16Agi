@@ -361,7 +361,7 @@ lda #>COLOR_RED
 sta VERA_data0
 
 
-;Other palettes are dynamic created in paletteManager.c
+; Dynamic palettes are allocated by paletteManager.s.
 
 lda #$6   ; Bitmap mode 16 colors
 sta VERA_L0_config
