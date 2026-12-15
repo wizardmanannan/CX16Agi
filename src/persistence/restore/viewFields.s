@@ -79,7 +79,8 @@ check:
 _b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
 
 ; The saved table fits entirely in the first snapshot span. Compare only
-; the five resource selection fields. Each row still gets its own flag checks.
+; the VIEW, loop and verified counts. Resource validation covers every cel
+; in the loop. A zero count is a wildcard, so only reuse that exact cel.
 .segment "CODE"
 .import incsp1
 .export _b6SameSelection
@@ -94,6 +95,17 @@ _b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
     pha
     lda #FIRST_BANK
     sta RAM_BANK
+    ldy #12
+    lda (ptr1),y
+    iny
+    ldx #3
+    cmp (ptr1),y
+    bcc bounded
+    lda (ptr1),y
+    bne restoreFalse
+    inx
+bounded:
+    stx tmp2
     lda ptr1+1
     sta ptr2+1
     lda ptr1
@@ -104,7 +116,7 @@ prior:
     bcs :+
     dec ptr2+1
 :
-    ldx #4
+    ldx tmp2
 field:
     ldy offsets,x
     lda (ptr1),y
@@ -118,6 +130,7 @@ different:
     lda ptr2
     dec tmp1
     bne prior
+restoreFalse:
     ldy #0
 restore:
     pla
@@ -127,5 +140,5 @@ done:
     ldx #0
     jmp incsp1
 offsets:
-    .byte 6, 8, 9, 12, 13
+    .byte 13, 9, 8, 6, 12
 .endproc
