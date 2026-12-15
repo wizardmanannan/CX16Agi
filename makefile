@@ -272,10 +272,11 @@ endif
 all: $(PROGRAM)
 
 # Allow cc65 to fold pushes only where it reduced the linked image.
-PUSH1_GUARD := -Wc --disable-opt,OptPush1
 PUSH1_OBJECTS := $(addprefix $(TARGETOBJDIR)/,view.o sound.o commands.o helpers.o parser.o \
   agifiles.o picture.o textLayer.o logic.o object.o dependencyResolver.o words.o menu.o memoryManager.o)
-$(PUSH1_OBJECTS): private CFLAGS := $(subst $(PUSH1_GUARD),,$(CFLAGS))
+ifneq ($(origin CFLAGS),command line)
+$(PUSH1_OBJECTS): private OMIT_PUSH1_GUARD := -Wc --disable-opt,OptPush1
+endif
 $(PUSH1_OBJECTS): makefile
 
 $(TARGETOBJDIR)/module.o: makefile
@@ -329,7 +330,7 @@ endif
 vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/persistence
 
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
-	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -I $(SRCDIR) -o $@ $<
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(subst $(OMIT_PUSH1_GUARD),,$(CFLAGS)) -I $(SRCDIR) -o $@ $<
 
 $(TARGETOBJDIR)/loadingScreenVera.o: $(SRCDIR)/loadingScreen/render/vera.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
