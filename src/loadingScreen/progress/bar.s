@@ -86,7 +86,7 @@ _b6VeraDrawLoadingBar:
     beq showMarkerOnLoader      ; The fill and sword are already in position.
     sta barNow
     tay
-    ; A loader's bar only grows: b6LoadingScreenUpdateProgress refuses a lower
+    ; A loader's bar only grows: b6UpdateLoadingScreenProgress refuses a lower
     ; value, and startLoadingBar starts each loader from no cells.
     ldx barCells             ; First cell that can change.
     txa

@@ -50,3 +50,33 @@ THIRD_BANK = $01
 .include "diskWrite.s"
 .include "diskRead.s"
 .include "persistence/restore/viewFields.s"
+
+; Test and mark one of 256 picture IDs in this walk's stack-local bitmap.
+.segment "BANKRAM02"
+.export _b6PictureSeen
+.import popa
+.proc _b6PictureSeen
+    sta ptr1
+    stx ptr1+1
+    jsr popa
+    tax
+    lsr
+    lsr
+    lsr
+    tay
+    txa
+    and #7
+    tax
+    lda masks,x
+    and (ptr1),y
+    bne done
+    lda masks,x
+    ora (ptr1),y
+    sta (ptr1),y
+    lda #0
+done:
+    ldx #0
+    rts
+masks:
+    .byte 1,2,4,8,16,32,64,128
+.endproc
