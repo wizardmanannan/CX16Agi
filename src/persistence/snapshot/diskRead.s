@@ -11,29 +11,13 @@
     sta ptr2
     lda address_high,y
     sta ptr2+1
-    lda banks,y
-    pha
+    ldx banks,y
     lda (c_sp)
     sta ptr1
     ldy #1
     lda (c_sp),y
     sta ptr1+1
-    ldy #5                      ; FILE* above count and digest
-    jsr ldaxysp
-    sta ptr4
-    stx ptr4+1
-    lda (ptr4)                  ; cc65 _FILE::f_fd
-    tax
-    lda fdtab,x
-    bmi eof
-    txa
-    clc
-    adc #3                      ; filedes.inc LFN_OFFS
-    tax
-    jsr CHKIN
-    plx
-    bcs error
-    ldy #1                      ; finish with ACPTR for R49 EOF
+    ; Y = 1 leaves the last byte to ACPTR for R49 EOF.
     jsr readSaveBankSpan
     cmp #0
     beq complete
@@ -48,7 +32,6 @@
     ora ptr1+1
     bne short
 complete:
-    jsr CLRCHN
     sec
     rts
 error:
@@ -60,12 +43,7 @@ short:
     jsr CLRCHN
     clc
     rts
-eof:
-    pla
-    clc
-    rts
 .endproc
-
 
 ; Fastcall A/X = FILE*. The caller is in bank 12.
 .proc _b6ReadSavePayload
@@ -91,14 +69,33 @@ eof:
     lda (c_sp),y
     sbc #>(SNAPSHOT_CAPACITY+1)
     bcs failed
-    ldx #0
-
-nextSpan:
-    ldy #remaining
     lda (c_sp),y
-    iny
+    dey
     ora (c_sp),y
-    bne spanReady
+    beq verify
+    ; No other I/O occurs during the in-memory CRC. Keep the input
+    ; channel selected until the last span or the first failure.
+    ldy #file+1
+    jsr ldaxysp
+    sta ptr4
+    stx ptr4+1
+    lda (ptr4)
+    tax
+    lda fdtab,x
+    bmi failed
+    txa
+    clc
+    adc #3                      ; filedes.inc LFN_OFFS
+    tax
+    jsr CHKIN
+    bcc :+
+    jsr readPayloadSpan::error
+    bra failed
+:
+    ldx #0
+    bra spanReady
+
+verify:
     ldy #digest
     lda (c_sp),y
     ldy #expected
@@ -120,7 +117,7 @@ finish:
     jmp addysp
 
 spanReady:
-    dey
+    ldy #remaining
     lda (c_sp),y
     cmp size_low,x
     iny
@@ -132,16 +129,14 @@ spanReady:
     bra haveCount
 lastSpan:
     lda (c_sp),y
-    tay
     pha
     ldy #remaining
     lda (c_sp),y
     ply
 haveCount:
     phy
-    ldy #count
-    sta (c_sp),y
-    iny
+    sta (c_sp)
+    ldy #1
     pla
     sta (c_sp),y
 
@@ -152,10 +147,8 @@ haveCount:
     ply
     bcc failed
     phy
-
     jsr readSpan
     plx
-    bcc failed
 
     ldy #remaining
     lda (c_sp),y
@@ -167,8 +160,19 @@ haveCount:
     ldy #remaining+1
     adc (c_sp),y
     sta (c_sp),y
+    dey
+    ora (c_sp),y
+    beq close
     inx
-    jmp nextSpan
+    lda (ptr4)
+    tay
+    lda fdtab,y
+    bpl spanReady               ; EOI on a non-final boundary is short.
+    jsr CLRCHN
+    bra failed
+close:
+    jsr CLRCHN
+    jmp verify
 
 .segment "CODE"
 
@@ -202,8 +206,8 @@ hashed:
     iny
     lda tmp2
     sta (c_sp),y
-    ldy #$12
-    sty RAM_BANK
+    lda #$12
+    sta RAM_BANK
     sec
     rts
 .endproc
