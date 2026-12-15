@@ -78,43 +78,54 @@ check:
 
 _b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
 
-; One traversal-local key covers view, loop, cel and both expected counts.
-.segment "BANKRAM07"
+; The saved table fits entirely in the first snapshot span. Compare only
+; the five resource selection fields. Each row still gets its own flag checks.
+.segment "CODE"
+.import incsp1
 .export _b6SameSelection
 .proc _b6SameSelection
     sta ptr1
     stx ptr1+1
+    ldy #0
     lda (c_sp)
-    sta ptr2
-    ldy #1
-    lda (c_sp),y
+    beq done
+    sta tmp1
+    lda RAM_BANK
+    pha
+    lda #FIRST_BANK
+    sta RAM_BANK
+    lda ptr1+1
     sta ptr2+1
+    lda ptr1
+prior:
+    sec
+    sbc #39
+    sta ptr2
+    bcs :+
+    dec ptr2+1
+:
     ldx #4
-compare:
+field:
     ldy offsets,x
     lda (ptr1),y
-    phx
-    ply
     cmp (ptr2),y
-    bne changed
+    bne different
     dex
-    bpl compare
-    lda #1
-    bra done
-changed:
-    sta (ptr2),y
-    dex
-    bmi different
-    ldy offsets,x
-    lda (ptr1),y
-    phx
-    ply
-    bra changed
+    bpl field
+    ldy #1
+    bra restore
 different:
-    lda #0
+    lda ptr2
+    dec tmp1
+    bne prior
+    ldy #0
+restore:
+    pla
+    sta RAM_BANK
+    tya
 done:
     ldx #0
-    jmp incsp2
+    jmp incsp1
 offsets:
     .byte 6, 8, 9, 12, 13
 .endproc

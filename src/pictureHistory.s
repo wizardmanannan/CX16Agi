@@ -119,6 +119,50 @@ _b6RecordPictureOperation:
     pla
     jmp historyFull
 
+; Read at most eight operations in one bank visit. A short final batch
+; ends exactly at the published count, even when all 255 rows are used.
+.export _b6ReadPictureBatch
+.proc _b6ReadPictureBatch
+    sta ptr1
+    stx ptr1+1
+    jsr popa
+    tax
+    lda _b6PictureOperationStorageBank
+    beq empty
+    txa
+    cmp _b6PictureOperationCount
+    bcs empty
+    eor #$ff
+    sec
+    adc _b6PictureOperationCount
+    cmp #8
+    bcc :+
+    lda #8
+:
+    pha
+    asl
+    asl
+    asl
+    dec a
+    pha
+    txa
+    jsr mapHistoryRow
+    ply
+copy:
+    lda (ptr2),y
+    sta (ptr1),y
+    dey
+    bpl copy
+    stx RAM_BANK
+    pla
+    ldx #0
+    rts
+empty:
+    lda #0
+    tax
+    rts
+.endproc
+
 _b6GetPictureOperation:
     jsr historyIndex
     bcs historyReject

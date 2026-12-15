@@ -70,6 +70,8 @@ boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte pic
 boolean b6PictureHistoryIsCurrent(void);
 void b6InitPictureHistory(void);
 boolean b6RecordPictureOperation(byte type, const byte* arguments);
+#define PICTURE_REPLAY_BATCH 8
+byte b6ReadPictureBatch(byte first, PictureDrawOperation* rows);
 boolean b6GetPictureOperation(unsigned int index, PictureDrawOperation* operation);
 boolean b6SetPictureOperation(unsigned int index, const PictureDrawOperation* operation);
 #pragma wrapped-call (push, trampoline, MEKA_BANK)
