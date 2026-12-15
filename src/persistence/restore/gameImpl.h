@@ -43,7 +43,9 @@ static boolean b6ApplySaveTransaction(void)
 	SaveStream stream;
 	PictureDrawOperation rows[PICTURE_REPLAY_BATCH], *operation;
 	byte left = 0;
-	ViewTable savedView, rebuiltView;
+	ViewTable savedView;
+	View loadedView;
+	boolean resetPending = TRUE;
 	unsigned int i;
 
 	b6SaveSnapshotRead(&targetRoom, 0, 1);
@@ -73,10 +75,8 @@ static boolean b6ApplySaveTransaction(void)
 	{
 		b6ReplayRestorePicture((byte)picFNum, TRUE);
 		if (b6RestoreLoadFailed) goto failed;
-
 	}
 	else b6Clear();
-	bAResetSpriteMemory(TRUE);
 	for (i = 0; i < b6PictureOperationCount; ++i)
 	{
 		if (!left)
@@ -93,11 +93,13 @@ static boolean b6ApplySaveTransaction(void)
 		{
 			b6ReplayRestorePicture(operation->arguments[0], FALSE);
 			if (b6RestoreLoadFailed) goto failed;
-
-			bAResetSpriteMemory(TRUE);
+			resetPending = TRUE;
 		}
 		else
 		{
+			/* Consecutive overlays share a single sprite reset. */
+			if (resetPending) bAResetSpriteMemory(TRUE);
+			resetPending = FALSE;
 			b9LoadViewFile(operation->arguments[0]);
 			if (b6RestoreLoadFailed) goto failed;
 			b9AddToPic(operation->arguments[0], operation->arguments[1], operation->arguments[2],
@@ -107,31 +109,20 @@ static boolean b6ApplySaveTransaction(void)
 		++operation;
 		--left;
 	}
+	if (resetPending) bAResetSpriteMemory(TRUE);
 	b6PictureReplay = FALSE;
 	if (stream.pictureShown) b6ShowPicture();
 
 	for (i = 0; i < VIEW_TABLE_SIZE; ++i)
 	{
-		byte savedLoop, savedCel;
 		if (b6GetRestoreView(&savedView, (byte)i))
 		{
-			savedLoop = savedView.currentLoop;
-			savedCel = savedView.currentCel;
 			b9LoadViewFile(savedView.currentView);
 			if (b6RestoreLoadFailed) goto failed;
-			b9SetView(savedView.currentView, (byte)i);
-			if (b6RestoreLoadFailed) goto failed;
-			getViewTab(&rebuiltView, (byte)i);
-			savedView.loopData = rebuiltView.loopData;
-			savedView.celData = rebuiltView.celData;
-			savedView.numberOfLoops = rebuiltView.numberOfLoops;
-			savedView.numberOfCels = rebuiltView.numberOfCels;
-			savedView.xsize = rebuiltView.xsize;
-			savedView.ysize = rebuiltView.ysize;
-			savedView.currentLoop = savedLoop;
-			savedView.currentCel = savedCel;
-			b9SetLoop(&savedView, (byte)i, savedLoop);
-			b9SetCel(&savedView, (byte)i, savedCel);
+			/* SetLoop already binds the selected cel and both live pointers. */
+			getLoadedView(&loadedView, savedView.currentView);
+			savedView.numberOfLoops = loadedView.numberOfLoops;
+			b9SetLoop(&savedView, (byte)i, savedView.currentLoop);
 			if (b6RestoreLoadFailed) goto failed;
 			setViewTab(&savedView, (byte)i);
 		}
