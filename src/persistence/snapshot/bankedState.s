@@ -1,5 +1,8 @@
 ; Compose the snapshot routines in link order.
 .setcpu "65C02"
+.include "_file.inc"
+.include "cbm_kernal.inc"
+.assert _FILE::f_fd = 0, error, "cc65 file descriptor offset changed"
 .export _b6SaveSnapshotRead, _b6SaveSnapshotWrite
 .export _b6ReadSavePayload, _b6WriteSavePayload
 .export _b6TransferSaveData, _b6TransferStagedSaveData

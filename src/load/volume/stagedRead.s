@@ -167,3 +167,126 @@ saveAmount:
     sta (c_sp),y
     jmp chunk
 .endproc
+
+.include "cbm_kernal.inc"
+.importzp ptr2
+MACPTR = $FF44
+
+; X selects a single bank, ptr2 is the destination and ptr1 the remaining
+; length. The caller owns CHKIN/CLRCHN. Return READST (or $ff on a bad
+; count) so the caller can distinguish a short EOF from a device error.
+.segment "CODE"
+.export readBankSpan, readSaveBankSpan
+.importzp tmp1
+readBankSpan:
+    ldy #0
+readSaveBankSpan:
+    sty tmp1
+; R49 may defer EOI until the next block. Keep the actual remaining count.
+.proc transferSpan
+    lda $00
+    pha
+    stx $00
+    jsr READST
+    bne status
+next:
+    ; A zero request permits up to 512 bytes, possibly past the buffer.
+    lda ptr1
+    ldx ptr1+1
+    bne full
+    sec
+    sbc tmp1                    ; Save reads leave the final byte for R49 EOI.
+    beq byteRead
+    bra :+
+full:
+    lda #255
+:
+    ldx ptr2
+    ldy ptr2+1
+    clc
+    jsr MACPTR
+    bcs byteRead
+    tya
+    bne failed
+    txa
+    beq empty
+    adc ptr2                    ; MACPTR clears carry when supported.
+    sta ptr2
+    bcc :+
+    inc ptr2+1
+:
+    txa
+    eor #$ff
+    sec
+    adc ptr1
+    sta ptr1
+    lda ptr1+1
+    sbc #0
+    bcc failed
+    sta ptr1+1
+    jsr READST
+    bne status
+    lda ptr1
+    ora ptr1+1
+    bne next
+restore:
+    plx
+    stx $00
+    rts
+byteRead:
+    ; Count the initial partial page as a page. DEC can then test the
+    ; low byte directly, touching the high byte only at a boundary.
+    lda ptr1
+    beq read
+    inc ptr1+1
+read:
+    ; Only count valid bytes. A directory read error must report the exact
+    ; prefix so the loader can distinguish a broken record from a missing one.
+    ; CHKIN already selected disk and READST gates every transfer.
+    ; Skip CHRIN's keyboard/screen dispatch, as R49's own LOAD does.
+    jsr ACPTR
+    sta (ptr2)
+    jsr READST
+    beq valid
+    jsr checkEnd
+    cmp #$40
+    bne short
+valid:
+    inc ptr2
+    bne :+
+    inc ptr2+1
+:
+    dec ptr1
+    bne :+
+    dec ptr1+1
+    beq restore
+:
+    tax                         ; A still holds READST, including final EOI.
+    beq read
+short:
+    ldx ptr1                    ; Undo the partial page on early exit.
+    beq restore
+    dec ptr1+1
+    bra restore
+empty:
+    jsr READST                  ; Deferred EOF can arrive without a byte.
+    bne status
+failed:
+    lda #$ff
+    bra restore
+status:
+    plx
+    stx $00
+; R49 can report EOI with a talk error and no valid final byte.
+checkEnd:
+    cmp #$40
+    bne :+
+    lda $0268
+    and #$60
+    cmp #$60
+    lda #$40
+    bcc :+
+    lda #$ff
+:
+    rts
+.endproc
