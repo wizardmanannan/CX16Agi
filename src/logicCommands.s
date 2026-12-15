@@ -1604,6 +1604,39 @@ b3Clear_linesCCall:
         jsr _b3Clear_lines
         jmp mainLoop
 .segment "BANKRAM04"
+; Only the current path is busy. A sibling may need the same script later.
+; Both calls run in bank 04. Neither touches cc65 scratch or IRQ state.
+.export _b4EnterDependency, _b4LeaveDependency
+dependencyPath: .res 32, 0
+dependencyMask: .byte 1,2,4,8,16,32,64,128
+dependencyBit:
+        tax
+        and #7
+        tay
+        txa
+        lsr
+        lsr
+        lsr
+        tax
+        lda dependencyMask,y
+        rts
+_b4EnterDependency:
+        jsr dependencyBit
+        bit dependencyPath,x
+        bne @active
+        ora dependencyPath,x
+        sta dependencyPath,x
+        lda #1
+        rts
+@active:
+        lda #0
+        rts
+_b4LeaveDependency:
+        jsr dependencyBit
+        eor dependencyPath,x
+        sta dependencyPath,x
+        rts
+
 b4Text_screenCCall:
         jsr _b4Text_screen
         jmp mainLoop
