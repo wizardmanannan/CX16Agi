@@ -86,6 +86,19 @@ UPDATE_OBJ_NUM_OBJS: .byte $0
 UPDATE_OBJECTS_COUNTER: .byte $0
 .segment "CODE"
 
+; Publish AGI variable 6 to ego's direction without copying the whole row.
+.export _syncEgoDirection
+.proc _syncEgoDirection
+    ldx RAM_BANK
+    lda #VIEW_TAB_BANK
+    sta RAM_BANK
+    ldy _offsetOfDirection
+    lda SET_VAR_OFFSET+6
+    sta _viewtab,y
+    stx RAM_BANK
+    rts
+.endproc
+
 VIEW_POS_LOCAL_VIEW_FLAGS = ZP_TMP_4
 VIEW_POS_OTHER_VIEW_TAB = ZP_TMP_5
 VIEW_POS_VIEW_POS_OTHER_VIEW_TAB = ZP_TMP_6
