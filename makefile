@@ -227,6 +227,7 @@ SOURCES += $(addprefix $(SRCDIR)/load/volume/,stagedRead.s name.s seek.s)
 SOURCES += $(addprefix $(SRCDIR)/load/codec/,decodeCallback.s logicMessageDecode.s pictureDecode.s)
 SOURCES += $(addprefix $(SRCDIR)/load/codec/lzw/,BitReader.s Decode.s Workspace.s)
 SOURCES += $(SRCDIR)/load/directory/chunks.s
+SOURCES += $(addprefix $(SRCDIR)/load/words/,wordStream.s wordRecord.s)
 SOURCES += $(SRCDIR)/persistence/format/binaryIo.s
 SOURCES += $(SRCDIR)/persistence/snapshot/bankedState.s
 SOURCES += $(SRCDIR)/persistence/module.c
@@ -235,7 +236,7 @@ SOURCES += $(SRCDIR)/viewRle.s $(SRCDIR)/bankAlloc.s
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
 SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.c)
-SOURCES += $(SRCDIR)/main.s $(SRCDIR)/bankedCopy.s
+SOURCES += $(SRCDIR)/main.s
 SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.a65)
 
 # Set OBJECTS to something like 'obj/c64/foo.o obj/c64/bar.o'.
@@ -317,7 +318,7 @@ $(TARGETOBJDIR)/loadingScreenFailure.o: $(SRCDIR)/loadingScreen/render/failure/b
 $(TARGETOBJDIR)/loadingScreenAssets.o: $(SRCDIR)/loadingScreen/assets.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
 
-vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/load/codec $(SRCDIR)/load/codec/lzw $(SRCDIR)/load/directory $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
+vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/load/words $(SRCDIR)/load/codec $(SRCDIR)/load/codec/lzw $(SRCDIR)/load/directory $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
 
 $(TARGETOBJDIR)/%.o: %.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
