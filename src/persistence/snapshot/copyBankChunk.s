@@ -128,6 +128,26 @@
     sta ptr1
     lda ptr2+1
     sta ptr1+1
+    lda (c_sp)
+    cmp #VIEW_WRITE
+    bne @hash
+    ; Only complete tables in span one use this mode. Zero both saved
+    ; pointers per row before hashing. ptr1 retains the start of the span.
+    phx
+    ldx #viewCount
+@row:
+    clearViewPointers ptr2
+    clc
+    lda ptr2
+    adc #viewRow
+    sta ptr2
+    bcc :+
+    inc ptr2+1
+:
+    dex
+    bne @row
+    plx
+@hash:
     ldy #19
     lda (ptr4),y
     sta tmp1
