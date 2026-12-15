@@ -27,8 +27,8 @@
 #include "loadingScreen/render/vera.h"
 #endif
 
-#pragma rodata-name (push, "BANKRAM06")
 const char B6_OPEN_FLAGS[] = ",S,R";
+#pragma rodata-name (push, "BANKRAM06")
 const char B6_FILE_FLAGS[] = "rb";
 #ifndef __CX16__
 const char B6_NO_FILE[] = "no file : % s.\n";
@@ -116,7 +116,7 @@ void printMessagesFromOffsets(AGIFile* AGIData)
 }
 #endif
 
-#pragma code-name (push, "BANKRAM06")
+/* Read the filename while the caller still maps its data bank. */
 byte b6Cbm_openForSeeking(const char* fileName)
 {
 	/* agi.cx16.spritedebug is the longest built-in name. */
@@ -145,6 +145,7 @@ byte b6Cbm_openForSeeking(const char* fileName)
 	return openError ? 0 : SEQUENTIAL_LFN;
 }
 
+#pragma code-name (push, "BANKRAM06")
 int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
 	unsigned char openError;
 	char status[41];
