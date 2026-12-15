@@ -1,6 +1,8 @@
 #include "memoryManager.h"
+#ifndef __CC65__
 MemoryArea* _memoryAreas;
 int _noSegments;
+#endif
 //#define VERBOSE
 
 #ifdef _MSC_VER //Used for testing under windows
@@ -109,6 +111,7 @@ void bInitBankedRamInit()
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM10")
 
+#ifndef __CC65__
 void b10InitSegments(byte segOrder, byte noBanks, int segmentSize, byte noSegments, byte firstBank)
 {
 	if (segOrder > 0)
@@ -131,6 +134,10 @@ void b10InitSegments(byte segOrder, byte noBanks, int segmentSize, byte noSegmen
 	//printf("Segments: banks %p, noBanks %d, segmentSize %d, allocationArray %p, noSegments %d\n", _segments[segOrder].banks, _segments[segOrder].noBanks, _segments[segOrder].segmentSize, _segments[segOrder].allocationArray, _segments[segOrder].noSegments);
 }
 
+#else
+void __fastcall__ b10ResetSlots(byte limit);
+#endif
+
 void b10InitZeroPage()
 {
 	memset((byte*)FIRST_ZERO_PAGE_ENTRY, 0, NO_ZERO_PAGE_ENTRIES);
@@ -138,6 +145,9 @@ void b10InitZeroPage()
 
 void b10InitDynamicMemory()
 {
+#ifdef __CC65__
+	b10ResetSlots(ALLOCATION_ARRAY_SIZE);
+#else
 #ifdef _MSC_VER
 	banked = (byte*)malloc(512000);
 #define BANK_RAM banked
@@ -154,6 +164,7 @@ void b10InitDynamicMemory()
 	b10InitSegments(LARGE_SEG_ORDER, LARGE_NO_BANKS, LARGE_SIZE, LARGE_NO_SEGMENTS, LARGE_FIRST_BANK);
 
 	memset(_memoryAreas[0].start, 0, _noSegments);
+#endif
 }
 
 //int getMemoryAreaAllocationStartIndex(int memoryArea)
@@ -162,9 +173,13 @@ void b10InitDynamicMemory()
 //}
 
 #ifdef __CC65__
-/* bankAlloc.s walks these five packed descriptors in first-fit order. */
-typedef char allocationLayout[(sizeof(MemoryArea) == 7 && NO_SIZES == 5 &&
-    MEMORY_MANAGER_BANK_SIZE == 8000 && ALLOCATION_ARRAY_SIZE < 256) ? 1 : -1];
+/* Keep the assembly slot tables in lockstep with the heap layout. */
+typedef char allocationLayout[(MEMORY_MANAGER_BANK_SIZE == 8000 && NO_SIZES == 5 &&
+    TINY_FIRST_BANK == 0x13 && TINY_SIZE == 100 && TINY_NO_SEGMENTS == 80 &&
+    EXTRA_SMALL_FIRST_BANK == 0x14 && EXTRA_SMALL_SIZE == 160 && EXTRA_SMALL_NO_SEGMENTS == 50 &&
+    SMALL_FIRST_BANK == 0x15 && SMALL_SIZE == 1600 && SMALL_NO_SEGMENTS == 60 &&
+    MEDIUM_FIRST_BANK == 0x21 && MEDIUM_SIZE == 4000 && MEDIUM_NO_SEGMENTS == 24 &&
+    LARGE_FIRST_BANK == 0x2D && LARGE_SIZE == 8000 && (LARGE_NO_SEGMENTS == 18 || LARGE_NO_SEGMENTS == 19)) ? 1 : -1];
 #else
 byte* b10TryBankedAlloc(int size, byte* bank)
 {
@@ -231,6 +246,7 @@ byte* b10BankedAlloc(int size, byte* bank)
 	return result;
 }
 
+#ifndef __CC65__
 extern long opCounter;
 boolean b10BankedDealloc(byte* ptr, byte bank)
 {
@@ -280,6 +296,7 @@ boolean b10BankedDealloc(byte* ptr, byte bank)
 
 	return result;
 }
+#endif
 
 #pragma code-name (pop);
 #pragma code-name (push, "RAMINIT")
