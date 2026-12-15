@@ -160,6 +160,8 @@ static boolean b6TransferSaveControllers(SaveStream* stream)
 }
 
 extern boolean __fastcall__ b6ValidateSavedViewPayload(const ViewTable* view);
+extern boolean __fastcall__ b6InspectSavedViews(const byte* rows);
+extern SaveStream* volatile b6CrcVerifiedStream;
 
 boolean b6TransferSavePayload(SaveStream* stream, unsigned int objectCount)
 {
@@ -184,6 +186,13 @@ boolean b6TransferSavePayload(SaveStream* stream, unsigned int objectCount)
 	if (!reading)
 	{
 		if (!b6WriteSaveViews(stream)) return FALSE;
+	}
+	else if (stream == b6CrcVerifiedStream && !stream->apply)
+	{
+		/* The complete VIEW table fits in span one (stateValidation.h). */
+		const byte* rows = saveSnapshot + stream->position;
+		if (!b6TransferSaveData(stream, NULL, VIEW_TABLE_SIZE * sizeof(view), 0, FALSE, FALSE) ||
+			!b6InspectSavedViews(rows)) return FALSE;
 	}
 	else
 	{
