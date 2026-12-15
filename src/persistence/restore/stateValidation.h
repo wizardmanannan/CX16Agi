@@ -11,7 +11,7 @@ static boolean b6ValidateSavedViews(unsigned int objectCount);
 
 typedef char saved_view_field_layout[(sizeof(word) == 2 && (word)-1 == 65535U &&
 	sizeof(boolean) == 1 && (boolean)255 == 255 && sizeof(byte) == 1 && (byte)255 == 255 &&
-	VIEW_TABLE_SIZE > 0 && VIEW_TABLE_SIZE <= 255 &&
+	sizeof(ViewTable) == 39 && VIEW_TABLE_SIZE > 0 && VIEW_TABLE_SIZE <= 255 &&
 	offsetof(ViewTable, xPos) == 2 && sizeof(((ViewTable*)0)->xPos) == 2 &&
 	offsetof(ViewTable, yPos) == 4 && sizeof(((ViewTable*)0)->yPos) == 2 &&
 	offsetof(ViewTable, currentView) == 6 && offsetof(ViewTable, currentLoop) == 8 && sizeof(((ViewTable*)0)->currentLoop) == 1 &&
@@ -33,14 +33,14 @@ typedef char saved_view_field_layout[(sizeof(word) == 2 && (word)-1 == 65535U &&
 	 MOTION | ONWATER | IGNOREOBJECTS | ONLAND | FIXLOOP) == 0x2bffU) ? 1 : -1];
 extern boolean __fastcall__ b6ValidateSavedViewFields(const ViewTable* view);
 
-extern boolean __fastcall__ b6SameSelection(byte* previous, const ViewTable* view);
+extern boolean __fastcall__ b6SameSelection(byte priorRows, const byte* stagedRow);
 
-static boolean b6ValidateSavedViewEntry(ViewTable* view, byte* previous)
+static boolean b6ValidateSavedViewEntry(ViewTable* view, byte priorRows, const byte* stagedRow)
 {
 	if (!b6ValidateSavedViewFields(view)) return FALSE;
 	if (view->numberOfLoops)
 	{
-		if (!b6SameSelection(previous, view) &&
+		if (!b6SameSelection(priorRows, stagedRow) &&
             !b6ValidateViewSelection(view->currentView, view->currentLoop,
 			view->currentCel, view->numberOfLoops, view->numberOfCels, FALSE, 0, 0)) return FALSE;
 		if (view->numberOfCels) return TRUE;
@@ -52,13 +52,11 @@ static boolean b6ValidateSavedViews(unsigned int objectCount)
 	unsigned int offset = 512U + objectCount + 480U + 256U * sizeof(EventType);
 	byte remaining = VIEW_TABLE_SIZE;
 	ViewTable view;
-	/* The first real selection has a nonzero loop count. A failed probe
-	 * ends this pass immediately, so no failed key can be reused. */
-	byte previous[5] = {0};
+	/* Earlier rows are already validated and the snapshot is read-only. */
 	do
 	{
 		b6SaveSnapshotRead((byte*)&view, offset, sizeof(view));
-		if (!b6ValidateSavedViewEntry(&view, previous)) return FALSE;
+		if (!b6ValidateSavedViewEntry(&view, VIEW_TABLE_SIZE - remaining, saveSnapshot + offset)) return FALSE;
 		offset += sizeof(view);
 	} while (--remaining);
 	return TRUE;

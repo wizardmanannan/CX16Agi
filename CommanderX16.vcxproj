@@ -102,7 +102,7 @@
     <ClCompile Include="src\menu.c" />
     <ClCompile Include="src\movement.c" />
     <ClCompile Include="src\object.c" />
-    <ClCompile Include="src\paletteManager.c" />
+    <None Include="src\paletteManager.s" />
     <ClCompile Include="src\random.c" />
     <ClCompile Include="src\sound.c" />
     <ClCompile Include="src\spriteGarbage.c" />
