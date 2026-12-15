@@ -81,15 +81,29 @@ _b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
 .import _b6ValidateViewSelection
 .export _b6ValidateSavedViews
 
+.export _b6InspectSavedViews
+_b6InspectSavedViews:
+    ldy #$80                    ; Payload pass checks serialized fields only.
+    bra scanViews
+
 ; The whole table fits in span one. Only a new resource selection needs
 ; to leave that bank. ptr1 walks the rows and tmp3 counts validated rows.
 .proc _b6ValidateSavedViews
+    ldy #0
+scan:
+    sty tmp3
     ldy RAM_BANK
     phy
     ldy #FIRST_BANK
     sty RAM_BANK
-    stz tmp3
 row:
+    bit tmp3
+    bpl domain
+    jsr _b6ValidateSavedViewPayload
+    cmp #0
+    bne next
+    bra finish
+domain:
     jsr _b6ValidateSavedViewFields
     cmp #0
     beq finish
@@ -112,8 +126,9 @@ idle:
     bne invalid
 next:
     inc tmp3
-    ldy tmp3
-    cpy #20
+    lda tmp3
+    and #$7f
+    cmp #20
     beq valid
     lda ptr1
     adc #39                     ; CPY cleared carry for all remaining rows.
@@ -215,3 +230,4 @@ miss:
     rts
 fields: .byte 13, 9, 8, 6, 12
 .endproc
+scanViews = _b6ValidateSavedViews::scan
