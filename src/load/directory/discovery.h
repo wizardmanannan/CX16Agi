@@ -327,15 +327,16 @@ boolean b6LoadAGIDirs(void)
 
 #ifdef __CC65__
 /* Discovery finishes before any compressed volume can use the output buffer.
- * Keep the original PETSCII spelling. Reclassify when consuming each name. */
+ * Keep eight original PETSCII prefix bytes, DIR and the terminator.
+ * An empty slot records an overlong name without ever opening a truncated path. */
 extern byte b6V3DecodeOutputBuffer[LOCAL_WORK_AREA_SIZE];
-typedef char DirectoryName[sizeof(((struct cbm_dirent*)0)->name)];
+typedef char DirectoryName[8 + 3 + 1];
 #define B6_CANDIDATES ((DirectoryName*)b6V3DecodeOutputBuffer)
 #define B6_CANDIDATE_COUNT (LOCAL_WORK_AREA_SIZE / sizeof(DirectoryName))
 static byte b6FindAGIv3Directories(unsigned long skip)
 {
-	struct cbm_dirent record;
-	struct cbm_dirent *entry = &record;
+	struct cbm_dirent entry;
+	byte kind;
 	byte found = 0;
 	byte address[2];
 	/* Use the bare "$" listing. HostFS does not match cc65 opendir's "$0:*" pattern. */
@@ -347,14 +348,16 @@ static byte b6FindAGIv3Directories(unsigned long skip)
 	}
 	if (cbm_read(SEQUENTIAL_LFN, address, sizeof address) == sizeof address)
 	{
-		while (!cbm_readdir(SEQUENTIAL_LFN, entry))
+		while (!cbm_readdir(SEQUENTIAL_LFN, &entry))
 		{
-			if ((entry->type & _CBM_T_REG) && (entry->access & CBM_A_RO) &&
-				b6ClassifyDirectoryName(entry->name) != B6_DIRECTORY_NAME_IGNORED)
+			if ((entry.type & _CBM_T_REG) && (entry.access & CBM_A_RO))
 			{
+				kind = b6ClassifyDirectoryName(entry.name);
+				if (kind == B6_DIRECTORY_NAME_IGNORED) continue;
 				if (skip) --skip;
 				else {
-					memcpy(B6_CANDIDATES[found], entry->name, sizeof(DirectoryName));
+					if (kind == B6_DIRECTORY_NAME_TOO_LONG) entry.name[0] = 0;
+					memcpy(B6_CANDIDATES[found], entry.name, sizeof(DirectoryName));
 					if (++found == B6_CANDIDATE_COUNT) break;
 				}
 			}
@@ -389,9 +392,13 @@ boolean b6TryInitFiles(void)
 		for (i = 0; i < found; ++i)
 		{
 			char *name = B6_CANDIDATES[i];
-			if (b6ClassifyDirectoryName(name) == B6_DIRECTORY_NAME_TOO_LONG)
+			if (!*name)
 				b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
-			else if (b6LoadAGIv3DirFile(name)) return TRUE;
+			else if (b6LoadAGIv3DirFile(name))
+			{
+				b6ClassifyDirectoryName(name);
+				return TRUE;
+			}
 		}
 		skip += found;
 	} while (found == B6_CANDIDATE_COUNT);
