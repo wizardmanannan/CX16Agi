@@ -51,7 +51,7 @@ boolean b4IsInited = FALSE;                       // True once metadata files ha
 boolean b4IsHandlingZeroOrDependencies = FALSE;   // True while processing script 0 (or forced zero-deps)
 byte b4LastRoomLoaded = 0;
 extern boolean __fastcall__ b4EnterDependency(byte script);
-extern void __fastcall__ b4LeaveDependency(byte script);
+extern void __fastcall__ b4LeaveDependency(void);
 #pragma data-name (pop)
 #pragma bss-name (pop)
 
@@ -236,7 +236,7 @@ void b4LoadUnloadDependencies(byte scriptNumber, boolean shouldLoad, boolean for
         }
 
         b4LoadUnloadResources(scriptNumber, shouldLoad, forceLoadSubDependencies, DEPENDENCY_LOGIC);
-        b4LeaveDependency(scriptNumber);
+        b4LeaveDependency();
 
 
         if (scriptNumber == 0)
