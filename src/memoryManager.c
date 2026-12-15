@@ -165,14 +165,17 @@ void b10InitDynamicMemory()
  * The overlay is optional, unlike the normal fatal allocation path. */
 byte b10BorrowLoadingBank(void)
 {
-    byte i = LARGE_NO_SEGMENTS;
+    byte i = LARGE_NO_SEGMENTS, candidate = 0;
     while (i)
     {
         --i;
         if (!allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i])
         {
-            allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i] = TRUE;
-            return LARGE_FIRST_BANK + i;
+            if (candidate) {
+                allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + candidate - LARGE_FIRST_BANK] = TRUE;
+                return candidate;
+            }
+            candidate = LARGE_FIRST_BANK + i;
         }
     }
     return 0;
