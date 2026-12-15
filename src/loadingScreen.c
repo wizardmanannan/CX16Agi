@@ -27,6 +27,8 @@ static boolean readImage(const char* name, byte* dest, size_t size)
     return fclose(fp) == 0 && complete;
 }
 
+extern boolean validLoadingRows(unsigned length);
+
 static boolean loadOverlay(void)
 {
     static const size_t lengths[] = {
@@ -45,6 +47,8 @@ static boolean loadOverlay(void)
         id = chooseLoadingScene();
         scene[sizeof(scene) - 2] = '0' + id;
         loaded = readImage(scene, BANK_RAM + 4096, lengths[id]);
+        /* Winter appends five 128-byte sprite frames after the map. */
+        if (loaded) loaded = validLoadingRows(lengths[id] - (id == 3 ? 640 : 0));
     }
     RAM_BANK = previous;
     return loaded;
