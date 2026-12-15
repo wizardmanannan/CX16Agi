@@ -1,6 +1,6 @@
 .setcpu "65C02"
 
-.import addysp, callptr4, decsp2, pushax
+.import addysp, b6ReadFrame, b6WriteFrame, decsp2, pushax
 .importzp c_sp, ptr4
 .export _b6ExpandAGIv3Picture
 
@@ -132,16 +132,8 @@ takeInput:
     dec a
     sta (c_sp),y
     ldy #READ_CONTEXT
-    jsr pushContext
-    lda c_sp
-    clc
-    adc #2+VALUE
-    ldx c_sp+1
-    bcc callReader
-    inx
-callReader:
-    jsr callptr4
-    cmp #0
+    lda #VALUE
+    jsr b6ReadFrame
     beq readFailed
     lda (c_sp)
     sec
@@ -169,29 +161,11 @@ takeOutput:
     dec a
     sta (c_sp),y
     ldy #WRITE_CONTEXT
-    jsr pushContext
     pla
-    jsr callptr4
-    cmp #0
-    rts
+    jmp b6WriteFrame
 outputExhausted:
     pla
     lda #0
     rts
 
-; On the C stack the context comes immediately before the function pointer.
-pushContext:
-    lda (c_sp),y
-    pha
-    iny
-    lda (c_sp),y
-    tax
-    iny
-    lda (c_sp),y
-    sta ptr4
-    iny
-    lda (c_sp),y
-    sta ptr4+1
-    pla
-    jmp pushax
 .endproc

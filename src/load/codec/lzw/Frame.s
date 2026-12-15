@@ -1,7 +1,7 @@
 ; cc65 stack frame at each LZW helper entry. The reader occupies its first eight bytes.
 LZW_READER = 0
-LZW_READ_FN = LZW_READER
-LZW_READ_CONTEXT = 2
+LZW_READ_CONTEXT = LZW_READER
+LZW_READ_FN = 2
 LZW_INPUT_LEFT = 4
 LZW_REMAINING_BITS = 6
 LZW_BIT_COUNT = 7

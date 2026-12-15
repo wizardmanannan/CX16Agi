@@ -2,7 +2,7 @@
 .macpack longbranch
 .include "load/codec/lzw/Frame.s"
 
-.import addysp, subysp, pushax, lzwReadCode, b6CallDecodeCallback
+.import addysp, subysp, pushax, lzwReadCode, b6WriteFrame
 .import lzwAllocate, lzwFree, lzwBuildString, lzwAddEntry, lzwPopSuffix
 .importzp c_sp, ptr1, ptr4, tmp1, tmp2
 .export _b6ExpandAGIv3LZW
@@ -288,15 +288,8 @@ literalOverflow:
     rts
 
 emitByte:
-    pha
-    loadWord LZW_WRITE_FN
-    sta ptr4
-    stx ptr4+1
-    loadWord LZW_WRITE_CONTEXT
-    jsr pushax
-    pla
-    jsr b6CallDecodeCallback
-    rts
+    ldy #LZW_WRITE_CONTEXT
+    jmp b6WriteFrame
 
 ; Subtract the whole string before any write, including the root and any extra
 ; byte. Tracking the remaining capacity avoids unsigned written+length wrap.

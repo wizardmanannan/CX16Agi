@@ -1,7 +1,7 @@
 .setcpu "65C02"
 .include "load/codec/lzw/Frame.s"
 
-.import b6CallDecodeCallback, pushax
+.import b6ReadFrame
 .importzp c_sp, ptr2, ptr4, tmp1
 .export lzwReadCode
 
@@ -104,16 +104,9 @@ readByte:
     ora (c_sp),y
     beq readFailed
 
-    ; The callback takes the context on the C stack and the byte pointer in A/X.
-    lda (c_sp)
-    sta ptr4
-    ldy #LZW_READ_FN+1
-    lda (c_sp),y
-    sta ptr4+1
-    loadWord LZW_READ_CONTEXT
-    jsr pushax
-    frameAddress LZW_VALUE+2
-    jsr b6CallDecodeCallback
+    ldy #LZW_READ_CONTEXT
+    lda #LZW_VALUE
+    jsr b6ReadFrame
     beq readFailed
 
     ; The callback pops its context and may clobber cc65 scratch registers.

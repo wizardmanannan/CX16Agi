@@ -58,8 +58,7 @@ static boolean b6ValidateRestoreViewResource(AGIFile* resource, byte loopNumber,
 #pragma code-name (push, "BANKRAM0A")
 /* Only the two read-only restore inspections share a successful probe.
  * Do not pin a heap slot across files or reuse the result during recovery. */
-enum { PROBE_OFF, PROBE_EMPTY, PROBE_READY };
-static byte pictureProbe, probedPicture;
+static byte *pictureProbes;
 
 static boolean b6PreflightRestorePicture(unsigned int pictureNumber, boolean load)
 {
@@ -71,17 +70,12 @@ static boolean b6PreflightRestorePicture(unsigned int pictureNumber, boolean loa
 	resourceNumber = (byte)pictureNumber;
 	if (!b6SaveDirectoryHasResource(picdir, resourceNumber, numPictures)) return FALSE;
 	if (!load) return TRUE;
-	if (pictureProbe == PROBE_READY && probedPicture == resourceNumber) return TRUE;
+
 	b0CGetLoadedPicture(&cached, resourceNumber);
 	if (cached.loaded) return TRUE;
 	b10GetLogicDirectory(&location, &picdir[resourceNumber]);
 	if (!b6TryLoadRestoreResource(PICTURE, &location, &resource)) return FALSE;
 	b6ReleaseRestoreResource(&resource);
-	if (pictureProbe == PROBE_EMPTY)
-	{
-		probedPicture = resourceNumber;
-		pictureProbe = PROBE_READY;
-	}
 	return TRUE;
 }
 #pragma code-name (pop)
