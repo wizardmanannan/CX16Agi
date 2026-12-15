@@ -51,6 +51,8 @@ const char b4FileFlags[] = ",S,R";        // Commodore sequential read flags
 boolean b4IsInited = FALSE;                       // True once metadata files have been loaded
 boolean b4IsHandlingZeroOrDependencies = FALSE;   // True while processing script 0 (or forced zero-deps)
 byte b4LastRoomLoaded = 0;
+extern boolean __fastcall__ b4EnterDependency(byte script);
+extern void __fastcall__ b4LeaveDependency(byte script);
 #pragma data-name (pop)
 #pragma bss-name (pop)
 
@@ -210,6 +212,7 @@ void b4LoadUnloadDependencies(byte scriptNumber, boolean shouldLoad, boolean for
 {
     if (b4IsInited)
     {
+        if (!b4EnterDependency(scriptNumber)) return;
 
         if (scriptNumber == 0)
         {
@@ -217,6 +220,7 @@ void b4LoadUnloadDependencies(byte scriptNumber, boolean shouldLoad, boolean for
         }
 
         b4LoadUnloadResources(scriptNumber, shouldLoad, forceLoadSubDependencies, DEPENDENCY_LOGIC);
+        b4LeaveDependency(scriptNumber);
 
 
         if (scriptNumber == 0)

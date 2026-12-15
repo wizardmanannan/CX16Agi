@@ -576,7 +576,8 @@ static boolean b6LoadVolume(int resType, AGIFilePosType* location, AGIFile* AGID
 		b6ResourceLoadStatus = B6_RESOURCE_LOAD_READ_ERROR;
 		goto failed;
 	}
-	if (!b6ReadExactly(header, sizeof header) || header[0] != 0x12 || header[1] != 0x34)
+	if (!b6ReadExactly(header, sizeof header) || header[0] != 0x12 || header[1] != 0x34 ||
+		(header[2] & 0x0f) != location->fileNum)
 		goto failed;
 
 	payloadFailure = TRUE;
