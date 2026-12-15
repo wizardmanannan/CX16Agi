@@ -98,11 +98,18 @@ boolean __fastcall__ b6PictureSeen(byte picture, byte* seen);
 boolean b6TransferSaveExtended(register SaveStream* stream)
 {
 	byte byteValue;
+	byte seen[32];
 	if (!b6PictureHistoryIsCurrent() || !b6TransferSaveLogicEntries(stream)) return FALSE;
 
 	if (!b6TransferSavePictureControls(stream)) return FALSE;
-	if (!stream->writing && stream->pictureBaseValid &&
-		!b6PreflightRestorePicture(stream->picture, !stream->apply)) return FALSE;
+	if (!stream->writing)
+	{
+		if (pictureProbes) memcpy(seen, pictureProbes, sizeof seen);
+		else memset(seen, 0, sizeof seen);
+		if (stream->pictureBaseValid && (stream->picture > 255U ||
+			(!b6PictureSeen((byte)stream->picture, seen) &&
+			!b6PreflightRestorePicture(stream->picture, !stream->apply)))) return FALSE;
+	}
 	byteValue = b6PictureOperationCount;
 	if (!b6TransferSaveByte(stream, &byteValue)) return FALSE;
 	stream->pictureOperationCount = byteValue;
@@ -110,9 +117,7 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 	if (!stream->writing && byteValue)
 	{
 		byte operationIndex = 0;
-		byte seen[32] = {0};
 		PictureDrawOperation rows[4];
-		if (stream->pictureBaseValid) b6PictureSeen((byte)stream->picture, seen);
 		do
 		{
 			byte batch = byteValue > 4 ? 4 : byteValue;
@@ -132,6 +137,9 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 		} while (byteValue);
 	}
 	else if (stream->writing && !b6WriteSavePictureOperations(stream)) return FALSE;
+	/* Publish only after every marked picture passed its probe. */
+	if (pictureProbes && !stream->writing && !stream->apply)
+		memcpy(pictureProbes, seen, sizeof seen);
 	if (!b6TransferBankedSaveData(stream, b6RandomNumbers, NO_RANDOM_NUMBERS, RANDOM_BANK,
 		TRUE, stream->apply)) return FALSE;
 	byteValue = b6RandomCounter;

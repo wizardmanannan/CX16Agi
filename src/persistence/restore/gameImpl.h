@@ -169,22 +169,22 @@ boolean b6RestoreGame(void)
 	boolean previousHasEnteredNewRoom, previousExitAllLogics, previousGameRestored;
 	boolean previousPictureReplay, previousFlag12;
 	int previousNewRoomNum;
+	byte probes[32] = {0};
 
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
-	pictureProbe = PROBE_EMPTY;
 	rollback = b6InspectSaveFile(SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME), TRUE);
 	if (rollback == SAVE_UNREADABLE) goto noMutation;
 	if (rollback == SAVE_INVALID && remove(SAVE_ROLLBACK_FILE_NAME) != 0) goto noMutation;
 	/* A surviving rollback belongs to an earlier session. Preserve it until
 	   success, and always recover this transaction from its own live state. */
 	writePath = rollback == SAVE_VALID ? SAVE_TEMP_FILE_NAME : SAVE_ROLLBACK_FILE_NAME;
-	pictureProbe = PROBE_EMPTY;
+	pictureProbes = probes;
 	if (!b6WriteRollbackSnapshot(writePath)) goto noMutation;
 	readPath = rollback == SAVE_VALID ? SAVE_READ_PATH(SAVE_TEMP_FILE_NAME) : SAVE_READ_PATH(SAVE_ROLLBACK_FILE_NAME);
 	if (!b6ValidateSaveFile(readPath)) goto noMutation;
 	if (!b6ValidateSave()) goto noMutation;
-	pictureProbe = PROBE_OFF;
+	pictureProbes = NULL;
 
 	previousNewRoomNum = newRoomNum;
 	previousHasEnteredNewRoom = hasEnteredNewRoom;
@@ -230,7 +230,7 @@ boolean b6RestoreGame(void)
 	return FALSE;
 
 noMutation:
-	pictureProbe = PROBE_OFF;
+	pictureProbes = NULL;
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
 	if (readPath) (void)remove(writePath);

@@ -1,8 +1,7 @@
 ; One tag and seven command bytes per operation. The caller's row is
 ; unbanked (a local on the cc65 stack). Only the journal is banked.
-.import _b10TryBankedAlloc
 .importzp ptr1, ptr2
-.import popa, popax, pushax
+.import popa, popax
 .export _b6PictureHistoryIsCurrent, _b6InitPictureHistory, _b6InvalidatePictureHistory
 .export _b6GetPictureOperation, _b6SetPictureOperation, _b6RecordPictureOperation
 .export _b6PictureOperationStorage, _b6PictureOperationStorageBank
@@ -10,6 +9,9 @@
 .export _b6PictureBaseValid, _b6PictureReplay
 
 .pushseg
+; Only the published prefix is live. No disk image or heap slot is needed.
+.segment "JOURNAL"
+pictureRows: .res 255 * 8
 .bss
 _b6PictureOperationStorage:     .res 2
 _b6PictureOperationStorageBank: .res 1
@@ -19,7 +21,7 @@ _b6PictureBaseValid:            .res 1
 _b6PictureReplay:               .res 1
 
 .code
-; Invalidate once at allocator reset, before the slot can be reused.
+; Invalidate the published rows when the game resets.
 _b6InvalidatePictureHistory:
     stz _b6PictureOperationStorage
     stz _b6PictureOperationStorage+1
@@ -47,22 +49,12 @@ historyTrue:
 _b6InitPictureHistory:
     lda _b6PictureOperationStorageBank
     bne historyTrue
-    lda #<(255*8)
-    ldx #>(255*8)
-    jsr pushax
-    lda RAM_BANK
-    pha
-    lda #$10
-    sta RAM_BANK
-    lda #<_b6PictureOperationStorageBank
-    ldx #>_b6PictureOperationStorageBank
-    jsr _b10TryBankedAlloc
+    lda #<pictureRows
     sta _b6PictureOperationStorage
-    stx _b6PictureOperationStorage+1
-    pla
-    sta RAM_BANK
-    lda _b6PictureOperationStorageBank
-    beq _b6InvalidatePictureHistory
+    lda #>pictureRows
+    sta _b6PictureOperationStorage+1
+    lda #1
+    sta _b6PictureOperationStorageBank
     stz _b6PictureOperationOverflow
     stz _b6PictureOperationCount
     stz _b6PictureBaseValid
@@ -77,10 +69,10 @@ _b6InitPictureHistory:
         rol ptr2+1
     .endrepeat
     clc
-    adc _b6PictureOperationStorage
+    adc #<pictureRows
     sta ptr2
     lda ptr2+1
-    adc _b6PictureOperationStorage+1
+    adc #>pictureRows
     sta ptr2+1
     ldx RAM_BANK
     lda _b6PictureOperationStorageBank
