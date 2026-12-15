@@ -6,7 +6,7 @@
 .export _b6SaveSnapshotRead, _b6SaveSnapshotWrite
 .export _saveSnapshot, _saveSnapshot2, _saveSnapshot3
 .export _b6ReadSavePayload, _b6WriteSavePayload
-.import incsp4, incsp6
+.import incsp2, incsp4, incsp6
 .import addysp, decsp2, decsp4, ldaxysp, pushax, pusha0, pushwysp
 .import _fread, _fwrite, _ferror, crcPages, crcSpan
 .importzp c_sp, ptr1, ptr2, ptr3, ptr4, sreg, tmp1, tmp2, tmp3, tmp4

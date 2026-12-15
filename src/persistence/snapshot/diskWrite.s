@@ -9,6 +9,17 @@ MCIOUT = $feb1
     count = 2
     file = 4
 
+    ; Reject before selecting a channel or emitting a partial snapshot.
+    cpx #>SNAPSHOT_CAPACITY
+    bcc valid
+    bne oversized
+    cmp #<(SNAPSHOT_CAPACITY+1)
+    bcc valid
+oversized:
+    lda #0
+    tax
+    jmp incsp2
+valid:
     pha
     jsr decsp2
     pla
@@ -45,10 +56,7 @@ native:
     ldy #1
     ora (c_sp),y
     beq close
-    cpx #3
-    bcc native
-    jsr CLRCHN
-    bra failed
+    bra native
 close:
     jsr CLRCHN
 done:
@@ -123,9 +131,7 @@ buffered:
     bne :+
     jmp done
 :
-    cpx #3
-    bcc stdio
-    bra failed
+    bra stdio
 shortWrite:
     plx
     bra failed
