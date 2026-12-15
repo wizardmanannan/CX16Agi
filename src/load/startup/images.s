@@ -48,7 +48,8 @@ imageChunk: .res 1
     beq @failed
 
     jsr _get_numbanks
-    beq @usable                  ; Zero denotes all 256 banks.
+    cpx #0                       ; get_numbanks returns 256 as X=1, A=0.
+    bne @usable
     cmp #$40                     ; Allocator uses banks $13 through $3F.
     bcc @failed
 @usable:
