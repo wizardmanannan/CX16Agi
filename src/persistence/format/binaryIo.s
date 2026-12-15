@@ -1,6 +1,6 @@
 ; Compose the MEKS header, directory fingerprint, and shared CRC.
 .setcpu "65C02"
-.include "../../x16.inc"
+.include "../../x16.s"
 
 .export crcPages, crcSpan, _b6SaveCrc16Bytes
 .export _b6FinishSaveHeader, _b6MatchSaveHeader, _b6SaveGameDirectoryChecksum

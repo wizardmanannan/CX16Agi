@@ -1,5 +1,5 @@
 .setcpu "65C02"
-.include "x16.inc"
+.include "x16.s"
 
 .export _memCpyBanked, _memCpyBankedBetween
 .import memcpy_upwards, pushax, subysp, addysp, incsp5, incsp6
