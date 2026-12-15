@@ -68,7 +68,46 @@ domainFields:
     rts
 .endproc
 
-.import _b6ValidateViewSelection
+.segment "BANKRAM0B"
+.import _b6ProbeViewSelection, incsp5
+.export _b6ValidateViewSelection
+
+; A/X is NULL for VIEW rows. During journal inspection the stamp key
+; shares stack offsets 2..4 (cel, loop, VIEW). Coordinates are checked
+; separately on every hit. A failed probe stops the walk immediately.
+.proc _b6ValidateViewSelection
+    cpx #0
+    beq probe                   ; The software stack is above zero page.
+    sta ptr1
+    stx ptr1+1
+    lda (ptr1)                  ; No width until the first successful probe.
+    beq replace
+    ldy #4
+compare:
+    lda (c_sp),y
+    cmp (ptr1),y
+    bne update
+    dey
+    cpy #2
+    bcs compare
+    tya                         ; Y = 1.
+    ldx #0
+    jmp incsp5
+replace:
+    ldy #4
+copy:
+    lda (c_sp),y
+update:
+    sta (ptr1),y
+    dey
+    cpy #2
+    bcs copy
+    lda ptr1
+probe:
+    jmp _b6ProbeViewSelection
+.endproc
+
+.segment "CODE"
 .export _b6ValidateSavedViews
 
 ; The whole table fits in span one. Only a new resource selection needs
@@ -123,8 +162,8 @@ finish:
     rts
 
 ; Preserve the cursor across the cc65 call. Stack arguments from nearest
-; to farthest are x, addToPic, cels, loops, cel, loop and view. Y coordinate
-; is the fastcall argument. Both coordinates and addToPic are zero.
+; to farthest are cels, loops, cel, loop and view. A/X passes NULL because
+; only picture stamps need the selected dimensions.
 checkResource:
     lda tmp3
     pha
@@ -132,7 +171,7 @@ checkResource:
     pha
     lda ptr1+1
     pha
-    ldy #7
+    ldy #5
     jsr subysp
     ldx #4
 arg:
@@ -143,9 +182,7 @@ arg:
     dex
     bpl arg
     lda #0
-    sta (c_sp)
-    ldy #1
-    sta (c_sp),y
+    tax
     ldy #<.bank(_b6ValidateViewSelection)
     sty RAM_BANK
     jsr _b6ValidateViewSelection
@@ -158,7 +195,7 @@ arg:
     plx
     stx tmp3
     rts
-slots:  .byte 2, 3, 5, 6, 4
+slots:  .byte 0, 1, 3, 4, 2
 
 ; Earlier rows have already passed resource validation. A zero cel count
 ; is a wildcard, so only the exact checked cel can reuse that result.
