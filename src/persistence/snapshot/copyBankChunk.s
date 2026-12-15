@@ -18,6 +18,156 @@
 
 @linear:
     sty RAM_BANK
+    jsr copy_snapshot_linear
+@restore:
+    pla
+    sta RAM_BANK
+    rts
+
+@banked_write:
+    jsr copy_between_banks
+    bra @restore
+.endproc
+
+; Dispatch once per span. Ordinary reads and writes use the linear copier.
+.proc copy_snapshot_chunk
+    bit tmp2
+    bmi copy_bank_chunk_digest
+    bvc copy_bank_chunk
+    ; During apply the destination bank is still at stack offset 1.
+    ; Restore the copy mode before advancing to a second snapshot span.
+    lda RAM_BANK
+    pha
+    sty tmp2
+    ldy #1
+    lda (c_sp),y
+    tay
+    jsr copy_between_banks
+    lda #SNAPSHOT_TABLE_READ
+    sta tmp2
+    pla
+    sta RAM_BANK
+    rts
+.endproc
+
+; tmp2 selects the source bank, Y the destination. Leave the latter
+; mapped so a writer can digest the exact bytes it just stored.
+.proc copy_between_banks
+    ; Keep the destination bank in X so the byte can stay in A.
+    stx tmp4
+    tya
+    tax
+    ldy #0
+    lda tmp4
+    beq @banked_tail
+@banked_page:
+    .repeat 2
+        lda tmp2
+        sta RAM_BANK
+        lda (ptr1),y
+        stx RAM_BANK
+        sta (ptr2),y
+        iny
+    .endrepeat
+    bne @banked_page
+    inc ptr1+1
+    inc ptr2+1
+    dec tmp4
+    bne @banked_page
+@banked_tail:
+    cpy tmp3
+    beq @done
+@banked_byte:
+    lda tmp2
+    sta RAM_BANK
+    lda (ptr1),y
+    stx RAM_BANK
+    sta (ptr2),y
+    iny
+    cpy tmp3
+    bne @banked_byte
+@done:
+    rts
+.endproc
+
+; The transfer arguments stay on the stack until copy_prepared returns.
+; Hash the destination with its bank still mapped, even across a split.
+.proc copy_bank_chunk_digest
+    lda RAM_BANK
+    pha
+    lda ptr2+1
+    pha
+    phx
+    lda (c_sp)                  ; banked
+    beq @linear
+    phy
+    ldy #1                      ; source bank
+    lda (c_sp),y
+    sta tmp2
+    ply
+    jsr copy_between_banks
+    bra @digest
+@linear:
+    sty RAM_BANK
+    jsr copy_snapshot_linear
+@digest:
+    plx                         ; Full pages copied.
+    pla
+    sta ptr2+1                 ; CRC begins at the original snapshot address.
+    lda ptr1
+    pha
+    lda ptr1+1
+    pha
+    lda sreg
+    pha
+    lda tmp1
+    pha
+    lda tmp3
+    sta tmp4                    ; Preserve the tail even with the scalar CRC's tmp3 scratch.
+    lda ptr2
+    sta ptr1
+    lda ptr2+1
+    sta ptr1+1
+    ldy #19
+    lda (ptr4),y
+    sta tmp1
+    iny
+    lda (ptr4),y
+    sta tmp2
+    ldy #0
+    cpx #0
+    beq @tail
+    jsr crcPages
+@tail:
+    ldx tmp4
+    beq @store
+    jsr crcSpan
+@store:
+    ldy #19
+    lda tmp1
+    sta (ptr4),y
+    iny
+    lda tmp2
+    sta (ptr4),y
+
+    pla
+    sta tmp1
+    pla
+    sta sreg
+    pla
+    sta ptr1+1
+    pla
+    sta ptr1
+    lda #SNAPSHOT_COPY_DIGEST
+    sta tmp2
+    pla
+    sta RAM_BANK
+    ldy tmp4
+    rts
+.endproc
+
+; The caller holds the selected RAM bank until the transfer is finished.
+.proc copy_snapshot_linear
     ldy #0
     cpx #0
     beq @tail
@@ -34,49 +184,31 @@
     bne @page
 @tail:
     ldx tmp3
-    beq @restore
+    beq @done
+    cpx #4
+    bcc @byte
+    txa
+    lsr
+    lsr
+    tax
+@tail_group:
+    .repeat 4
+        lda (ptr1),y
+        sta (ptr2),y
+        iny
+    .endrepeat
+    dex
+    bne @tail_group
+    lda tmp3
+    and #3
+    tax
+    beq @done
 @byte:
     lda (ptr1),y
     sta (ptr2),y
     iny
     dex
     bne @byte
-@restore:
-    pla
-    sta RAM_BANK
+@done:
     rts
-
-@banked_write:
-    ; Keep the destination bank in X so the byte can stay in A.
-    stx tmp4
-    tya
-    tax
-    ldy #0
-    lda tmp4
-    beq @banked_tail
-@banked_page:
-    .repeat 2
-        stz RAM_BANK
-        lda (ptr1),y
-        stx RAM_BANK
-        sta (ptr2),y
-        iny
-    .endrepeat
-    bne @banked_page
-    inc ptr1+1
-    inc ptr2+1
-    dec tmp4
-    bne @banked_page
-@banked_tail:
-    cpy tmp3
-    beq @restore
-@banked_byte:
-    stz RAM_BANK
-    lda (ptr1),y
-    stx RAM_BANK
-    sta (ptr2),y
-    iny
-    cpy tmp3
-    bne @banked_byte
-    bra @restore
 .endproc

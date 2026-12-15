@@ -1,68 +1,65 @@
 .segment "CODE"
 .export _b6ApplySaveLogicEntries
 
-; A/X = resident packed words, C stack = first of 16 LOGICEntry records in bank 5.
+; A/X = resident packed words, C stack = first LOGICEntry in bank 5.
+; Y starts as the packed byte count. Select the direction once per block.
 _b6PackSaveLogicEntries:
-    ldy #0
+    ldy #0                      ; 128 entries, end on index wrap
     bra copyLogicEntries
 _b6ApplySaveLogicEntries:
-    ldy #$80
+    ldy #32                     ; 16 validated entries
 .proc copyLogicEntries
     phy
     sta ptr1
     stx ptr1+1
     jsr popax
+    clc
+    adc #1                      ; LOGICEntry.entryPoint
     sta ptr2
+    bcc :+
+    inx
+:
     stx ptr2+1
-    ply
-    sty tmp1
     lda RAM_BANK
-    pha
+    tax
     lda #5
     sta RAM_BANK
-    ldx #16
+    ply
+    ; Y walks the packed bytes. Advance the live base by the remaining
+    ; seven bytes of each nine-byte record.
+    .macro transferEntries source, dest, limit
+        .local entry
 entry:
-    ldy #1                      ; entryPoint is a little-endian word at offset 1.
-    bit tmp1
-    bmi apply
-    lda (ptr2),y
-    sta (ptr1)
-    iny
-    lda (ptr2),y
-    dey
-    sta (ptr1),y
-    bra advance
+        lda (source),y
+        sta (dest),y
+        iny
+        lda (source),y
+        sta (dest),y
+        iny
+        .if limit
+            cpy #limit          ; carry clear while inside the block
+        .else
+            clc                 ; retain Z from INY for the full page
+        .endif
+        beq done
+        lda ptr2
+        adc #7
+        sta ptr2
+        bcc entry
+        inc ptr2+1
+        bra entry
+    .endmacro
+    bne apply                   ; packed page already starts with Y = 0
+    transferEntries ptr2, ptr1, 0
 apply:
-    lda (ptr1)
-    sta (ptr2),y
-    lda (ptr1),y
-    iny
-    sta (ptr2),y
-advance:
-    clc
-    lda ptr1
-    adc #2
-    sta ptr1
-    bcc nextSource
-    inc ptr1+1
-nextSource:
-    clc
-    lda ptr2
-    adc #9
-    sta ptr2
-    bcc nextEntry
-    inc ptr2+1
-nextEntry:
-    dex
-    bne entry
-    pla
-    sta RAM_BANK
+    ldy #0
+    transferEntries ptr1, ptr2, 32
+done:
+    stx RAM_BANK
     rts
 .endproc
 
-; Only nonzero resume offsets need a lookup. Read the two bytes in place
-; while bank 5 is mapped. Carry set means valid. On carry clear A=0
-; requests a disk lookup and A=1 rejects an out-of-range offset.
+; Check cached resume offsets in place. Only misses require a disk lookup.
 .import _logics
 .proc checkLoadedLogic
     tya

@@ -6,6 +6,8 @@ _b6SaveSnapshotRead:
     ldy #2
     bra snapshot_copy
 _b6SaveSnapshotWrite:
+    stz _b6CrcVerifiedStream
+    stz _b6CrcVerifiedStream+1
     ldy #0
 
 .proc snapshot_copy
@@ -34,7 +36,7 @@ _b6SaveSnapshotWrite:
     lda (c_sp),y
     sta ptr3+1
 
-copy_prepared:                    ; ptr3 = offset, sreg = length, tmp2 = linear pointer slot.
+copy_prepared:                    ; ptr3 = offset, sreg = length, tmp2 = pointer slot and copy flags.
     ldx #0
 @find_bank:
     sec
@@ -55,6 +57,7 @@ copy_prepared:                    ; ptr3 = offset, sreg = length, tmp2 = linear 
     txa
     tay
     lda tmp2
+    and #2
     eor #2
     tax
     clc
@@ -96,7 +99,7 @@ copy_prepared:                    ; ptr3 = offset, sreg = length, tmp2 = linear 
 @copy:
     lda banks,y
     tay
-    jsr copy_bank_chunk
+    jsr copy_snapshot_chunk
     lda sreg
     ora sreg+1
     bne @advance
@@ -104,7 +107,9 @@ copy_prepared:                    ; ptr3 = offset, sreg = length, tmp2 = linear 
 
 @advance:
     ; The copy already advanced both pointers by the full pages in the chunk.
-    ldx tmp2
+    lda tmp2
+    and #2
+    tax
     tya
     clc
     adc ptr1,x

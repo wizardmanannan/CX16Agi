@@ -1,7 +1,8 @@
 extern byte* var;
 extern boolean* flag;
 
-typedef char save_view_layout_must_be_39[(sizeof(ViewTable) == 39) ? 1 : -1];
+typedef char save_view_layout_must_be_39[(sizeof(ViewTable) == 39 && VIEW_TABLE_SIZE == 20 &&
+	VIEWTAB_BANK == 9 && offsetof(ViewTable, loopData) == 10 && offsetof(ViewTable, celData) == 14) ? 1 : -1];
 typedef char save_event_layout_must_be_5[(sizeof(EventType) == 5) ? 1 : -1];
 typedef char save_picture_operation_layout[(sizeof(PictureDrawOperation) == 8 &&
 	offsetof(PictureDrawOperation, type) == 0 && offsetof(PictureDrawOperation, arguments) == 1 &&
@@ -25,30 +26,47 @@ boolean b6WriteSaveObjectRooms(SaveStream* stream, byte count);
 #pragma wrapped-call (pop)
 #pragma wrapped-call (push, trampoline, SAVE_RESTORE_TRANSFER_BANK)
 boolean __fastcall__ b6WriteSavePictureOperations(SaveStream* stream);
+boolean b6TransferBankedSaveData(SaveStream*, byte*, unsigned int, byte, boolean, boolean);
+boolean __fastcall__ b6WriteSaveViews(SaveStream* stream);
 #pragma wrapped-call (pop)
 
 #define SAVE_LOGIC_ENTRIES_PER_BLOCK 16
+#define SAVE_LOGIC_ENTRIES_PER_WRITE 128
 #define SAVE_RUNTIME_BYTES 11
 
-typedef char save_logic_block_layout[(SAVE_LOGIC_ENTRIES_PER_BLOCK == 16 && sizeof(unsigned int) == 2) ? 1 : -1];
+typedef char save_logic_block_layout[(SAVE_LOGIC_ENTRIES_PER_BLOCK == 16 &&
+	SAVE_LOGIC_ENTRIES_PER_WRITE == 128 && LOCAL_WORK_AREA_SIZE >= 256 &&
+	sizeof(unsigned int) == 2) ? 1 : -1];
 
 #pragma code-name (push, "BANKRAM0A")
 
-static boolean b6TransferSaveLogicEntries(SaveStream* stream)
+/* F5 owns the foreground work area until the synchronous transfer returns.
+   Pack one page at a time without growing the stack. Restore checks 16 entries. */
+static boolean b6WriteSaveLogicEntries(SaveStream* stream)
 {
-	unsigned int packed[SAVE_LOGIC_ENTRIES_PER_BLOCK];
 	LOGICEntry* entry = logics;
-	byte logicNumber = 0;
-	boolean reading = !stream->writing;
+	byte blocks = NO_DIRECTORY_ENTRYS / SAVE_LOGIC_ENTRIES_PER_WRITE;
 	do
 	{
-		if (!reading) b6PackSaveLogicEntries(entry, (byte*)packed);
-		if (!b6TransferSaveData(stream, (byte*)packed, sizeof packed, 0, FALSE, reading)) return FALSE;
-		if (reading)
-		{
-			if (!b6ValidateSaveLogicBlock(logicNumber, packed)) return FALSE;
-			if (stream->apply) b6ApplySaveLogicEntries(entry, (const byte*)packed);
-		}
+		b6PackSaveLogicEntries(entry, GOLDEN_RAM_WORK_AREA);
+		if (!b6TransferSaveData(stream, GOLDEN_RAM_WORK_AREA,
+			SAVE_LOGIC_ENTRIES_PER_WRITE * 2, 0, FALSE, FALSE)) return FALSE;
+		entry += SAVE_LOGIC_ENTRIES_PER_WRITE;
+	} while (--blocks);
+	return TRUE;
+}
+
+static boolean b6TransferSaveLogicEntries(SaveStream* stream)
+{
+	LOGICEntry* entry = logics;
+	byte logicNumber = 0;
+	if (stream->writing) return b6WriteSaveLogicEntries(stream);
+	do
+	{
+		unsigned int packed[SAVE_LOGIC_ENTRIES_PER_BLOCK];
+		if (!b6TransferSaveData(stream, (byte*)packed, sizeof packed, 0, FALSE, TRUE)) return FALSE;
+		if (!b6ValidateSaveLogicBlock(logicNumber, packed)) return FALSE;
+		if (stream->apply) b6ApplySaveLogicEntries(entry, (const byte*)packed);
 		entry += SAVE_LOGIC_ENTRIES_PER_BLOCK;
 		/* The byte index wraps after all 256 entries. */
 	} while (logicNumber += SAVE_LOGIC_ENTRIES_PER_BLOCK);
@@ -99,7 +117,7 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 		}
 	}
 	else if (!b6WriteSavePictureOperations(stream)) return FALSE;
-	if (!b6TransferStagedSaveData(stream, b6RandomNumbers, NO_RANDOM_NUMBERS, RANDOM_BANK,
+	if (!b6TransferBankedSaveData(stream, b6RandomNumbers, NO_RANDOM_NUMBERS, RANDOM_BANK,
 		TRUE, stream->apply)) return FALSE;
 	byteValue = b6RandomCounter;
 	if (!b6TransferSaveByte(stream, &byteValue)) return FALSE;
@@ -119,7 +137,7 @@ boolean b6ReadSaveObjectRooms(SaveStream* stream, byte count);
 static boolean b6TransferSaveControllers(SaveStream* stream)
 {
 	/* Rebuilding from the forward table changes which duplicate set.key wins. */
-	if (!b6TransferStagedSaveData(stream, b1PetciiToControllers, LARGEST_PETSCII + 1U, CONTROLLER_BANK,
+	if (!b6TransferBankedSaveData(stream, b1PetciiToControllers, LARGEST_PETSCII + 1U, CONTROLLER_BANK,
 		TRUE, stream->apply)) return FALSE;
 	if (!stream->writing && stream->apply)
 		b6PictureOperationOverflow = FALSE;
@@ -146,19 +164,17 @@ boolean b6TransferSavePayload(SaveStream* stream, unsigned int objectCount)
 		if (!b6WriteSaveObjectRooms(stream, (byte)objectCount)) return FALSE;
 	}
 	else if (!b6ReadSaveObjectRooms(stream, (byte)objectCount)) return FALSE;
-	if (!b6TransferStagedSaveData(stream, (byte*)b7String, 12U * 40U, STRING_BANK, TRUE, stream->apply) ||
-		!b6TransferStagedSaveData(stream, (byte*)b7Events, 256U * sizeof(EventType), STRING_BANK, TRUE, stream->apply)) return FALSE;
-	for (i = 0; i < VIEW_TABLE_SIZE; ++i)
+	if (!b6TransferBankedSaveData(stream, (byte*)b7String, 12U * 40U, STRING_BANK, TRUE, stream->apply) ||
+		!b6TransferBankedSaveData(stream, (byte*)b7Events, 256U * sizeof(EventType), STRING_BANK, TRUE, stream->apply)) return FALSE;
+	if (!reading)
 	{
-		if (!reading)
+		if (!b6WriteSaveViews(stream)) return FALSE;
+	}
+	else
+	{
+		for (i = 0; i < VIEW_TABLE_SIZE; ++i)
 		{
-			getViewTab(&view, (byte)i);
-			view.loopData = NULL;
-			view.celData = NULL;
-		}
-		if (!b6TransferSaveData(stream, (byte*)&view, sizeof(view), 0, FALSE, reading)) return FALSE;
-		if (reading)
-		{
+			if (!b6TransferSaveData(stream, (byte*)&view, sizeof(view), 0, FALSE, TRUE)) return FALSE;
 			if (!b6ValidateSavedViewPayload(&view)) return FALSE;
 			if (stream->apply) setViewTab(&view, (byte)i);
 		}

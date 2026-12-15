@@ -17,8 +17,12 @@
 .import _fread, _fwrite, _ferror, crcPages, crcSpan
 .import _b6PictureOperationCount, _b6TransferSavePayload, _b6FinishSaveHeader, _b6WriteSaveSnapshot
 .import _b6PictureOperationStorage, _b6PictureOperationStorageBank
-.importzp c_sp, ptr1, ptr2, ptr3, sreg, tmp1, tmp2, tmp3, tmp4
+.importzp c_sp, ptr1, ptr2, ptr3, ptr4, sreg, tmp1, tmp2, tmp3, tmp4
 
+.export _b6TransferBankedSaveData
+.import _b6CrcVerifiedStream
+SNAPSHOT_COPY_DIGEST = $80
+SNAPSHOT_TABLE_READ = $40 | 2
 RAM_BANK = $00
 ; Match the snapshot storage declarations in format/stream.h.
 FIRST_SIZE = 4480
