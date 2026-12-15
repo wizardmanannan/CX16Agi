@@ -77,3 +77,44 @@ check:
 .endproc
 
 _b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
+
+; One traversal-local key covers view, loop, cel and both expected counts.
+.segment "BANKRAM07"
+.export _b6SameSelection
+.proc _b6SameSelection
+    sta ptr1
+    stx ptr1+1
+    lda (c_sp)
+    sta ptr2
+    ldy #1
+    lda (c_sp),y
+    sta ptr2+1
+    ldx #4
+compare:
+    ldy offsets,x
+    lda (ptr1),y
+    phx
+    ply
+    cmp (ptr2),y
+    bne changed
+    dex
+    bpl compare
+    lda #1
+    bra done
+changed:
+    sta (ptr2),y
+    dex
+    bmi different
+    ldy offsets,x
+    lda (ptr1),y
+    phx
+    ply
+    bra changed
+different:
+    lda #0
+done:
+    ldx #0
+    jmp incsp2
+offsets:
+    .byte 6, 8, 9, 12, 13
+.endproc
