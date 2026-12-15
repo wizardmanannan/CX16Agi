@@ -337,11 +337,10 @@ boolean b6LoadAGIDirs(void)
 }
 
 #ifdef __CC65__
-/* Discovery finishes before any compressed volume can use the output buffer.
- * Keep eight original PETSCII prefix bytes, DIR and the terminator.
- * An empty slot records an overlong name without ever opening a truncated path. */
+/* Store the original PETSCII spelling, adding the terminator only on use.
+ * A rejected compressed LOGIC may overwrite this temporary listing. */
 extern byte b6V3DecodeOutputBuffer[LOCAL_WORK_AREA_SIZE];
-typedef char DirectoryName[8 + 3 + 1];
+typedef char DirectoryName[8 + 3];
 #define B6_CANDIDATES ((DirectoryName*)b6V3DecodeOutputBuffer)
 #define B6_CANDIDATE_COUNT (LOCAL_WORK_AREA_SIZE / sizeof(DirectoryName))
 static byte b6FindAGIv3Directories(unsigned long skip)
@@ -384,6 +383,7 @@ boolean b6TryInitFiles(void)
 {
 #ifdef __CC65__
 	byte found, i;
+	char name[sizeof(DirectoryName) + 1];
 	unsigned long skip = 0;
 #else
 	DIR* directory;
@@ -402,13 +402,16 @@ boolean b6TryInitFiles(void)
 		found = b6FindAGIv3Directories(skip);
 		for (i = 0; i < found; ++i)
 		{
-			char *name = B6_CANDIDATES[i];
+			memcpy(name, B6_CANDIDATES[i], sizeof(DirectoryName));
+			name[sizeof(DirectoryName)] = 0;
+			v3LzwCompressed = FALSE;
 			if (!*name)
 				b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
 			else if (b6LoadAGIv3DirFile(name)) return TRUE;
+			if (v3LzwCompressed) { ++i; break; }
 		}
-		skip += found;
-	} while (found == B6_CANDIDATE_COUNT);
+		skip += i;
+	} while (i < found || found == B6_CANDIDATE_COUNT);
 #else
 	if ((directory = opendir(".")) != NULL)
 	{

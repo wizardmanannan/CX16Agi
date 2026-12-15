@@ -415,24 +415,20 @@ boolean b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 }
 #pragma code-name (pop)
 
-/* Run beside the directory. Only the stack copy crosses the seek trampoline. */
+/* Exercise the same bounds, decompression and message checks as gameplay.
+ * The directory stays mapped only while copying its entry to the stack. */
 #pragma code-name (push, "BANKRAM10")
 boolean b10CheckStartupLogic(unsigned count)
 {
 	AGIFilePosType location;
-	char name[FILE_NAME_SIZE];
-	boolean valid;
+	AGIFile resource;
 	b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
 	if (!count || logdir[0].filePos == EMPTY) return FALSE;
 	location = logdir[0];
-	if (!b6BuildVolumeName(location.fileNum, name)) return FALSE;
-	if (!b6Cbm_openForSeeking(name))
-	{
-		b6ResourceLoadStatus = B6_RESOURCE_LOAD_MISSING_VOLUME;
-		return FALSE;
-	}
-	valid = b6SeekAndCheckSignature(name, &location);
-	cbm_close(SEQUENTIAL_LFN);
-	return valid;
+	if (!b6TryLoadAGIFile(LOGIC, &location, &resource)) return FALSE;
+	if (resource.messagePointers)
+		b10BankedDealloc((byte*)resource.messagePointers, resource.messageBank);
+	b10BankedDealloc(resource.code, resource.codeBank);
+	return TRUE;
 }
 #pragma code-name (pop)
