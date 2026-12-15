@@ -271,6 +271,13 @@ endif
 
 all: $(PROGRAM)
 
+# Allow cc65 to fold pushes only where it reduced the linked image.
+PUSH1_GUARD := -Wc --disable-opt,OptPush1
+PUSH1_OBJECTS := $(addprefix $(TARGETOBJDIR)/,view.o sound.o commands.o helpers.o parser.o \
+  agifiles.o picture.o textLayer.o logic.o object.o dependencyResolver.o words.o menu.o memoryManager.o)
+$(PUSH1_OBJECTS): private CFLAGS := $(subst $(PUSH1_GUARD),,$(CFLAGS))
+$(PUSH1_OBJECTS): makefile
+
 $(TARGETOBJDIR)/module.o: makefile
 
 -include $(DEPENDS)
