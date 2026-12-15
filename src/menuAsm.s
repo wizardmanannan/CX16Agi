@@ -1,4 +1,4 @@
-.include "x16.inc"                  ; Include Commander X16 hardware definitions
+.include "x16.s"                  ; Include Commander X16 hardware definitions
 
 .ifndef MENU_INC                    ; Prevent multiple inclusion of this header
 
