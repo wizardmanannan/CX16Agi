@@ -237,21 +237,8 @@ readBankImage:
 
 .segment "RAMINIT"
 .proc loadNumberedBanks
-    ; Only heap slots need a cold clear. ld65 emits the numbered images
-    ; including their static data. Runtime tables have explicit initializers.
-    ldy #$3F
-    ldx #0
-@heap:
-    sty RAM_BANK
-@column:
-    .repeat 32, page
-        stz $A000 + page * 256,x
-    .endrepeat
-    inx
-    bne @column
-    dey
-    cpy #NUMBERED_BANKS
-    bne @heap
+    ; Heap slots have the same contract on first use and reuse. The allocator
+    ; resets ownership, and each resource initializes its own payload.
     lda #<codeName
     sta startupImageName
     lda #>codeName
