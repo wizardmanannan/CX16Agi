@@ -223,7 +223,10 @@ SOURCES := $(wildcard $(SRCDIR)/*.c)
 SOURCES += $(wildcard $(SRCDIR)/*.C)
 SOURCES += $(SRCDIR)/main.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
-SOURCES += $(SRCDIR)/load/volume/stagedRead.s
+SOURCES += $(addprefix $(SRCDIR)/load/volume/,stagedRead.s name.s seek.s)
+SOURCES += $(addprefix $(SRCDIR)/load/codec/,decodeCallback.s logicMessageDecode.s pictureDecode.s)
+SOURCES += $(addprefix $(SRCDIR)/load/codec/lzw/,BitReader.s Decode.s Workspace.s)
+SOURCES += $(SRCDIR)/load/directory/chunks.s
 SOURCES += $(SRCDIR)/persistence/format/binaryIo.s
 SOURCES += $(SRCDIR)/persistence/snapshot/bankedState.s
 SOURCES += $(SRCDIR)/persistence/module.c
@@ -314,7 +317,7 @@ $(TARGETOBJDIR)/loadingScreenFailure.o: $(SRCDIR)/loadingScreen/render/failure/b
 $(TARGETOBJDIR)/loadingScreenAssets.o: $(SRCDIR)/loadingScreen/assets.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
 
-vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
+vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/load/volume $(SRCDIR)/load/codec $(SRCDIR)/load/codec/lzw $(SRCDIR)/load/directory $(SRCDIR)/persistence/format $(SRCDIR)/persistence/snapshot
 
 $(TARGETOBJDIR)/%.o: %.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
