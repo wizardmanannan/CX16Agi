@@ -36,26 +36,6 @@ static void b6PublishDirectoryChunk(AGIFilePosType *destination, byte entries)
 #pragma code-name (pop)
 #pragma code-name (push, "CODE")
 
-/* MEKS fingerprints all slots, including the unused tail. The linked
- * tables start zeroed. Only a retry or reload needs to discard old rows. */
-static void b6BeginDirectoryRead(void)
-{
-	static boolean used;
-	if (used)
-	{
-#ifdef __CC65__
-		extern void b6ClearDirectories(void);
-		b6ClearDirectories();
-#else
-		memset(logdir, 0, sizeof logdir);
-		memset(picdir, 0, sizeof picdir);
-		memset(viewdir, 0, sizeof viewdir);
-		memset(snddir, 0, sizeof snddir);
-#endif
-	}
-	used = TRUE;
-}
-
 /* A negative limit denotes a section that ends at EOF. */
 static int b6ReadDirectorySection(FILE *file, AGIFilePosType *table, int limit, boolean legacy)
 {
@@ -114,19 +94,38 @@ static int b6ReadDirectorySection(FILE *file, AGIFilePosType *table, int limit, 
 		}
 		if (result & B6_DIRECTORY_READ_END)
 		{
-			if ((limit < 0 || limit == count) && !remainder) return count;
+			if ((limit < 0 || limit == count) && !remainder) goto completeSection;
 			break;
 		}
 	}
-	if (limit == count) return count;
-	b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
-	return -1;
+	if (limit != count)
+	{
+		b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
+		return -1;
+	}
+
+completeSection:
+	/* MEKS includes all slots. Each decoded record overwrites five bytes,
+	   so only the unused tail needs initialization, even after a retry. */
+#ifdef __CC65__
+	memsetBanked(table + count, 0, (NO_DIRECTORY_ENTRYS - count) * sizeof *table, DIRECTORY_BANK);
+#else
+	memset(table + count, 0, (NO_DIRECTORY_ENTRYS - count) * sizeof *table);
+#endif
+	return count;
 }
 
 #pragma code-name (pop)
 static boolean b6LoadAGIDir(AGIFilePosType *table, const char *name, int *count);
 
 #pragma code-name (push, "CODE")
+static boolean b6CloseDirectory(FILE *file)
+{
+	if (!fclose(file)) return TRUE;
+	b6ResourceLoadStatus = B6_RESOURCE_LOAD_READ_ERROR;
+	return FALSE;
+}
+
 static boolean b6LoadAGIDir(AGIFilePosType *table, const char *name, int *count)
 {
 	FILE *file = fopen(name, B6_FILE_FLAGS);
@@ -138,8 +137,12 @@ static boolean b6LoadAGIDir(AGIFilePosType *table, const char *name, int *count)
 		return FALSE;
 	}
 	loaded = b6ReadDirectorySection(file, table, -1, TRUE);
-	fclose(file);
-	if (loaded < 0) return FALSE;
+	if (loaded < 0)
+	{
+		fclose(file);
+		return FALSE;
+	}
+	if (!b6CloseDirectory(file)) return FALSE;
 	*count = loaded;
 	return TRUE;
 }
@@ -258,7 +261,6 @@ static boolean b6LoadAGIv3DirFile(const char* fileName)
 		return FALSE;
 	}
 #endif
-	b6BeginDirectoryRead();
 	for (section = 0; section < 4; ++section)
 	{
 		i = b6ReadDirectorySection(fp, b6V3Directories[section], section == 3 ? -1 : (int)counts[section], FALSE);
@@ -269,11 +271,7 @@ static boolean b6LoadAGIv3DirFile(const char* fileName)
 		}
 		counts[section] = (unsigned int)i;
 	}
-	if (fclose(fp) != 0)
-	{
-		b6ResourceLoadStatus = B6_RESOURCE_LOAD_READ_ERROR;
-		return FALSE;
-	}
+	if (!b6CloseDirectory(fp)) return FALSE;
 	numLogics = (int)counts[0];
 	numPictures = (int)counts[1];
 	numViews = (int)counts[2];
@@ -308,7 +306,6 @@ boolean b6LoadAGIDirs(void)
 #ifdef VERBOSE
 		printf("Loading Indexes");
 #endif // VERBOSE
-		b6BeginDirectoryRead();
 		if (!b6LoadAGIDir(logdir, B6_LOG_DIR, &numLogics) ||
 			!b6LoadAGIDir(picdir, B6_PIC_DIR, &numPictures) ||
 			!b6LoadAGIDir(viewdir, B6_VIEW_DIR, &numViews) ||

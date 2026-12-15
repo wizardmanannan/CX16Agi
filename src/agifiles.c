@@ -40,7 +40,7 @@ const char B6_SND_DIR[] = "snddir";
 byte avisDurgan[11] = { 0x41, 0x76, 0x69, 0x73, 0x20, 0x44, 0x75, 0x72, 0x67, 0x61, 0x6E };//https://www.liquisearch.com/what_is_avis_durgan
 
 
-#pragma bss-name (push, "BANKRAM10")
+#pragma bss-name (push, "DIRECTORIES")
 AGIFilePosType logdir[NO_DIRECTORY_ENTRYS];
 AGIFilePosType picdir[NO_DIRECTORY_ENTRYS];
 AGIFilePosType viewdir[NO_DIRECTORY_ENTRYS];

@@ -90,34 +90,8 @@ noInput:
     rts
 .endproc
 
-.export _b6ClearDirectories
-.import _logdir, _picdir, _viewdir, _snddir
-.assert _picdir = _logdir + 1280, lderror, "directory layout"
-.assert _viewdir = _picdir + 1280, lderror, "directory layout"
-.assert _snddir = _viewdir + 1280, lderror, "directory layout"
-.proc _b6ClearDirectories
-    lda RAM_BANK
-    pha
-    lda #DIRECTORY_BANK
-    sta RAM_BANK
-    lda #<_logdir
-    sta ptr1
-    lda #>_logdir
-    sta ptr1+1
-    ldx #20
-    lda #0
-    tay
-loop:
-    sta (ptr1),y
-    iny
-    bne loop
-    inc ptr1+1
-    dex
-    bne loop
-    pla
-    sta RAM_BANK
-    rts
-.endproc
+.import __DIRECTORIES_RUN__, __DIRECTORIES_SIZE__
+.assert __DIRECTORIES_RUN__ + __DIRECTORIES_SIZE__ <= $bfdc, lderror, "directory overlaps allocator metadata"
 
 ; A = nonzero record count, stack = destination. Both code and scratch are
 ; below the bank window. Restore the caller's bank before restoring interrupts.
