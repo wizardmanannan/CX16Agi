@@ -48,7 +48,8 @@ imageChunk: .res 1
     beq @failed
 
     jsr _get_numbanks
-    beq @usable                  ; Zero denotes all 256 banks.
+    cpx #0                       ; get_numbanks returns 256 as X=1, A=0.
+    bne @usable
     cmp #$40                     ; Allocator uses banks $13 through $3F.
     bcc @failed
 @usable:
@@ -76,6 +77,23 @@ imageChunk: .res 1
     lda #1
     ldx #0
     jmp _exit
+.endproc
+
+; Optional renderer and scene assets use a borrowed heap bank (no PRG header).
+; The caller owns that mapping and no startup request can be active here.
+.export _readOverlayImage
+.proc _readOverlayImage
+    sta imageRemaining
+    stx imageRemaining+1
+    jsr popax
+    sta ptr2
+    stx ptr2+1
+    jsr popax
+    sta startupImageName
+    stx startupImageName+1
+    jsr readStartupImage
+    ldx #0
+    rts
 .endproc
 
 ; The resident reader also loads .INIT. It may write only the linked overlay

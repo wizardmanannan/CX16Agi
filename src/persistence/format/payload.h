@@ -118,6 +118,8 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 	{
 		byte operationIndex = 0;
 		PictureDrawOperation rows[4];
+		StampProbe stamp;
+		stamp.width = 0;
 		do
 		{
 			byte batch = byteValue > 4 ? 4 : byteValue;
@@ -129,7 +131,7 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 				/* Only overlay lookup depends solely on the picture ID. A failed
 				 * probe ends the traversal before its bit can be reused. */
 				if ((row->type != B6_PICTURE_OPERATION_OVERLAY || !b6PictureSeen(row->arguments[0], seen)) &&
-					!b6ValidateRestorePictureOperation(row, !stream->apply)) return FALSE;
+					!b6ValidateRestorePictureOperation(row, stream->apply ? NULL : &stamp)) return FALSE;
 				if (stream->apply && !b6SetPictureOperation(operationIndex, row)) return FALSE;
 				++operationIndex;
 				++row;
@@ -168,7 +170,6 @@ static boolean b6TransferSaveControllers(SaveStream* stream)
 }
 
 extern boolean __fastcall__ b6ValidateSavedViewPayload(const ViewTable* view);
-extern boolean __fastcall__ b6InspectSavedViews(const byte* rows);
 extern SaveStream* volatile b6CrcVerifiedStream;
 
 boolean b6TransferSavePayload(SaveStream* stream, unsigned int objectCount)
@@ -197,10 +198,8 @@ boolean b6TransferSavePayload(SaveStream* stream, unsigned int objectCount)
 	}
 	else if (stream == b6CrcVerifiedStream && !stream->apply)
 	{
-		/* The complete VIEW table fits in span one (stateValidation.h). */
-		const byte* rows = saveSnapshot + stream->position;
-		if (!b6TransferSaveData(stream, NULL, VIEW_TABLE_SIZE * sizeof(view), 0, FALSE, FALSE) ||
-			!b6InspectSavedViews(rows)) return FALSE;
+		/* The domain scan validates serialized fields and resources together. */
+		if (!b6TransferSaveData(stream, NULL, VIEW_TABLE_SIZE * sizeof(view), 0, FALSE, FALSE)) return FALSE;
 	}
 	else
 	{

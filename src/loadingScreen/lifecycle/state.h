@@ -27,7 +27,6 @@ boolean b6LoadingScreenShouldShowForResource(boolean relevantResource, boolean c
 void b6LoadingScreenRoomTransitionCompleted(void);
 void b6LoadingScreenReset(void);
 boolean b6LoadingScreenBegin(boolean shouldShow);
-boolean b6LoadingScreenUpdateProgress(byte progress);
 void b6LoadingScreenHide(void);
 void b6LoadingScreenFail(void);
 void b6LoadingScreenRequestSpriteUpdate(void);

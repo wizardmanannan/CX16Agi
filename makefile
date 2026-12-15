@@ -227,12 +227,12 @@ SOURCES += $(wildcard $(SRCDIR)/*.C)
 SOURCES += $(SRCDIR)/main.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
 SOURCES += $(SRCDIR)/load/volume/stagedRead.s
-SOURCES += $(SRCDIR)/bankAlloc.s $(SRCDIR)/bankedCopy.s $(SRCDIR)/load/words/wordStream.s $(SRCDIR)/load/words/wordRecord.s
+SOURCES += $(SRCDIR)/bankedCopy.s $(SRCDIR)/load/words/wordStream.s $(SRCDIR)/load/words/wordRecord.s
 SOURCES += $(SRCDIR)/persistence/format/binaryIo.s
 SOURCES += $(SRCDIR)/persistence/snapshot/bankedState.s
 SOURCES += $(SRCDIR)/persistence/module.c
 $(TARGETOBJDIR)/module.o: private LEGACY_OPT_FLAGS :=
-SOURCES += $(SRCDIR)/viewRle.s
+SOURCES += $(SRCDIR)/viewRle.s $(SRCDIR)/bankAlloc.s
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
@@ -244,7 +244,7 @@ SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.a65)
 OBJECTS := $(addsuffix .o,$(basename $(addprefix $(TARGETOBJDIR)/,$(notdir $(SOURCES)))))
 
 # The loader keeps its rendering and banked assets in separate objects.
-OBJECTS += $(TARGETOBJDIR)/loadingScreenVera.o $(TARGETOBJDIR)/loadingScreenAssets.o
+OBJECTS += $(TARGETOBJDIR)/loadingScreenVera.o $(TARGETOBJDIR)/loadingScreenAssets.o $(TARGETOBJDIR)/loadingScreenFailure.o
 
 # Set DEPENDS to something like 'obj/c64/foo.d obj/c64/bar.d'.
 DEPENDS := $(OBJECTS:.o=.d)
@@ -267,6 +267,14 @@ endif
 .PHONY: all test clean zap love
 
 all: $(PROGRAM)
+
+# Allow cc65 to fold pushes only where it reduced the linked image.
+PUSH1_OBJECTS := $(addprefix $(TARGETOBJDIR)/,view.o sound.o commands.o helpers.o parser.o \
+  agifiles.o picture.o textLayer.o logic.o object.o dependencyResolver.o words.o menu.o memoryManager.o)
+ifneq ($(origin CFLAGS),command line)
+$(PUSH1_OBJECTS): private OMIT_PUSH1_GUARD := -Wc --disable-opt,OptPush1
+endif
+$(PUSH1_OBJECTS): makefile
 
 $(TARGETOBJDIR)/module.o: makefile
 
@@ -307,12 +315,24 @@ CC65TARGET := $(firstword $(subst .,$(SPACE),$(TARGETLIST)))
 $(TARGETOBJDIR):
 	$(call MKDIR,$@)
 
+# Changing release options must invalidate the objects as well as the link.
+ifdef RELEASE_OBJECTS
+.PHONY: check-release-options
+$(OBJECTS): $(TARGETOBJDIR)/release.options
+$(TARGETOBJDIR)/release.options: check-release-options | $(TARGETOBJDIR)
+	@set -e; { $(CC) --version 2>&1; printf '%s\n' '$(CC)' '$(CFLAGS)' '$(ASFLAGS)'; } > "$@.tmp"; \
+	if cmp -s "$@.tmp" "$@"; then rm -f "$@.tmp"; else mv "$@.tmp" "$@"; fi
+endif
+
 vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/persistence
 
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
-	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -I $(SRCDIR) -o $@ $<
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(subst $(OMIT_PUSH1_GUARD),,$(CFLAGS)) -I $(SRCDIR) -o $@ $<
 
 $(TARGETOBJDIR)/loadingScreenVera.o: $(SRCDIR)/loadingScreen/render/vera.s | $(TARGETOBJDIR)
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
+
+$(TARGETOBJDIR)/loadingScreenFailure.o: $(SRCDIR)/loadingScreen/render/failure/build.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
 
 $(TARGETOBJDIR)/loadingScreenAssets.o: $(SRCDIR)/loadingScreen/assets.s | $(TARGETOBJDIR)
@@ -376,7 +396,7 @@ RELEASE_MANIFEST = awk -v banks='$(RELEASE_BANKS)' -f tools/release-manifest.awk
 .PHONY: release-build release-bundle package-release-bundle verify-release-bundle
 # Relink all sidecars together while reusing the compiled objects.
 release-build:
-	$(MAKE) -W cx16-bank.cfg all TARGETS=cx16 PROGRAM="$(RELEASE_BUILD_DIR)/agi" \
+	$(MAKE) -W cx16-bank.cfg all TARGETS=cx16 RELEASE_OBJECTS=1 PROGRAM="$(RELEASE_BUILD_DIR)/agi" \
 		OBJDIR="$(RELEASE_BUILD_DIR)/obj" LDFLAGS="-Ln $(abspath $(RELEASE_BUILD_DIR))/agi.cx16.lbl"
 
 release-bundle: release-build

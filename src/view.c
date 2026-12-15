@@ -2019,6 +2019,7 @@ extern boolean __fastcall__ b9ValidateViewRle(const byte* start, const byte* end
 
 #pragma code-name (push, "BANKRAM01")
 #ifdef __CC65__
+extern boolean __fastcall__ b9ViewHasTerminator(unsigned length, AGIFile* resource, unsigned offset);
 typedef char view_field_asm_offsets[(offsetof(AGIFile, code) == 4 &&
 	offsetof(AGIFile, codeBank) == 6) ? 1 : -1];
 #else
@@ -2035,11 +2036,18 @@ unsigned int b9ViewResourceWord(AGIFile* resource, unsigned int offset)
 	memCpyBanked(value, resource->code + offset, resource->codeBank, sizeof(value));
 	return (unsigned int)value[0] | ((unsigned int)value[1] << 8);
 }
+
+static boolean b9ViewHasTerminator(unsigned length, AGIFile* resource, unsigned offset)
+{
+	while (length--)
+		if (!b9ViewResourceByte(resource, offset++)) return TRUE;
+	return FALSE;
+}
 #endif
 
 boolean b9ValidateViewResource(AGIFile* resource)
 {
-	unsigned int size, viewHeaderSize, description, i, loopOffset, loopHeaderSize;
+	unsigned int size, viewHeaderSize, description, loopOffset, loopHeaderSize;
 	unsigned int relativeCellOffset, cellOffset, sourceLoopOffset, sourceLoopHeaderSize;
 	unsigned int sourceRelativeCellOffset, sourceCellOffset, bitmapOffset;
 	byte loopCount, celCount, loopIndex, celIndex, sourceLoop, width, height, flags;
@@ -2068,8 +2076,7 @@ boolean b9ValidateViewResource(AGIFile* resource)
 	if (description)
 	{
 		if (description >= size) return FALSE;
-		for (i = description; i < size && b9ViewResourceByte(resource, i); ++i) {}
-		if (i == size) return FALSE;
+		if (!b9ViewHasTerminator(size - description, resource, description)) return FALSE;
 	}
 
 	/* Validate every loop table before following cel or mirror references. */
@@ -2181,17 +2188,10 @@ byte* b9AllocViewResource(int size, byte* bank)
 static boolean setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 {
 	byte numberOfLoops;
-	boolean isThereADescription;
-	const char* description;
-	int descriptionLength;
+	unsigned int description;
 	byte loopsBank;
-#ifdef VERBOSE_LOAD_VIEWS
-	byte tmp[10];
-#endif
-	/* Counts are entries, offsets are words. Copy each table exactly once. */
-	if (tempAGI->codeSize < POSITION_OF_LOOPS_OFFSET) return FALSE;
+	/* All offsets and the description terminator were validated at load. */
 	numberOfLoops = b9ViewResourceByte(tempAGI, POSITION_OF_NO_LOOPS);
-	if (!numberOfLoops || POSITION_OF_LOOPS_OFFSET + 2U * numberOfLoops > tempAGI->codeSize) return FALSE;
 	memCpyBankedBetween(viewHeaderBuffer, VIEW_BUFFERS_BANK, tempAGI->code,
 		tempAGI->codeBank, POSITION_OF_LOOPS_OFFSET + 2U * numberOfLoops);
 
@@ -2200,38 +2200,10 @@ static boolean setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 	printf("there are %d loops\n", numberOfLoops);
 #endif
 
-	isThereADescription = (const char*)viewHeaderBuffer[POSITION_OF_DESCRIPTION] || viewHeaderBuffer[POSITION_OF_DESCRIPTION + 1];
-
-	if (isThereADescription)
-	{
-		description = (const char*)(tempAGI->code + viewHeaderBuffer[POSITION_OF_DESCRIPTION] + viewHeaderBuffer[POSITION_OF_DESCRIPTION + 1] * 256);
-		descriptionLength = strLenBanked((char*)description, tempAGI->codeBank);
-
-#ifdef VERBOSE_SET_VIEWS
-		printf("Description length %d. The description is %s\n", descriptionLength, description);
-#endif // VERBOSE_ALLOC_WATCH
-	}
-	else {
-
-#ifdef VERBOSE_SET_VIEWS
-		printf("there is no description");
-#endif // VERBOSE_ALLOC_WATCH
-		//TODO: Use /0
-		description = (const char*)&tempAGI->code[POSITION_OF_DESCRIPTION]; //Going to be zero. We can do this even though we are not on the bank; there is no deference
-	}
-
-#ifdef VERBOSE_SET_VIEWS
-	memCpyBanked(&tmp[0], (byte*)localView->description, localView->loopsBank, descriptionLength);
-	if (tmp[0] == 0)
-	{
-		printf("The description is empty\n");
-	}
-	else
-	{
-		printf("The description is not empty\n");
-		printf("It has a value of %s ", description);
-	}
-#endif
+	description = viewHeaderBuffer[POSITION_OF_DESCRIPTION] |
+		((unsigned)viewHeaderBuffer[POSITION_OF_DESCRIPTION + 1] << 8);
+	/* A missing description points at its own zero offset. */
+	if (!description) description = POSITION_OF_DESCRIPTION;
 
 	localView->loops = (Loop*)b9AllocViewResource(numberOfLoops * sizeof(Loop), &loopsBank);
 	if (!localView->loops) return FALSE;
@@ -2239,7 +2211,7 @@ static boolean setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 	memsetBanked((byte*)localView->loops, 0, numberOfLoops * sizeof(Loop), loopsBank);
 
 	localView->numberOfLoops = numberOfLoops;
-	localView->description = description;
+	localView->description = (const char*)tempAGI->code + description;
 	localView->loopsBank = loopsBank;
 	localView->maxCels = 0;
 	localView->maxVeraSlots = 0;
@@ -2352,10 +2324,10 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 		printf("loaded agiFile of total size %u\n", tempAGI.totalSize);
 #endif
 
-		if (b6RestoreLoadActive && !b9ValidateViewResource(&tempAGI))
+		if (!b9ValidateViewResource(&tempAGI))
 		{
 			b10BankedDealloc(tempAGI.code, tempAGI.codeBank);
-			b6RestoreLoadFailed = TRUE;
+			if (b6RestoreLoadActive) b6RestoreLoadFailed = TRUE;
 			return FailToAllocate;
 		}
 		if (!setViewData(viewNum, &tempAGI, &localView))

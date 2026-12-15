@@ -28,6 +28,7 @@ _b6InitInterpreter:
 rts
 
 .include "load/startup/images.s"
+
 .segment "CODE"
 .export _initLogicTable, _bAInitViews
 .pushseg

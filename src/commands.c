@@ -63,7 +63,6 @@ extern boolean hasEnteredNewRoom, exitAllLogics;
 extern byte horizon;
 extern int controlMode;
 
-extern int picFNum;
 
 int currentLog, agi_bg = 1, agi_fg = 16;
 extern char cursorChar;
@@ -366,10 +365,8 @@ void b2Draw_pic() // 1, 0x80
 
 	b0CGetLoadedPicture(&loadedPicture, pNum);
 
-	picFNum = pNum;
-
-	b11DrawPic(loadedPicture.data, loadedPicture.size, TRUE, pNum);
-	bAResetSpriteMemory(TRUE);
+	if (b11DrawPic(loadedPicture.data, loadedPicture.size, TRUE, pNum))
+		bAResetSpriteMemory(TRUE);
 
 	return;
 }
@@ -397,8 +394,8 @@ void b2Overlay_pic() // 1, 0x80
 
 	b0CGetLoadedPicture(&loadedPicture, pNum);
 
-	b11DrawPic(loadedPicture.data, loadedPicture.size, FALSE, pNum);
-	bAResetSpriteMemory(TRUE);
+	if (b11DrawPic(loadedPicture.data, loadedPicture.size, FALSE, pNum))
+		bAResetSpriteMemory(TRUE);
 
 	return;
 }

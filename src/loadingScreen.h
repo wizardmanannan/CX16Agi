@@ -9,6 +9,6 @@
 void b6DisplayLoadingScreen(void);
 void b6DismissLoadingScreen(void);
 void b6PresentLoadedFrame(IRQ_COMMAND state);
-void b6UpdateLoadingScreenProgress(byte progress);
 #pragma wrapped-call (pop)
+void b6UpdateLoadingScreenProgress(byte progress);
 #endif

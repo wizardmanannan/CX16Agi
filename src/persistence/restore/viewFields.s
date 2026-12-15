@@ -1,20 +1,19 @@
-.export _b6ValidateSavedViewFields, _b6ValidateSavedViewPayload
+.export _b6ValidateSavedViewPayload
 .import return0
 .segment "CODE"
 
 ; Offsets, field widths and the flag mask are checked in stateValidation.h.
 .proc _b6ValidateSavedViewPayload
-    clc
-    .byte $a0                   ; LDY immediate skips SEC on the payload entry.
-domain:
-    sec
     sta ptr1
     stx ptr1+1
     ldy #28                     ; All low flag bits are allowed.
     lda (ptr1),y
     and #$d4
-    bcs domainFields
-
+    ldy #5                      ; Fold the coordinate high bytes into the flag check.
+    ora (ptr1),y
+    dey
+    dey
+    ora (ptr1),y
     ldy #10                     ; Fold both saved pointers into the flag check.
     ora (ptr1),y
     iny
@@ -27,7 +26,7 @@ domain:
     ldy #27
     lda (ptr1),y
     and #$41                    ; Only drawn or animated rows need loop and cel bounds.
-    beq check
+    beq domainFields
     ldy #8
     lda (ptr1),y
     iny
@@ -37,22 +36,15 @@ domain:
     lda (ptr1),y
     iny
     cmp (ptr1),y
-    bcc check
+    bcc domainFields
 invalid:
     jmp return0
 
 domainFields:
-    ldy #5                      ; Fold the coordinate high bytes into the flag check.
-    ora (ptr1),y
-    dey
-    dey
-    ora (ptr1),y
-    bne invalid
     ldy #26
     lda (ptr1),y
     cmp #16
     bcs invalid
-check:
     ldy #23
     lda (ptr1),y
     cmp #9
@@ -76,35 +68,58 @@ check:
     rts
 .endproc
 
-_b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
+.segment "BANKRAM0B"
+.import _b6ProbeViewSelection, incsp5
+.export _b6ValidateViewSelection
 
-.import _b6ValidateViewSelection
+; A/X is NULL for VIEW rows. During journal inspection the stamp key
+; shares stack offsets 2..4 (cel, loop, VIEW). Coordinates are checked
+; separately on every hit. A failed probe stops the walk immediately.
+.proc _b6ValidateViewSelection
+    cpx #0
+    beq probe                   ; The software stack is above zero page.
+    sta ptr1
+    stx ptr1+1
+    lda (ptr1)                  ; No width until the first successful probe.
+    beq replace
+    ldy #4
+compare:
+    lda (c_sp),y
+    cmp (ptr1),y
+    bne update
+    dey
+    cpy #2
+    bcs compare
+    tya                         ; Y = 1.
+    ldx #0
+    jmp incsp5
+replace:
+    ldy #4
+copy:
+    lda (c_sp),y
+update:
+    sta (ptr1),y
+    dey
+    cpy #2
+    bcs copy
+    lda ptr1
+probe:
+    jmp _b6ProbeViewSelection
+.endproc
+
+.segment "CODE"
 .export _b6ValidateSavedViews
-
-.export _b6InspectSavedViews
-_b6InspectSavedViews:
-    ldy #$80                    ; Payload pass checks serialized fields only.
-    bra scanViews
 
 ; The whole table fits in span one. Only a new resource selection needs
 ; to leave that bank. ptr1 walks the rows and tmp3 counts validated rows.
 .proc _b6ValidateSavedViews
-    ldy #0
-scan:
-    sty tmp3
+    stz tmp3
     ldy RAM_BANK
     phy
     ldy #FIRST_BANK
     sty RAM_BANK
 row:
-    bit tmp3
-    bpl domain
     jsr _b6ValidateSavedViewPayload
-    cmp #0
-    bne next
-    bra finish
-domain:
-    jsr _b6ValidateSavedViewFields
     cmp #0
     beq finish
     ldy #9
@@ -127,7 +142,6 @@ idle:
 next:
     inc tmp3
     lda tmp3
-    and #$7f
     cmp #20
     beq valid
     lda ptr1
@@ -148,8 +162,8 @@ finish:
     rts
 
 ; Preserve the cursor across the cc65 call. Stack arguments from nearest
-; to farthest are x, addToPic, cels, loops, cel, loop and view. Y coordinate
-; is the fastcall argument. Both coordinates and addToPic are zero.
+; to farthest are cels, loops, cel, loop and view. A/X passes NULL because
+; only picture stamps need the selected dimensions.
 checkResource:
     lda tmp3
     pha
@@ -157,7 +171,7 @@ checkResource:
     pha
     lda ptr1+1
     pha
-    ldy #7
+    ldy #5
     jsr subysp
     ldx #4
 arg:
@@ -168,9 +182,7 @@ arg:
     dex
     bpl arg
     lda #0
-    sta (c_sp)
-    ldy #1
-    sta (c_sp),y
+    tax
     ldy #<.bank(_b6ValidateViewSelection)
     sty RAM_BANK
     jsr _b6ValidateViewSelection
@@ -183,7 +195,7 @@ arg:
     plx
     stx tmp3
     rts
-slots:  .byte 2, 3, 5, 6, 4
+slots:  .byte 0, 1, 3, 4, 2
 
 ; Earlier rows have already passed resource validation. A zero cel count
 ; is a wildcard, so only the exact checked cel can reuse that result.
@@ -230,4 +242,3 @@ miss:
     rts
 fields: .byte 13, 9, 8, 6, 12
 .endproc
-scanViews = _b6ValidateSavedViews::scan

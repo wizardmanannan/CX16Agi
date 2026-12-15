@@ -75,7 +75,6 @@ byte b6ReadPictureBatch(byte first, PictureDrawOperation* rows);
 boolean b6GetPictureOperation(unsigned int index, PictureDrawOperation* operation);
 boolean b6SetPictureOperation(unsigned int index, const PictureDrawOperation* operation);
 #pragma wrapped-call (push, trampoline, MEKA_BANK)
-extern void b6InitPictures();
 boolean b6LoadPictureFile(int picFileNum);
 void b6ShowPicture();
 void b6DiscardPictureFile(int picFileNum);

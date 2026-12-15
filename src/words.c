@@ -13,6 +13,7 @@
 
 #include "general.h"
 #include "words.h"
+#include "loadingScreen/render/vera.h"
 
 #define WORDS_TEXT_START_SIZE 4500
 #define WORD_RECORD_READ_ERROR 0xFE
@@ -52,7 +53,8 @@ static void b12FailWords(B6ResourceLoadStatus status)
 {
 	b12DiscardWords();
 	b6ResourceLoadStatus = status;
-	puts("Cannot load WORDS.TOK");
+	b6VeraShowResourceFailure((byte)status);
+	while (!b6VeraPollResourceFailureQuit()) {}
 	exit(1);
 }
 

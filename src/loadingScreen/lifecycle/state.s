@@ -9,7 +9,7 @@
 .export _b6LoadingScreenAllowsPlayInput, _b6LoadingScreenShouldShowForHeavyResource
 .export _b6LoadingScreenRoomTransitionStarted, _b6LoadingScreenRestartStarted
 .export _b6LoadingScreenShouldShowForResource, _b6LoadingScreenRoomTransitionCompleted
-.export _b6LoadingScreenReset, _b6LoadingScreenBegin, _b6LoadingScreenUpdateProgress
+.export _b6LoadingScreenReset, _b6LoadingScreenBegin
 .export _b6LoadingScreenHide, _b6LoadingScreenFail, _b6LoadingScreenRequestSpriteUpdate
 .export _b6LoadingScreenSurfaceReleased, _b6LoadingScreenCanPresentGameFrame
 .export _b6LoadingScreenFirstGameFramePresented, frameBlocked
@@ -143,20 +143,6 @@ _b6LoadingScreenBegin:
     stz _loadingScreenSpritesNeedUpdate
     rts
 
-.proc _b6LoadingScreenUpdateProgress
-    ldx active
-    beq returnFalse
-    cmp #101
-    bcc @clamped
-    lda #100
-@clamped:
-    cmp progress
-    bcc returnFalse
-    beq returnFalse
-    sta progress
-    bra returnTrue
-.endproc
-
 _b6LoadingScreenHide:
     stz active
     stz _loadingScreenDisplayed
@@ -204,3 +190,32 @@ frameBlocked:
     ora surfaceOwned
     ora failed
     rts
+
+; Map the borrowed artwork only when the target advances.
+.import _loadingBank, _b6VeraPollLoadingQuit, _b6VeraMoveLoadingBar
+.export _b6UpdateLoadingScreenProgress
+.proc _b6UpdateLoadingScreenProgress
+    cmp #101
+    bcc :+
+    lda #100
+:
+    cmp progress
+    beq done
+    bcc done
+    ldx active
+    beq done
+    ldx _loadingBank
+    beq done
+    sta progress
+    lda $00
+    pha
+    stx $00
+    jsr _b6VeraPollLoadingQuit
+    lda progress
+    asl                         ; Two pixels per percent.
+    jsr _b6VeraMoveLoadingBar
+    pla
+    sta $00
+done:
+    rts
+.endproc

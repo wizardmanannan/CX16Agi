@@ -89,23 +89,28 @@ void b10InitDynamicMemory()
 //	return _memoryAreas[memoryArea].start - &[ALLOCATION_ARRAY_START_INDEX]
 //}
 
+#ifndef __CC65__
 /* Borrow the last free large slot so restart never evicts a live resource.
  * The overlay is optional, unlike the normal fatal allocation path. */
 byte b10BorrowLoadingBank(void)
 {
-    byte i = LARGE_NO_SEGMENTS;
+    byte i = LARGE_NO_SEGMENTS, candidate = 0;
     while (i)
     {
         --i;
         if (!allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i])
         {
-            allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + i] = TRUE;
-            return LARGE_FIRST_BANK + i;
+            if (candidate) {
+                allocationArray[ALLOCATION_ARRAY_SIZE - LARGE_NO_SEGMENTS + candidate - LARGE_FIRST_BANK] = TRUE;
+                return candidate;
+            }
+            candidate = LARGE_FIRST_BANK + i;
         }
     }
     return 0;
 }
 
+#endif
 #ifdef __CC65__
 /* Keep the assembly slot tables in lockstep with the heap layout. */
 typedef char allocationLayout[(MEMORY_MANAGER_BANK_SIZE == 8000 && NO_SIZES == 5 &&

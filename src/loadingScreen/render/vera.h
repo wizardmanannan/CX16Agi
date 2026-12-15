@@ -4,7 +4,6 @@
 #include "general.h"
 
 void b6VeraDrawLoadingScreen(void);
-void b6VeraUpdateLoadingScreenProgress(byte progress);
 void b6VeraHideLoadingScreen(void);
 void b6VeraHideLoadingMarker(void);
 void b6VeraStopLoadingFrame(void);

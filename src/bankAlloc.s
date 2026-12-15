@@ -76,6 +76,35 @@ cursor: .res 5, count
     rts
 .endproc
 
+; Borrow the highest free bank only when gameplay retains a large slot.
+; The cursor is a lower bound, including after out-of-order releases.
+.export _b10BorrowLoadingBank
+.proc _b10BorrowLoadingBank
+    ldx limit
+    ldy #0
+scan:
+    cpx cursor+4
+    beq unavailable
+    dex
+    lda _allocationArray,x
+    bne scan
+    cpy #0
+    bne claim
+    txa
+    tay
+    bra scan
+claim:
+    lda #1
+    sta _allocationArray,y
+    lda banks-130,y
+    ldx #0
+    rts
+unavailable:
+    lda #0
+    tax
+    rts
+.endproc
+
 ; A/X = output bank pointer. Consume the signed size even on failure.
 .proc _b10TryBankedAlloc
     sta ptr1

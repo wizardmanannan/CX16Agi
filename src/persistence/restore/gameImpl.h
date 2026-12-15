@@ -77,6 +77,7 @@ static boolean b6ApplySaveTransaction(void)
 		if (b6RestoreLoadFailed) goto failed;
 	}
 	else b6Clear();
+	b6UpdateLoadingScreenProgress(88);
 	for (i = 0; i < b6PictureOperationCount; ++i)
 	{
 		if (!left)
@@ -148,11 +149,12 @@ static void b6FatalRestoreRecoveryFailure(void)
 {
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
-	puts("Restore recovery failed.");
+	b6VeraShowResourceFailure(B6_RESOURCE_LOAD_READ_ERROR);
+	while (!b6VeraPollResourceFailureQuit()) {}
 	exit(1);
 }
 
-boolean b6RestoreGame(void)
+static boolean b6ApplyRestoreTransaction(void)
 {
 	byte rollback, previousTimerEnabled;
 	boolean candidateApplied, rollbackApplied;
@@ -225,6 +227,16 @@ noMutation:
 	b6RestoreLoadActive = FALSE;
 	b6RestoreLoadFailed = FALSE;
 	if (readPath) (void)remove(writePath);
+	return FALSE;
+}
+
+boolean b6RestoreGame(void)
+{
+	/* Restore owns the overlay directly. The interpreter dismisses it on
+	   the first pass in the saved room. A rejected restore resumes here. */
+	b6DisplayLoadingScreen();
+	if (b6ApplyRestoreTransaction()) return TRUE;
+	b6DismissLoadingScreen();
 	return FALSE;
 }
 #pragma code-name (pop)

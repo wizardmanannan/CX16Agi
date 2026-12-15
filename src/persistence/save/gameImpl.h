@@ -10,6 +10,9 @@ static boolean b6InstallSaveTemp(void)
 	/* Only a competing backup makes the validity of the old primary matter. */
 	primary = b6InspectSaveFile(SAVE_READ_PATH(SAVE_FILE_NAME), backup != SAVE_ABSENT);
 	if (primary == SAVE_UNREADABLE) goto failed;
+	/* Verify before risking either existing copy. A first save has none to lose. */
+	if ((primary != SAVE_ABSENT || backup != SAVE_ABSENT) &&
+		b6InspectSaveFile(SAVE_READ_PATH(SAVE_TEMP_FILE_NAME), SAVE_VERIFY_BYTES) != SAVE_VALID) goto failed;
 	if (primary == SAVE_INVALID)
 	{
 		if (remove(SAVE_FILE_NAME) != 0) goto failed;
@@ -22,6 +25,13 @@ static boolean b6InstallSaveTemp(void)
 	}
 
 	if (rename(SAVE_TEMP_FILE_NAME, SAVE_FILE_NAME) != 0) goto failed;
+	/* Check the final directory entry before releasing the last good copy. */
+	if (b6InspectSaveFile(SAVE_READ_PATH(SAVE_FILE_NAME), SAVE_VERIFY_BYTES) != SAVE_VALID)
+	{
+		if (saveMovedToBackup && remove(SAVE_FILE_NAME) == 0)
+			(void)rename(SAVE_BACKUP_FILE_NAME, SAVE_FILE_NAME);
+		return FALSE;
+	}
 	if (backup != SAVE_ABSENT || saveMovedToBackup) (void)remove(SAVE_BACKUP_FILE_NAME);
 	return TRUE;
 

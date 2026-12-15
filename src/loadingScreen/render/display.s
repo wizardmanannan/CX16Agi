@@ -96,6 +96,8 @@ _b6VeraHideLoadingScreen:
     rts
 
 ; void b6VeraPrepareTextLayer(void): layer 1 back to the game's text.
+.pushseg
+.segment "CODE"                 ; Also used after the overlay has been released.
 _b6VeraPrepareTextLayer:
     php
     sei
@@ -113,17 +115,7 @@ _b6VeraPrepareTextLayer:
     stz $9F3A
     plp
     rts
-
-; void b6VeraUpdateLoadingScreenProgress(byte progress)
-; The bar is 200 pixels, two for each percent. It eases there over the next
-; frames; see b6LoadingFrame.
-_b6VeraUpdateLoadingScreenProgress:
-    cmp #101
-    bcc @filled
-    lda #100
-@filled:
-    asl
-    jmp _b6VeraMoveLoadingBar
+.popseg
 
 ; void b6VeraPollLoadingQuit(void): Escape leaves a loader that blocks input.
 _b6VeraPollLoadingQuit:

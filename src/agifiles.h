@@ -64,11 +64,10 @@ extern void b6LoadAGIDirs();
 extern boolean b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile *AGIData);
 /* A fresh result owns its allocations on success and is cleared on failure. */
 extern boolean b6TryLoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData);
-/* Return the open LFN, or zero on an OPEN error. */
-extern byte b6Cbm_openForSeeking(const char* fileName);
 extern int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset);
 #pragma wrapped-call (pop)
 
+extern byte b6Cbm_openForSeeking(const char* fileName);
 extern byte avisDurgan[11];
 
 #endif  /* _AGIFILES_H_ */
