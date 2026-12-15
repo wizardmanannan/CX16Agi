@@ -1,5 +1,5 @@
 .setcpu "65C02"
-.include "x16.inc"
+.include "x16.s"
 .importzp c_sp
 .import incsp6
 .export _b9ValidateViewRle
