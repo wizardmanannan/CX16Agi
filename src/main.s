@@ -10,6 +10,7 @@
     .include "wordsAsm.s"
     .include "debug.s"
     .include "fillAsm.s"
+    .include "pictureValidate.s"
     .include "pictureHistory.s"
     .include "priority.s"
     .include "movementAsm.s"

@@ -62,7 +62,7 @@ extern void b8ClearPicture();
 #pragma wrapped-call (pop);
 
 #pragma wrapped-call (push, trampoline, PICTURE_CODE_BANK)
-void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
+boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
 #pragma wrapped-call (pop)
 /* The record and argument buffers must reside outside the bank window. */
 boolean b6PictureHistoryIsCurrent(void);
@@ -73,7 +73,6 @@ byte b6ReadPictureBatch(byte first, PictureDrawOperation* rows);
 boolean b6GetPictureOperation(unsigned int index, PictureDrawOperation* operation);
 boolean b6SetPictureOperation(unsigned int index, const PictureDrawOperation* operation);
 #pragma wrapped-call (push, trampoline, MEKA_BANK)
-extern void b6InitPictures();
 void b6LoadPictureFile(int picFileNum);
 void b6ShowPicture();
 void b6DiscardPictureFile(int picFileNum);

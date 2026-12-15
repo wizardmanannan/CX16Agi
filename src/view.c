@@ -719,7 +719,7 @@ void testCollide()
 
 #ifdef TEST_CAN_BE_HERE
 extern boolean b9CanBeHere(ViewTable* localViewtab, byte entryNum);
-extern void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
+extern boolean b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum);
 extern void b9ResetViewtabs();
 #pragma wrapped-call (push, trampoline, 8)
 extern void b8SetupLineTables();
