@@ -36,6 +36,26 @@ static void b6PublishDirectoryChunk(AGIFilePosType *destination, byte entries)
 #pragma code-name (pop)
 #pragma code-name (push, "CODE")
 
+/* MEKS fingerprints all slots, including the unused tail. The linked
+ * tables start zeroed. Only a retry or reload needs to discard old rows. */
+static void b6BeginDirectoryRead(void)
+{
+	static boolean used;
+	if (used)
+	{
+#ifdef __CC65__
+		extern void b6ClearDirectories(void);
+		b6ClearDirectories();
+#else
+		memset(logdir, 0, sizeof logdir);
+		memset(picdir, 0, sizeof picdir);
+		memset(viewdir, 0, sizeof viewdir);
+		memset(snddir, 0, sizeof snddir);
+#endif
+	}
+	used = TRUE;
+}
+
 /* A negative limit denotes a section that ends at EOF. */
 static int b6ReadDirectorySection(FILE *file, AGIFilePosType *table, int limit, boolean legacy)
 {
@@ -238,6 +258,7 @@ static boolean b6LoadAGIv3DirFile(const char* fileName)
 		return FALSE;
 	}
 #endif
+	b6BeginDirectoryRead();
 	for (section = 0; section < 4; ++section)
 	{
 		i = b6ReadDirectorySection(fp, b6V3Directories[section], section == 3 ? -1 : (int)counts[section], FALSE);
@@ -287,6 +308,7 @@ boolean b6LoadAGIDirs(void)
 #ifdef VERBOSE
 		printf("Loading Indexes");
 #endif // VERBOSE
+		b6BeginDirectoryRead();
 		if (!b6LoadAGIDir(logdir, B6_LOG_DIR, &numLogics) ||
 			!b6LoadAGIDir(picdir, B6_PIC_DIR, &numPictures) ||
 			!b6LoadAGIDir(viewdir, B6_VIEW_DIR, &numViews) ||
