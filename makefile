@@ -227,7 +227,7 @@ SOURCES += $(SRCDIR)/load/volume/stagedRead.s
 SOURCES += $(SRCDIR)/persistence/format/binaryIo.s
 SOURCES += $(SRCDIR)/persistence/snapshot/bankedState.s
 SOURCES += $(SRCDIR)/persistence/module.c
-SOURCES += $(SRCDIR)/viewRle.s
+SOURCES += $(SRCDIR)/viewRle.s $(SRCDIR)/bankAlloc.s
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
