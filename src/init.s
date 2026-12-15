@@ -28,4 +28,67 @@ _b6InitInterpreter:
 rts
 
 .include "load/startup/images.s"
+
+.segment "CODE"
+.export _initLogicTable, _bAInitViews
+.import _logicFiles
+
+; Enter each bank once. Neither loop calls out while borrowing ptr1.
+.proc _initLogicTable
+    lda RAM_BANK
+    pha
+    lda #LOGIC_BANK
+    sta RAM_BANK
+    ldx #0
+@clear:
+    .repeat 9, page
+        stz _logics + 256 * page,x
+        stz _logicFiles + 256 * page,x
+    .endrepeat
+    inx
+    bne @clear
+
+    ; The paired arrays have the same stride and are exactly nine pages apart.
+    .assert _logicFiles - _logics = 9 * 256, lderror, "LOGIC table layout"
+    lda #<_logics
+    sta ptr1
+    lda #>_logics
+    sta ptr1+1
+    ldy #5
+@bind:
+    lda ptr1
+    sta (ptr1),y
+    iny
+    lda ptr1+1
+    clc
+    adc #9
+    sta (ptr1),y
+    dey
+    lda ptr1
+    adc #9                      ; Bank high byte + 9 always clears carry.
+    sta ptr1
+    bcc :+
+    inc ptr1+1
+:
+    inx
+    bne @bind
+    pla
+    sta RAM_BANK
+    rts
+.endproc
+
+.proc _bAInitViews
+    ldy RAM_BANK
+    lda #LOADED_VIEW_BANK
+    sta RAM_BANK
+    ldx #0
+@clear:
+    .repeat 12, page
+        stz _loadedViews + 256 * page,x
+    .endrepeat
+    inx
+    bne @clear
+    sty RAM_BANK
+    rts
+.endproc
 .endif

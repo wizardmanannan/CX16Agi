@@ -1,4 +1,4 @@
-; Included by init.s. Only the numbered-bank loop runs from the .INIT overlay.
+; Included by init.s. The bank initialization loops run from the .INIT overlay.
 .import _get_numbanks, _puts, _exit
 .import _b10InitDynamicMemory, _b10InitZeroPage
 .import __RAMINIT_LOAD__, __RAMINIT_SIZE__
@@ -49,21 +49,9 @@ imageChunk: .res 1
 
     jsr _get_numbanks
     beq @usable                  ; Zero denotes all 256 banks.
-    cmp #NUMBERED_BANKS + 1
+    cmp #$40                     ; Allocator uses banks $13 through $3F.
     bcc @failed
 @usable:
-    sta @limit+1
-    ldx #1                       ; Bank zero is reserved by the KERNAL.
-@clear:
-    stx RAM_BANK
-    phx
-    jsr clearStartupBank
-    plx
-    inx
-@limit:
-    cpx #0
-    bne @clear
-
     jsr loadNumberedBanks
     beq @failed
 
@@ -247,28 +235,23 @@ readBankImage:
 
 .endproc
 
-clearStartupBank:
-    ; Clear a page from each half per pass, sharing the indexed loop.
-    ldy #$A0
-    sty @low+2
-    ldx #$B0
-    stx @high+2
-    ldx #0
-@low:
-    stz $A000,x
-@high:
-    stz $B000,x
-    inx
-    bne @low
-    inc @low+2
-    inc @high+2
-    iny
-    cpy #$B0
-    bne @low
-    rts
-
 .segment "RAMINIT"
 .proc loadNumberedBanks
+    ; Only heap slots need a cold clear. ld65 emits the numbered images
+    ; including their static data. Runtime tables have explicit initializers.
+    ldy #$3F
+    ldx #0
+@heap:
+    sty RAM_BANK
+@column:
+    .repeat 32, page
+        stz $A000 + page * 256,x
+    .endrepeat
+    inx
+    bne @column
+    dey
+    cpy #NUMBERED_BANKS
+    bne @heap
     lda #<codeName
     sta startupImageName
     lda #>codeName

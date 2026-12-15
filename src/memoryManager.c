@@ -95,6 +95,11 @@ byte b10BorrowLoadingBank(void)
     return 0;
 }
 
+#ifdef __CC65__
+/* bankAlloc.s walks these five packed descriptors in first-fit order. */
+typedef char allocationLayout[(sizeof(MemoryArea) == 7 && NO_SIZES == 5 &&
+    MEMORY_MANAGER_BANK_SIZE == 8000 && ALLOCATION_ARRAY_SIZE < 256) ? 1 : -1];
+#else
 byte* b10TryBankedAlloc(int size, byte* bank)
 {
 
@@ -145,6 +150,8 @@ byte* b10TryBankedAlloc(int size, byte* bank)
 
 	return result;
 }
+
+#endif
 
 byte* b10BankedAlloc(int size, byte* bank)
 {

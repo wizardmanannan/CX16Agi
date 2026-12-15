@@ -1,10 +1,10 @@
-#pragma bss-name (push, "BANKRAM0F")
+#pragma bss-name (push, "STAGE0F")
 byte saveSnapshot[SAVE_SNAPSHOT_SPLIT];
 #pragma bss-name (pop)
-#pragma bss-name (push, "BANKRAM0E")
+#pragma bss-name (push, "STAGE0E")
 byte saveSnapshot2[SAVE_SNAPSHOT_SPLIT2 - SAVE_SNAPSHOT_SPLIT];
 #pragma bss-name (pop)
-#pragma bss-name (push, "BANKRAM01")
+#pragma bss-name (push, "STAGE01")
 byte saveSnapshot3[SAVE_MAX_PAYLOAD_SIZE - SAVE_SNAPSHOT_SPLIT2];
 #pragma bss-name (pop)
 
