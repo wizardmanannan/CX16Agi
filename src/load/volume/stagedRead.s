@@ -1,12 +1,11 @@
 .setcpu "65C02"
-.include "goldenRamWorkArea.s"
 
-.import addysp, decsp2, incsp4, pusha, pushax
+.import incsp3, ldaxysp, incsp4, pusha, pushax
 .importzp c_sp, ptr1
-.import _cbm_read, _b6VolumeReadError, _memCpyBanked
+.import _cbm_read, _b6VolumeReadError
 .export _b6ReadExactly, _b6ReadStagedVolume
 
-.segment "CODE"
+.segment "BANKRAM06"
 
 SEQUENTIAL_LFN = 2
 
@@ -71,101 +70,6 @@ done:
 readError:
     jsr incsp4
     jmp _b6VolumeReadError
-.endproc
-
-.segment "BANKRAM06"
-
-; A/X = size, stack = bank and destination. Keep frame state across calls.
-.proc _b6ReadStagedVolume
-    AMOUNT = 0
-    REMAINING = 2
-    BANK = 4
-    DESTINATION = 5
-    FRAME_SIZE = 7
-
-    jsr pushax
-    jsr decsp2
-chunk:
-    ldy #REMAINING+1
-    lda (c_sp),y
-    tax
-    dey
-    ora (c_sp),y
-    bne chooseAmount
-    lda #1
-finish:
-    ldy #FRAME_SIZE
-    jmp addysp
-chooseAmount:
-    lda (c_sp),y
-    cpx #>LOCAL_WORK_AREA_SIZE
-    bcc saveAmount
-    bne fullChunk
-    cmp #<LOCAL_WORK_AREA_SIZE
-    bcc saveAmount
-fullChunk:
-    lda #<LOCAL_WORK_AREA_SIZE
-    ldx #>LOCAL_WORK_AREA_SIZE
-saveAmount:
-    sta (c_sp)
-    txa
-    ldy #AMOUNT+1
-    sta (c_sp),y
-
-    lda #<GOLDEN_RAM_WORK_AREA
-    ldx #>GOLDEN_RAM_WORK_AREA
-    jsr pushax
-    ldy #AMOUNT+3
-    lda (c_sp),y
-    tax
-    dey
-    lda (c_sp),y
-    jsr _b6ReadExactly
-    cmp #0
-    beq finish
-
-    ldy #DESTINATION+1
-    lda (c_sp),y
-    tax
-    dey
-    lda (c_sp),y
-    jsr pushax
-    lda #<GOLDEN_RAM_WORK_AREA
-    ldx #>GOLDEN_RAM_WORK_AREA
-    jsr pushax
-    ldy #BANK+4
-    lda (c_sp),y
-    jsr pusha
-    ldy #AMOUNT+6
-    lda (c_sp),y
-    tax
-    dey
-    lda (c_sp),y
-    jsr _memCpyBanked
-
-    ldy #REMAINING
-    sec
-    lda (c_sp),y
-    sbc (c_sp)
-    sta (c_sp),y
-    iny
-    lda (c_sp),y
-    ldy #AMOUNT+1
-    sbc (c_sp),y
-    ldy #REMAINING+1
-    sta (c_sp),y
-    ldy #DESTINATION
-    clc
-    lda (c_sp),y
-    adc (c_sp)
-    sta (c_sp),y
-    iny
-    lda (c_sp),y
-    ldy #AMOUNT+1
-    adc (c_sp),y
-    ldy #DESTINATION+1
-    sta (c_sp),y
-    jmp chunk
 .endproc
 
 .include "cbm_kernal.inc"
@@ -289,4 +193,36 @@ checkEnd:
     lda #$ff
 :
     rts
+.endproc
+.segment "BANKRAM06"
+; A/X = size, stack = bank and destination.
+.proc _b6ReadStagedVolume
+    ; The allocator guarantees a single contiguous bank. Select the file
+    ; once and stream straight to the destination until complete or EOF.
+    sta ptr1
+    stx ptr1+1
+    ora ptr1+1
+    beq success
+    ldy #2
+    jsr ldaxysp
+    sta ptr2
+    stx ptr2+1
+    ldx #SEQUENTIAL_LFN
+    jsr CHKIN
+    bcs error
+    lda (c_sp)
+    tax
+    jsr readBankSpan
+    and #$bf                   ; EOI is valid only with no remaining bytes.
+    ora ptr1
+    ora ptr1+1
+    bne error
+    jsr CLRCHN
+success:
+    lda #1
+    jmp incsp3
+error:
+    jsr CLRCHN
+    jsr _b6VolumeReadError
+    jmp incsp3
 .endproc
