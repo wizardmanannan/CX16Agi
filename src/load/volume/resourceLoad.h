@@ -142,6 +142,8 @@ boolean b6TryLoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData
 	{
 		goto failed;
 	}
+	/* Bit 7 selects packed pictures in v3. The low nibble names the VOL. */
+	if ((GOLDEN_RAM_WORK_AREA[0] & 0x0F) != location->fileNum) goto failed;
 	AGIData->totalSize = (unsigned int)GOLDEN_RAM_WORK_AREA[1] |
 		((unsigned int)GOLDEN_RAM_WORK_AREA[2] << 8);
 	compressedResourceSize = version3 ? (unsigned int)GOLDEN_RAM_WORK_AREA[3] |
@@ -410,5 +412,27 @@ boolean b6LoadAGIFile(int resType, AGIFilePosType* location, AGIFile* AGIData)
 	while (!b6VeraPollResourceFailureQuit()) {}
 	exit(1);
 	return FALSE;
+}
+#pragma code-name (pop)
+
+/* Run beside the directory. Only the stack copy crosses the seek trampoline. */
+#pragma code-name (push, "BANKRAM10")
+boolean b10CheckStartupLogic(unsigned count)
+{
+	AGIFilePosType location;
+	char name[FILE_NAME_SIZE];
+	boolean valid;
+	b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
+	if (!count || logdir[0].filePos == EMPTY) return FALSE;
+	location = logdir[0];
+	if (!b6BuildVolumeName(location.fileNum, name)) return FALSE;
+	if (!b6Cbm_openForSeeking(name))
+	{
+		b6ResourceLoadStatus = B6_RESOURCE_LOAD_MISSING_VOLUME;
+		return FALSE;
+	}
+	valid = b6SeekAndCheckSignature(name, &location);
+	cbm_close(SEQUENTIAL_LFN);
+	return valid;
 }
 #pragma code-name (pop)

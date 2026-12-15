@@ -19,9 +19,14 @@ enum {
 	SAVE_PRESENT
 };
 
+/* A freshly captured replacement needs disk verification only. */
+enum {
+	SAVE_VERIFY_BYTES = 2
+};
+
 #pragma wrapped-call (push, trampoline, RESTORE_GAME_BANK)
 static boolean b6ValidateSaveFile(const char* path);
-static byte b6InspectSaveFile(const char* path, boolean validateContents);
+static byte b6InspectSaveFile(const char* path, byte validateContents);
 #pragma wrapped-call (pop)
 #pragma wrapped-call (push, trampoline, 0x01)
 static boolean b6InstallSaveTemp(void);
@@ -84,7 +89,7 @@ boolean b6ReadSavePayload(unsigned int payloadSize, unsigned int expectedChecksu
 /* Only this stream may reuse the disk CRC. Snapshot writers clear the pointer. */
 SaveStream* volatile b6CrcVerifiedStream;
 
-static byte b6InspectSaveFile(const char* path, boolean validateContents)
+static byte b6InspectSaveFile(const char* path, byte validateContents)
 {
 	FILE* file;
 	byte header[SAVE_HEADER_SIZE];
@@ -129,7 +134,7 @@ readDone:
 close:
 	if (ferror(file)) status = SAVE_UNREADABLE;
 	if (fclose(file) != 0) status = SAVE_UNREADABLE;
-	if (status != SAVE_VALID)
+	if (status != SAVE_VALID || validateContents == SAVE_VERIFY_BYTES)
 	{
 		b6CrcVerifiedStream = NULL;
 		return status;

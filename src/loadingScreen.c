@@ -16,6 +16,7 @@ extern void _BANKRAM3F_SIZE__[], _SCENE0_SIZE__[], _SCENE1_SIZE__[];
 extern void _SCENE2_SIZE__[], _SCENE3_SIZE__[];
 extern byte chooseLoadingScene(void);
 extern boolean loadingRendererMatches(void);
+extern boolean validLoadingRows(unsigned length);
 byte loadingBank;
 
 /* Reuse the resident checked block reader while the temporary bank is mapped. */
@@ -39,6 +40,8 @@ static boolean loadOverlay(void)
         id = chooseLoadingScene();
         scene[sizeof(scene) - 2] = '0' + id;
         loaded = readOverlayImage(scene, BANK_RAM + 4096, lengths[id]);
+        /* Winter appends five 128-byte sprite frames after the map. */
+        if (loaded) loaded = validLoadingRows(lengths[id] - (id == 3 ? 640 : 0));
     }
     RAM_BANK = previous;
     return loaded;

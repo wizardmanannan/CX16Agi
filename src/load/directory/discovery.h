@@ -202,6 +202,9 @@ static byte b6ClassifyDirectoryName(const char *name)
 #endif
 
 #pragma code-name (pop)
+#pragma wrapped-call (push, trampoline, DIRECTORY_BANK)
+boolean b10CheckStartupLogic(unsigned count);
+#pragma wrapped-call (pop)
 static boolean b6LoadAGIv3DirFile(const char* fileName);
 
 #pragma code-name (push, "CODE")
@@ -272,11 +275,19 @@ static boolean b6LoadAGIv3DirFile(const char* fileName)
 		counts[section] = (unsigned int)i;
 	}
 	if (!b6CloseDirectory(fp)) return FALSE;
+	/* A listing can contain unrelated DIR files. Test this candidate's
+	   actual prefix and LOGIC 0 before publishing any directory counts. */
+	b6ClassifyDirectoryName(fileName);
+	version3 = TRUE;
+	if (!b10CheckStartupLogic(counts[0]))
+	{
+		version3 = FALSE;
+		return FALSE;
+	}
 	numLogics = (int)counts[0];
 	numPictures = (int)counts[1];
 	numViews = (int)counts[2];
 	numSounds = (int)counts[3];
-	version3 = TRUE;
 	b6ResourceLoadStatus = B6_RESOURCE_LOAD_OK;
 	return TRUE;
 }
@@ -394,11 +405,7 @@ boolean b6TryInitFiles(void)
 			char *name = B6_CANDIDATES[i];
 			if (!*name)
 				b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
-			else if (b6LoadAGIv3DirFile(name))
-			{
-				b6ClassifyDirectoryName(name);
-				return TRUE;
-			}
+			else if (b6LoadAGIv3DirFile(name)) return TRUE;
 		}
 		skip += found;
 	} while (found == B6_CANDIDATE_COUNT);
