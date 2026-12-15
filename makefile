@@ -286,6 +286,15 @@ CC65TARGET := $(firstword $(subst .,$(SPACE),$(TARGETLIST)))
 $(TARGETOBJDIR):
 	$(call MKDIR,$@)
 
+# Changing release options must invalidate the objects as well as the link.
+ifdef RELEASE_OBJECTS
+.PHONY: check-release-options
+$(OBJECTS): $(TARGETOBJDIR)/release.options
+$(TARGETOBJDIR)/release.options: check-release-options | $(TARGETOBJDIR)
+	@set -e; { $(CC) --version 2>&1; printf '%s\n' '$(CC)' '$(CFLAGS)' '$(ASFLAGS)'; } > "$@.tmp"; \
+	if cmp -s "$@.tmp" "$@"; then rm -f "$@.tmp"; else mv "$@.tmp" "$@"; fi
+endif
+
 vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
 
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
@@ -349,7 +358,7 @@ RELEASE_MANIFEST = awk -v banks='$(RELEASE_BANKS)' -f tools/release-manifest.awk
 .PHONY: release-build release-bundle package-release-bundle verify-release-bundle
 # Relink all sidecars together while reusing the compiled objects.
 release-build:
-	$(MAKE) -W cx16-bank.cfg all TARGETS=cx16 PROGRAM="$(RELEASE_BUILD_DIR)/agi" \
+	$(MAKE) -W cx16-bank.cfg all TARGETS=cx16 RELEASE_OBJECTS=1 PROGRAM="$(RELEASE_BUILD_DIR)/agi" \
 		OBJDIR="$(RELEASE_BUILD_DIR)/obj" LDFLAGS="-Ln $(abspath $(RELEASE_BUILD_DIR))/agi.cx16.lbl"
 
 release-bundle: release-build
