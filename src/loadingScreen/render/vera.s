@@ -22,6 +22,36 @@
 .import _b6LoadingScreenWipe, _b6LoadingScreenExpand, _b6LoadingScreenPalettes
 .importzp ptr1, tmp1
 
+; The resident bridge checks this header before the first banked call.
+; Bump the ABI byte for incompatible scene layouts or calling conventions.
+.macro rendererABI
+    .byte $4c, $53, 1, ptr1, tmp1
+    .addr loadingPicture, _b6LoadingIntroLeft, _chooseLoadingScene
+    .addr _b6VeraDrawLoadingScreen, _b6LoadingFrame, _b6VeraHideLoadingScreen
+.endmacro
+
+.segment "BANKRAM3F"
+rendererHeader: rendererABI
+.rodata
+expectedHeader: rendererABI
+headerSize = * - expectedHeader
+.code
+.export _loadingRendererMatches
+.proc _loadingRendererMatches
+    ldx #headerSize-1
+compare:
+    lda rendererHeader,x
+    cmp expectedHeader,x
+    bne mismatch
+    dex
+    bpl compare
+    lda #1
+    rts
+mismatch:
+    lda #0
+    rts
+.endproc
+
 .include "loadingScreen/backgrounds/picture.s"
 .include "loadingScreen/progress/bar.s"
 .include "loadingScreen/render/motion.s"
