@@ -149,8 +149,7 @@ bra @innerLoop
 stz ZP_TMP
 stz ZP_TMP + 1
 
-jsr b3SetPalette
-rts
+jmp b3SetPalette
 
 b3DisplayTextNewLine: ;Goes to the start of the next line of the VERA but maintains the column number of the first character of the first line
 @newLine:
