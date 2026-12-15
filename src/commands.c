@@ -63,7 +63,6 @@ extern boolean hasEnteredNewRoom, exitAllLogics;
 extern byte horizon;
 extern int controlMode;
 
-extern int picFNum;
 
 int currentLog, agi_bg = 1, agi_fg = 16;
 extern char cursorChar;
