@@ -13,7 +13,7 @@ static boolean b6ValidateRestoreViewResource(AGIFile* resource, byte loopNumber,
 	byte expectedLoops, byte expectedCels, boolean addToPic, byte x, byte y);
 #pragma wrapped-call (pop)
 #pragma wrapped-call (push, trampoline, 0x0B)
-static boolean b6ValidateViewSelection(byte viewNumber, byte loopNumber, byte celNumber,
+boolean __fastcall__ b6ValidateViewSelection(byte viewNumber, byte loopNumber, byte celNumber,
 	byte expectedLoops, byte expectedCels, boolean addToPic, byte x, byte y);
 #pragma wrapped-call (pop)
 #pragma wrapped-call (push, trampoline, 0x0A)
@@ -122,7 +122,7 @@ done:
 #pragma code-name (pop)
 
 #pragma code-name (push, "BANKRAM0B")
-static boolean b6ValidateViewSelection(byte viewNumber, byte loopNumber, byte celNumber,
+boolean __fastcall__ b6ValidateViewSelection(byte viewNumber, byte loopNumber, byte celNumber,
 	byte expectedLoops, byte expectedCels, boolean addToPic, byte x, byte y)
 {
 	if (!b6SaveDirectoryHasResource(viewdir, viewNumber, numViews)) return FALSE;
