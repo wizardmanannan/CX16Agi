@@ -24,8 +24,6 @@
 //#define VERBOSE_WORDS
 //#define VERBOSE_COMPARE_WITH_WORD_NUMBER
 
-//Requires lowercase asscii
-extern int b12FindSynonymNumSearch(char* userWord);
 
 //#define TEST_SYN
 
@@ -34,8 +32,10 @@ const char B12_WORDS_FILE[] = "words.tok";
 const char B12_CANNOT_FIND_FILE[] = "Cannot find file : WORDS.TOK\n";
 #pragma rodata-name (pop)
 
-#pragma bss-name (push, "BANKRAM12")
+#pragma bss-name (push, "WORDKEYS")
 char wordsTextStart[WORDS_TEXT_START_SIZE];
+#pragma bss-name (pop)
+#pragma bss-name (push, "BANKRAM12")
 int numWords, numSynonyms;  /* Big difference between the two */
 byte wordBank;
 char* wordsData;
@@ -78,6 +78,7 @@ static boolean b12WordReadFailure(byte result)
 }
 
 #ifdef TEST_SYN //Designed for King's Quest 1
+extern int b12FindSynonymNumSearch(char* userWord);
 void b12TestSyn()
 {
     char* testBuffer;
@@ -282,67 +283,3 @@ void b12DiscardWords()
     numWords = 0;
     numSynonyms = 0;
 }
-
-#define USER_WORD_BUFFER ((char*) GOLDEN_RAM_WORK_AREA)
-#define WORD_TO_COMPARE_BUFFER GOLDEN_RAM_WORK_AREA + MAX_WORD_SIZE
-
-signed char b12CompareWithWordNumber(int wordNum, char* toCompare, int* synNum) //Performs a comparison between a word at a word number and a char string. This is called by _b12FindSynonymNumSearch in assembly which after completing its binary search on the first three letters calls this to know if it has found the right match. Returns the synNum through output param
-{
-    char* wordPointer;
-    char* wordToCompareBuffer = (char*) WORD_TO_COMPARE_BUFFER;
-    int compareResult;
-    word synonymNumber;
-
-#ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
-    printf("copying pointer to %p from %p on bank %p\n", (byte*)&wordPointer,(byte*)wordPointers + wordNum * 2, wordsPointersBank);
-#endif // DEBUG
-    
-    memCpyBanked((byte*)&wordPointer,wordPointers + wordNum, wordsPointersBank, sizeof(char*));
-
-#ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
-    printf("copying word to %p from %p on bank %p\n", wordToCompareBuffer, wordPointer, wordsDataBank);
-#endif // DEBUG
-    
-    strcpyBanked(wordToCompareBuffer, wordPointer, wordsDataBank);
-  
-#ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
-    printf("copying syn to %p from %p on bank %p\n", synNum, synonymsList, synonymsListBank);
-#endif // DEBUG
-    memCpyBanked((byte*)&synonymNumber, (byte*)(synonymsList + wordNum), synonymsListBank, sizeof(word));
-    *synNum = synonymNumber;
-#ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
-    printf("the syn is %d\n", *synNum);
-#endif
-#ifdef VERBOSE_COMPARE_WITH_WORD_NUMBER
-    printf("comparing %s with %s and the result is %d\n", toCompare, wordToCompareBuffer, strcmp(toCompare, wordToCompareBuffer));
-    printf("comparing %p with %p and the result is %d\n", toCompare, wordToCompareBuffer, strcmp(toCompare, wordToCompareBuffer));
-#endif
-    compareResult = strcmp(toCompare, wordToCompareBuffer);
-
-    if (compareResult)
-    {
-        if (compareResult > 0)
-        {
-            return 1;
-        }
-        return - 1;
-    }
-    return 0;
-}
-
-/***************************************************************************
-** findSynonymNum
-**
-** Purpose: Returns the synonym number for the given word if it is
-** contained in WORDS.TOK, otherwise it returns -1. This function performs
-** a binary search to locate the correct word entry. Some games would have
-** a search depth of about 10 or 11 (1000+ words).
-***************************************************************************/
-int b12FindSynonymNum(char* userWord, byte userWordBank)
-{
-    memCpyBanked((byte*)USER_WORD_BUFFER, (byte*)userWord, userWordBank, MAX_WORD_SIZE);
-    
-   return b12FindSynonymNumSearch(USER_WORD_BUFFER);
-}
-
-#pragma code-name (pop)

@@ -18,14 +18,8 @@ extern byte chooseLoadingScene(void);
 extern boolean loadingRendererMatches(void);
 byte loadingBank;
 
-static boolean readImage(const char* name, byte* dest, size_t size)
-{
-    FILE* fp = fopen(name, "rb");
-    boolean complete;
-    if (!fp) return FALSE;
-    complete = fread(dest, 1, size, fp) == size && fgetc(fp) == EOF && !ferror(fp);
-    return fclose(fp) == 0 && complete;
-}
+/* Reuse the resident checked block reader while the temporary bank is mapped. */
+extern boolean __fastcall__ readOverlayImage(const char* name, byte* dest, size_t size);
 
 static boolean loadOverlay(void)
 {
@@ -38,13 +32,13 @@ static boolean loadOverlay(void)
     byte id;
     boolean loaded;
     RAM_BANK = loadingBank;
-    loaded = readImage("agi.cx16.3f", BANK_RAM, (size_t)_BANKRAM3F_SIZE__);
+    loaded = readOverlayImage("agi.cx16.3f", BANK_RAM, (size_t)_BANKRAM3F_SIZE__);
     if (loaded) loaded = loadingRendererMatches();
     if (loaded)
     {
         id = chooseLoadingScene();
         scene[sizeof(scene) - 2] = '0' + id;
-        loaded = readImage(scene, BANK_RAM + 4096, lengths[id]);
+        loaded = readOverlayImage(scene, BANK_RAM + 4096, lengths[id]);
     }
     RAM_BANK = previous;
     return loaded;

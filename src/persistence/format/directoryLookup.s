@@ -1,4 +1,4 @@
-.segment "CODE"
+.segment "LOWCODE"
 
 ; A/X is the signed count. Only the four offset bytes require the directory bank.
 .proc _b6SaveDirectoryHasResource

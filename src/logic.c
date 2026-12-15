@@ -73,20 +73,7 @@ void b5GetLogicEntry(LOGICEntry* logicEntry, byte logicFileNo)
 }
 
 
-void b5ResetAllScanStarts() // 0, 0x00 
-{
-	LOGICEntry logicEntry;
-	int i;
-
-	for(i = 0; i < 256; i++)
-	{
-		b5GetLogicEntry(&logicEntry, i);
-		logicEntry.entryPoint = 0;
-		b5SetLogicEntry(&logicEntry, i);
-	}
-	return;
-}
-
+/* The bank-local restart loop in init.s resets only entryPoint. */
 #pragma code-name (pop)
 #pragma wrapped-call (pop)
 
