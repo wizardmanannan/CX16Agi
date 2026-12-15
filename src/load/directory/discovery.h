@@ -337,12 +337,12 @@ boolean b6LoadAGIDirs(void)
 }
 
 #ifdef __CC65__
-/* Store the original PETSCII spelling, adding the terminator only on use.
- * A rejected compressed LOGIC may overwrite this temporary listing. */
-extern byte b6V3DecodeOutputBuffer[LOCAL_WORK_AREA_SIZE];
+/* Startup finishes directory discovery before any VIEW can split a cel.
+ * Keep names out of the codec buffer so a rejected LOGIC cannot erase them. */
 typedef char DirectoryName[8 + 3];
-#define B6_CANDIDATES ((DirectoryName*)b6V3DecodeOutputBuffer)
-#define B6_CANDIDATE_COUNT (LOCAL_WORK_AREA_SIZE / sizeof(DirectoryName))
+#define B6_CANDIDATE_COUNT 255
+typedef char DirectoryBatchFits[(B6_CANDIDATE_COUNT * sizeof(DirectoryName) <=
+	sizeof bCSplitBuffer) ? 1 : -1];
 static byte b6FindAGIv3Directories(unsigned long skip)
 {
 	struct cbm_dirent entry;
@@ -367,7 +367,8 @@ static byte b6FindAGIv3Directories(unsigned long skip)
 				if (skip) --skip;
 				else {
 					if (kind == B6_DIRECTORY_NAME_TOO_LONG) entry.name[0] = 0;
-					memcpy(B6_CANDIDATES[found], entry.name, sizeof(DirectoryName));
+					memCpyBanked(bCSplitBuffer + found * sizeof(DirectoryName),
+						(byte*)entry.name, SPLIT_BANK, sizeof(DirectoryName));
 					if (++found == B6_CANDIDATE_COUNT) break;
 				}
 			}
@@ -402,16 +403,15 @@ boolean b6TryInitFiles(void)
 		found = b6FindAGIv3Directories(skip);
 		for (i = 0; i < found; ++i)
 		{
-			memcpy(name, B6_CANDIDATES[i], sizeof(DirectoryName));
+			memCpyBanked((byte*)name, bCSplitBuffer + i * sizeof(DirectoryName),
+				SPLIT_BANK, sizeof(DirectoryName));
 			name[sizeof(DirectoryName)] = 0;
-			v3LzwCompressed = FALSE;
 			if (!*name)
 				b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_DIRECTORY;
 			else if (b6LoadAGIv3DirFile(name)) return TRUE;
-			if (v3LzwCompressed) { ++i; break; }
 		}
-		skip += i;
-	} while (i < found || found == B6_CANDIDATE_COUNT);
+		skip += found;
+	} while (found == B6_CANDIDATE_COUNT);
 #else
 	if ((directory = opendir(".")) != NULL)
 	{
