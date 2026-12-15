@@ -23,14 +23,19 @@
 #include "agifiles.h"
 #include "decomp.h"
 #include "memoryManager.h"
+#ifdef __CX16__
+#include "loadingScreen/render/vera.h"
+#endif
 
 #pragma rodata-name (push, "BANKRAM06")
 const char B6_OPEN_FLAGS[] = ",S,R";
 const char B6_FILE_FLAGS[] = "rb";
+#ifndef __CX16__
 const char B6_NO_FILE[] = "no file : % s.\n";
 static const char B6_INVALID_DIR[] = "Invalid directory file: %s.\n";
 static const char B6_INVALID_VOL[] = "Invalid VOL header: %s.\n";
 static const char B6_INVALID_PAYLOAD[] = "Invalid VOL payload: %s.\n";
+#endif
 const char B6_LOG_DIR[] = "logdir";
 const char B6_PIC_DIR[] = "picdir";
 const char B6_VIEW_DIR[] = "viewdir";
@@ -185,6 +190,23 @@ int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
 		status[2] != ',' || status[length - 1] != 0x0d ? -1 : 0;
 }
 
+#ifdef __CX16__
+static void b6ReportResourceFailure(B6ResourceLoadStatus status)
+{
+	b6ResourceLoadStatus = status;
+	/* Directory and initial LOGIC loads can fail before graphics sets 40 columns. */
+	__asm__("php");
+	__asm__("sei");
+	VERA.control = 0;
+	VERA.display.hscale = 64;
+	VERA.display.vscale = 64;
+	__asm__("plp");
+	b6VeraShowResourceFailure((byte)status);
+	while (!b6VeraPollResourceFailureQuit()) {}
+	exit(EXIT_FAILURE);
+}
+#endif
+
 /***************************************************************************
 ** loadAGIDir
 **
@@ -198,8 +220,13 @@ void b6LoadAGIDir(int dirNum, const char* fName, int* count)
 	AGIFilePosType tempPos;
 
 	if ((fp = fopen(fName, B6_FILE_FLAGS)) == NULL) {
+#ifdef __CX16__
+		b6ReportResourceFailure(B6_RESOURCE_LOAD_MISSING_DIRECTORY);
+		return;
+#else
 		printf(B6_NO_FILE, fName);
 		exit(0);
+#endif
 	}
 
 	while ((byte1 = fgetc(fp)) != EOF) {
@@ -260,8 +287,12 @@ void b6LoadAGIDir(int dirNum, const char* fName, int* count)
 
 invalidDirectory:
 	fclose(fp);
+#ifdef __CX16__
+	b6ReportResourceFailure(B6_RESOURCE_LOAD_INVALID_DIRECTORY);
+#else
 	printf(B6_INVALID_DIR, fName);
 	exit(EXIT_FAILURE);
+#endif
 }
 
 /***************************************************************************
@@ -526,7 +557,9 @@ static boolean b6LoadVolume(int resType, AGIFilePosType* location, AGIFile* AGID
 	unsigned int codeSize, messageSize, tableSize;
 	byte header[5];
 	byte* wholeMessageSectionData;
+#ifndef __CX16__
 	boolean payloadFailure = FALSE;
+#endif
 	char fileName[FILE_NAME_SIZE];
 
 	b6ResourceLoadStatus = B6_RESOURCE_LOAD_INVALID_RESOURCE;
@@ -579,7 +612,9 @@ static boolean b6LoadVolume(int resType, AGIFilePosType* location, AGIFile* AGID
 	if (!b6ReadExactly(header, sizeof header) || header[0] != 0x12 || header[1] != 0x34)
 		goto failed;
 
+#ifndef __CX16__
 	payloadFailure = TRUE;
+#endif
 	AGIData->totalSize = header[3] | ((unsigned int)header[4] << 8);
 	codeSize = AGIData->totalSize;
 	if (resType == LOGIC) {
@@ -710,10 +745,14 @@ failed:
 
 failedBeforeOpen:
 	if (fatal) {
+#ifdef __CX16__
+		b6ReportResourceFailure(b6ResourceLoadStatus);
+#else
 		if (b6ResourceLoadStatus == B6_RESOURCE_LOAD_MISSING_RESOURCE)
 			exit(0);
 		printf(payloadFailure ? B6_INVALID_PAYLOAD : B6_INVALID_VOL, fileName);
 		exit(EXIT_FAILURE);
+#endif
 	}
 	return FALSE;
 }

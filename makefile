@@ -239,7 +239,7 @@ SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.a65)
 OBJECTS := $(addsuffix .o,$(basename $(addprefix $(TARGETOBJDIR)/,$(notdir $(SOURCES)))))
 
 # The loader keeps its rendering and banked assets in separate objects.
-OBJECTS += $(TARGETOBJDIR)/loadingScreenVera.o $(TARGETOBJDIR)/loadingScreenAssets.o
+OBJECTS += $(TARGETOBJDIR)/loadingScreenVera.o $(TARGETOBJDIR)/loadingScreenAssets.o $(TARGETOBJDIR)/loadingScreenFailure.o
 
 # Set DEPENDS to something like 'obj/c64/foo.d obj/c64/bar.d'.
 DEPENDS := $(OBJECTS:.o=.d)
@@ -306,6 +306,9 @@ $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -I $(SRCDIR) -o $@ $<
 
 $(TARGETOBJDIR)/loadingScreenVera.o: $(SRCDIR)/loadingScreen/render/vera.s | $(TARGETOBJDIR)
+	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
+
+$(TARGETOBJDIR)/loadingScreenFailure.o: $(SRCDIR)/loadingScreen/render/failure/build.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) --asm-include-dir $(SRCDIR) $(ASFLAGS) -o $@ $<
 
 $(TARGETOBJDIR)/loadingScreenAssets.o: $(SRCDIR)/loadingScreen/assets.s | $(TARGETOBJDIR)

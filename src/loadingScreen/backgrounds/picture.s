@@ -10,7 +10,7 @@ loadingPicture: .byte WINTER
 loadingPicture: .byte $FF    ; Negative until the first draw picks one.
 .endif
 
-.segment "BANKRAM3F"
+.segment "CODE"                 ; Also used by the terminal error screen.
 .proc _b6VeraResetTextMap
     ldx #$DA
 @page:
@@ -50,6 +50,7 @@ loadingPicture: .byte $FF    ; Negative until the first draw picks one.
     bne @page
     rts
 .endproc
+.segment "BANKRAM3F"
 
 ; A = the session's picture: picked at random on first use, then kept.
 .export _chooseLoadingScene

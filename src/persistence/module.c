@@ -6,6 +6,8 @@
 #include "../agifiles.h"
 #include "../dependencyResolver.h"
 #include "../helpers.h"
+#include "../loadingScreen.h"
+#include "../loadingScreen/render/vera.h"
 #include "../logic.h"
 #include "../object.h"
 #include "../parser.h"
