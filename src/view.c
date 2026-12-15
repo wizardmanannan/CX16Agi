@@ -2019,6 +2019,7 @@ extern boolean __fastcall__ b9ValidateViewRle(const byte* start, const byte* end
 
 #pragma code-name (push, "BANKRAM01")
 #ifdef __CC65__
+extern boolean __fastcall__ b9ViewHasTerminator(unsigned length, AGIFile* resource, unsigned offset);
 typedef char view_field_asm_offsets[(offsetof(AGIFile, code) == 4 &&
 	offsetof(AGIFile, codeBank) == 6) ? 1 : -1];
 #else
@@ -2035,11 +2036,18 @@ unsigned int b9ViewResourceWord(AGIFile* resource, unsigned int offset)
 	memCpyBanked(value, resource->code + offset, resource->codeBank, sizeof(value));
 	return (unsigned int)value[0] | ((unsigned int)value[1] << 8);
 }
+
+static boolean b9ViewHasTerminator(unsigned length, AGIFile* resource, unsigned offset)
+{
+	while (length--)
+		if (!b9ViewResourceByte(resource, offset++)) return TRUE;
+	return FALSE;
+}
 #endif
 
 boolean b9ValidateViewResource(AGIFile* resource)
 {
-	unsigned int size, viewHeaderSize, description, i, loopOffset, loopHeaderSize;
+	unsigned int size, viewHeaderSize, description, loopOffset, loopHeaderSize;
 	unsigned int relativeCellOffset, cellOffset, sourceLoopOffset, sourceLoopHeaderSize;
 	unsigned int sourceRelativeCellOffset, sourceCellOffset, bitmapOffset;
 	byte loopCount, celCount, loopIndex, celIndex, sourceLoop, width, height, flags;
@@ -2068,8 +2076,7 @@ boolean b9ValidateViewResource(AGIFile* resource)
 	if (description)
 	{
 		if (description >= size) return FALSE;
-		for (i = description; i < size && b9ViewResourceByte(resource, i); ++i) {}
-		if (i == size) return FALSE;
+		if (!b9ViewHasTerminator(size - description, resource, description)) return FALSE;
 	}
 
 	/* Validate every loop table before following cel or mirror references. */

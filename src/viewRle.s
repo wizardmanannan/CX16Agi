@@ -45,6 +45,37 @@ readViewLow:
     rts
 .endproc
 
+; A/X = checked offset. Stack = descriptor, bounded remaining length.
+; Keep the caller bank in X and map the description once, including its NUL.
+.export _b9ViewHasTerminator
+.proc _b9ViewHasTerminator
+    jsr mapViewField
+    jsr popptr1                 ; Length in ptr1, Y = 0, X preserved.
+    lda ptr1+1
+    beq tail
+page:
+    lda (ptr2),y
+    beq found
+    iny
+    bne page
+    inc ptr2+1
+    dec ptr1+1
+    bne page
+    lda #0
+tail:
+    cpy ptr1
+    beq done                    ; A stays zero until a match.
+    cmp (ptr2),y
+    beq found
+    iny
+    bra tail
+found:
+    ina
+done:
+    stx RAM_BANK
+    rts
+.endproc
+
 ; Fastcall bank in A. Stack: height, width, end address, start address.
 ; Only the foreground loader uses this routine. Its patched operands live in
 ; resident RAM, so an IRQ can borrow both the resource bank and scratch ZP.
