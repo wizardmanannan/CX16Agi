@@ -3,7 +3,21 @@
 .import _viewtab
 .export _b6WriteSaveViews
 viewRow = 39
-viewBatch = 4 * viewRow
+viewCount = 20
+viewBytes = viewCount * viewRow
+
+; The wire format excludes both live pointers, at offsets 10 and 14.
+.macro clearViewPointers base
+    lda #0
+    ldy #10
+    sta (base),y
+    iny
+    sta (base),y
+    ldy #14
+    sta (base),y
+    iny
+    sta (base),y
+.endmacro
 
 ; The writer owns the address, count and bank. Use whole rows even when
 ; a custom stream needs the original one-record transfer boundary.
@@ -12,15 +26,14 @@ viewBatch = 4 * viewRow
     lda #<_viewtab
     ldx #>_viewtab
     jsr pushax
-    lda #<(20 * viewRow)
-    ldx #>(20 * viewRow)
+    lda #<viewBytes
+    ldx #>viewBytes
     jsr pushax
-    lda #1
+    lda #VIEW_WRITE
     ldx #9
     jsr pushax
     lda #0
-    ldx #viewBatch
-    jmp writeViews
+    jmp _b6TransferBankedSaveData
 .endproc
 
 ; Fastcall A/X = stream. The payload's history check precedes all writes.
@@ -43,8 +56,7 @@ viewBatch = 4 * viewRow
 .proc _b6TransferStagedSaveData
     chunkSize = 40
     bulkSize = 160
-    .assert viewBatch <= bulkSize, error, "VIEW batch exceeds transfer buffer"
-    .assert viewBatch <> bulkSize && viewRow <> chunkSize, error, "VIEW limits must be distinct"
+    .assert viewRow <> bulkSize && viewRow <> chunkSize, error, "VIEW limits must be distinct"
     amount = bulkSize
     chunkLimit = amount + 1
     copyRead = chunkLimit + 1
@@ -106,7 +118,6 @@ checkSpan:
     lda (ptr3),y
     sbc tmp2
     bcc smallChunks
-
     ; Only the inspector owns a verified reader. For a discarded read,
     ; advance over the checked span without copying it to the C stack.
     pla
@@ -134,13 +145,7 @@ stageZero:
     lda #0
     bra prepare
 smallChunks:
-    cpx #viewBatch
-    bne :+
-    ldx #viewRow
-    bra restoreMode
-:
     ldx #chunkSize
-restoreMode:
     pla
 prepare:
     pha
@@ -219,33 +224,12 @@ stageWrite:
     sta ptr1
     stx ptr1+1
     jsr copyLinear
-    ; Only the VIEW writer selects a 39- or 156-byte chunk limit.
-    ; Clear the two pointers in the temporary copy before hashing it.
+    ; Custom streams retain the one-row fallback.
     ldy #chunkLimit
     lda (c_sp),y
-    cmp #viewBatch
-    beq scrubViews
     cmp #viewRow
     bne digest
-scrubViews:
-    ldy #10
-scrubRow:
-    lda #0
-    sta (c_sp),y
-    iny
-    sta (c_sp),y
-    iny
-    iny
-    iny
-    sta (c_sp),y
-    iny
-    sta (c_sp),y
-    tya
-    clc
-    adc #(viewRow - 5)
-    tay
-    cpy tmp3
-    bcc scrubRow
+    clearViewPointers c_sp
 
 digest:
     ldy #19
@@ -422,4 +406,4 @@ selectedBank:
 .endproc
 
 stageTable = _b6TransferStagedSaveData::bankedBulk
-writeViews = _b6TransferStagedSaveData::checkSpan
+stageRows = _b6TransferStagedSaveData::prepare

@@ -1,8 +1,8 @@
 ; Check if global definitions are included, if not, include them
 .ifndef  GLOBAL_INC
 
-; Include the x16.inc file
-.include "x16.inc"
+; Include the x16.s file
+.include "x16.s"
 ;DEBUG = 0
 ;SPRITE_DEBUG = 0
 
