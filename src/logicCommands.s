@@ -1604,12 +1604,13 @@ b3Clear_linesCCall:
         jsr _b3Clear_lines
         jmp mainLoop
 .segment "BANKRAM04"
-; Only the current path is busy. A sibling may need the same script later.
-; Both calls run in bank 04. Neither touches cc65 scratch or IRQ state.
+; Retain visited IDs until the outermost call returns, including siblings.
+; The active depth is bounded by the 256 distinct script IDs.
 .export _b4EnterDependency, _b4LeaveDependency
-dependencyPath: .res 32, 0
+dependencyDepth: .byte 0
+dependencySeen: .res 32, 0
 dependencyMask: .byte 1,2,4,8,16,32,64,128
-dependencyBit:
+_b4EnterDependency:
         tax
         and #7
         tay
@@ -1619,22 +1620,25 @@ dependencyBit:
         lsr
         tax
         lda dependencyMask,y
-        rts
-_b4EnterDependency:
-        jsr dependencyBit
-        bit dependencyPath,x
+        bit dependencySeen,x
         bne @active
-        ora dependencyPath,x
-        sta dependencyPath,x
+        ora dependencySeen,x
+        sta dependencySeen,x
+        inc dependencyDepth
         lda #1
         rts
 @active:
         lda #0
         rts
 _b4LeaveDependency:
-        jsr dependencyBit
-        eor dependencyPath,x
-        sta dependencyPath,x
+        dec dependencyDepth
+        bne @done
+        ldx #31
+@clear:
+        stz dependencySeen,x
+        dex
+        bpl @clear
+@done:
         rts
 
 b4Text_screenCCall:
