@@ -1,5 +1,5 @@
-.include "x16.inc"
-.include "x16.inc"
+.include "x16.s"
+.include "x16.s"
 
 ; This code is an assembly language implementation of various logic commands,
 ; functions, and macros for a game engine.
@@ -1604,6 +1604,43 @@ b3Clear_linesCCall:
         jsr _b3Clear_lines
         jmp mainLoop
 .segment "BANKRAM04"
+; Retain visited IDs until the outermost call returns, including siblings.
+; The active depth is bounded by the 256 distinct script IDs.
+.export _b4EnterDependency, _b4LeaveDependency
+dependencyDepth: .byte 0
+dependencySeen: .res 32, 0
+dependencyMask: .byte 1,2,4,8,16,32,64,128
+_b4EnterDependency:
+        tax
+        and #7
+        tay
+        txa
+        lsr
+        lsr
+        lsr
+        tax
+        lda dependencyMask,y
+        bit dependencySeen,x
+        bne @active
+        ora dependencySeen,x
+        sta dependencySeen,x
+        inc dependencyDepth
+        lda #1
+        rts
+@active:
+        lda #0
+        rts
+_b4LeaveDependency:
+        dec dependencyDepth
+        bne @done
+        ldx #31
+@clear:
+        stz dependencySeen,x
+        dex
+        bpl @clear
+@done:
+        rts
+
 b4Text_screenCCall:
         jsr _b4Text_screen
         jmp mainLoop

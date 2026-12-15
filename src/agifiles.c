@@ -23,8 +23,8 @@
 #include "decomp.h"
 #include "memoryManager.h"
 
-#pragma rodata-name (push, "BANKRAM06")
 const char B6_OPEN_FLAGS[] = ",S,R";
+#pragma rodata-name (push, "BANKRAM06")
 const char B6_FILE_FLAGS[] = "rb";
 const char B6_NO_FILE[] = "no file : % s.\n";
 static const char B6_INVALID_DIR[] = "Invalid directory file: %s.\n";
@@ -108,7 +108,7 @@ void printMessagesFromOffsets(AGIFile* AGIData)
 }
 #endif
 
-#pragma code-name (push, "BANKRAM06")
+/* Read the filename while the caller still maps its data bank. */
 byte b6Cbm_openForSeeking(const char* fileName)
 {
 	/* agi.cx16.spritedebug is the longest built-in name. */
@@ -137,6 +137,7 @@ byte b6Cbm_openForSeeking(const char* fileName)
 	return openError ? 0 : SEQUENTIAL_LFN;
 }
 
+#pragma code-name (push, "BANKRAM06")
 int8_t b6Cx16_fseek(uint8_t channel, uint32_t offset) {
 	unsigned char openError;
 	char status[41];
@@ -572,7 +573,8 @@ static boolean b6LoadVolume(int resType, AGIFilePosType* location, AGIFile* AGID
 		b6ResourceLoadStatus = B6_RESOURCE_LOAD_READ_ERROR;
 		goto failed;
 	}
-	if (!b6ReadExactly(header, sizeof header) || header[0] != 0x12 || header[1] != 0x34)
+	if (!b6ReadExactly(header, sizeof header) || header[0] != 0x12 || header[1] != 0x34 ||
+		(header[2] & 0x0f) != location->fileNum)
 		goto failed;
 
 	payloadFailure = TRUE;
