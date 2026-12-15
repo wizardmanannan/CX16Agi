@@ -183,9 +183,7 @@ extern void b9UpdateObjectDirections();
 ***************************************************************************/
 void b6Interpret()
 {
-    int i;
-    ViewTable localViewtab;
-    LOGICFile logicFile;
+    extern void syncEgoDirection(void);
     LOGICEntry logicEntry;
     flag[2] = FALSE;   //The player has issued a command line
     flag[4] = FALSE;   //The 'said' command has accepted the input
@@ -194,20 +192,13 @@ void b6Interpret()
         flag[12] = TRUE;
         b6GameRestored = FALSE;
     }
-    b6UpdateLoadingScreenProgress(100);
+    if (loadingScreenDisplayed) b6UpdateLoadingScreenProgress(100);
     b7PollKeyboard();
-    b6DismissLoadingScreen();
-    //if (controlMode == PROGRAM_CONTROL)
-    //   dirnOfEgo = var[6];
-    //else
-    //   var[6] = dirnOfEgo;
+    if (loadingScreenDisplayed) b6DismissLoadingScreen();
 
-    b5GetLogicFile(&logicFile, 0);
     b5GetLogicEntry(&logicEntry, 0);
 
-    getViewTab(&localViewtab, 0);
-    localViewtab.direction = var[6];
-    setViewTab(&localViewtab, 0);
+    syncEgoDirection();
 
     // <<-- Update status line here (score & sound)
     b6UpdateStatusLine();
@@ -224,9 +215,7 @@ void b6Interpret()
         }
 
         //dirnOfEgo = var[6];
-        getViewTab(&localViewtab, 0);
-        localViewtab.direction = var[6];
-        setViewTab(&localViewtab, 0);
+        syncEgoDirection();
         // <<-- Update status line here (score & sound)
         b6UpdateStatusLine();
         var[5] = 0;
