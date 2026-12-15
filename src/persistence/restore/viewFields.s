@@ -78,23 +78,104 @@ check:
 
 _b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
 
-; The saved table fits entirely in the first snapshot span. Compare only
-; the VIEW, loop and verified counts. Resource validation covers every cel
-; in the loop. A zero count is a wildcard, so only reuse that exact cel.
-.segment "CODE"
-.import incsp1
-.export _b6SameSelection
-.proc _b6SameSelection
-    sta ptr1
-    stx ptr1+1
-    ldy #0
-    lda (c_sp)
-    beq done
-    sta tmp1
-    lda RAM_BANK
+.import _b6ValidateViewSelection
+.export _b6ValidateSavedViews
+
+; The whole table fits in span one. Only a new resource selection needs
+; to leave that bank. ptr1 walks the rows and tmp3 counts validated rows.
+.proc _b6ValidateSavedViews
+    ldy RAM_BANK
+    phy
+    ldy #FIRST_BANK
+    sty RAM_BANK
+    stz tmp3
+row:
+    jsr _b6ValidateSavedViewFields
+    cmp #0
+    beq finish
+    ldy #9
+    lda (ptr1),y
+    beq idle
+    jsr sameSelection
+    bcs selected
+    jsr checkResource
+    cmp #0
+    beq finish
+selected:
+    ldy #13
+    lda (ptr1),y
+    bne next
+idle:
+    ldy #27
+    lda (ptr1),y
+    and #$41
+    bne invalid
+next:
+    inc tmp3
+    ldy tmp3
+    cpy #20
+    beq valid
+    lda ptr1
+    adc #39                     ; CPY cleared carry for all remaining rows.
+    ldx ptr1+1
+    bcc row
+    inx
+    bra row
+invalid:
+    lda #0
+    bra finish
+valid:
+    lda #1
+finish:
+    ply
+    sty RAM_BANK
+    ldx #0
+    rts
+
+; Preserve the cursor across the cc65 call. Stack arguments from nearest
+; to farthest are x, addToPic, cels, loops, cel, loop and view. Y coordinate
+; is the fastcall argument. Both coordinates and addToPic are zero.
+checkResource:
+    lda tmp3
     pha
-    lda #FIRST_BANK
-    sta RAM_BANK
+    lda ptr1
+    pha
+    lda ptr1+1
+    pha
+    ldy #7
+    jsr subysp
+    ldx #4
+arg:
+    ldy fields,x
+    lda (ptr1),y
+    ldy slots,x
+    sta (c_sp),y
+    dex
+    bpl arg
+    lda #0
+    sta (c_sp)
+    ldy #1
+    sta (c_sp),y
+    ldy #<.bank(_b6ValidateViewSelection)
+    sty RAM_BANK
+    jsr _b6ValidateViewSelection
+    ldy #FIRST_BANK
+    sty RAM_BANK
+    plx
+    stx ptr1+1
+    plx
+    stx ptr1
+    plx
+    stx tmp3
+    rts
+slots:  .byte 2, 3, 5, 6, 4
+
+; Earlier rows have already passed resource validation. A zero cel count
+; is a wildcard, so only the exact checked cel can reuse that result.
+sameSelection:
+    lda tmp3
+    beq miss
+    sta tmp1
     ldy #12
     lda (ptr1),y
     iny
@@ -102,7 +183,7 @@ _b6ValidateSavedViewFields = _b6ValidateSavedViewPayload::domain
     cmp (ptr1),y
     bcc bounded
     lda (ptr1),y
-    bne restoreFalse
+    bne miss
     inx
 bounded:
     stx tmp2
@@ -118,27 +199,19 @@ prior:
 :
     ldx tmp2
 field:
-    ldy offsets,x
+    ldy fields,x
     lda (ptr1),y
     cmp (ptr2),y
     bne different
     dex
     bpl field
-    ldy #1
-    bra restore
+    rts                         ; Last equal comparison set carry.
 different:
     lda ptr2
     dec tmp1
     bne prior
-restoreFalse:
-    ldy #0
-restore:
-    pla
-    sta RAM_BANK
-    tya
-done:
-    ldx #0
-    jmp incsp1
-offsets:
-    .byte 13, 9, 8, 6, 12
+miss:
+    clc
+    rts
+fields: .byte 13, 9, 8, 6, 12
 .endproc
