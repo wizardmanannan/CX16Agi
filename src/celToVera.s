@@ -5,9 +5,10 @@ CELTOVERA_INC = 1
 .include "celToVeraConstants.s"
 .include "lineDrawing.s"
 
-.segment "BANKRAM09"
+.segment "VIEWHEADERS"
 _viewHeaderBuffer: .res VIEW_HEADER_BUFFER_SIZE
 _loopHeaderBuffer: .res LOOP_HEADER_BUFFER_SIZE
+.segment "BANKRAM09"
 
 ;Constants
 NO_MARGIN = 4
