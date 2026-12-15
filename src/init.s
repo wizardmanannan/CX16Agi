@@ -31,6 +31,33 @@ rts
 
 .segment "CODE"
 .export _initLogicTable, _bAInitViews
+.pushseg
+.segment "BANKRAM05"
+.export _b5ResetAllScanStarts
+.proc _b5ResetAllScanStarts
+    ; 256 nine-byte entries. The caller has mapped LOGIC_BANK.
+    lda #<(_logics+1)
+    sta ptr1
+    lda #>(_logics+1)
+    sta ptr1+1
+    ldx #0
+    ldy #1
+@row:
+    lda #0
+    sta (ptr1)
+    sta (ptr1),y
+    clc
+    lda ptr1
+    adc #9
+    sta ptr1
+    bcc :+
+    inc ptr1+1
+:
+    inx
+    bne @row
+    rts
+.endproc
+.popseg
 .import _logicFiles
 
 ; Enter each bank once. Neither loop calls out while borrowing ptr1.

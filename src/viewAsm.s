@@ -2014,8 +2014,7 @@ b9SetCelAsm:
     ldx VIEW_POS_LOCAL_VIEW_TAB + 1
     jsr pushax
     lda VIEW_POS_CEL_NUM
-    jsr _b9LoadCelFromViewTab
-    rts                             ; Return from subroutine
+    jmp _b9LoadCelFromViewTab
 
 ; void b9SetLoop(ViewTable* localViewTab, byte entryNum, byte loopNum)
 _b9SetLoop:
@@ -2083,8 +2082,7 @@ sta (VIEW_POS_LOCAL_VIEW_TAB),y
 sta VIEW_POS_CEL_NUM
 
 @setCel:
-jsr b9SetCelAsm
-rts
+jmp b9SetCelAsm
 
 
 ; b9UpdateLoopAndCel
