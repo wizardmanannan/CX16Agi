@@ -118,6 +118,8 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 	{
 		byte operationIndex = 0;
 		PictureDrawOperation rows[4];
+		StampProbe stamp;
+		stamp.width = 0;
 		do
 		{
 			byte batch = byteValue > 4 ? 4 : byteValue;
@@ -129,7 +131,7 @@ boolean b6TransferSaveExtended(register SaveStream* stream)
 				/* Only overlay lookup depends solely on the picture ID. A failed
 				 * probe ends the traversal before its bit can be reused. */
 				if ((row->type != B6_PICTURE_OPERATION_OVERLAY || !b6PictureSeen(row->arguments[0], seen)) &&
-					!b6ValidateRestorePictureOperation(row, !stream->apply)) return FALSE;
+					!b6ValidateRestorePictureOperation(row, stream->apply ? NULL : &stamp)) return FALSE;
 				if (stream->apply && !b6SetPictureOperation(operationIndex, row)) return FALSE;
 				++operationIndex;
 				++row;
