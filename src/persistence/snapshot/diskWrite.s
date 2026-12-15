@@ -101,8 +101,97 @@ shortWrite:
 ; Called from bank 0C with Y selecting the snapshot and A/X holding FILE*.
 .proc fwriteSnapshotSpan
     sty RAM_BANK
-    jsr _fwrite
+    jsr writeSnapshotBytes
+
     ldy #$0c
     sty RAM_BANK
     rts
+.endproc
+
+; Same ABI as fwrite(source, 1, count, file). The successful header
+; write established a writable, unbuffered cc65 file. Keep its arguments
+; intact for devices without MCIOUT. Never replay a partial write.
+.proc writeSnapshotBytes
+    MCIOUT = $feb1
+    sta ptr4
+    stx ptr4+1
+    lda MCIOUT
+    cmp #$4c                    ; KERNAL jump table
+    bne stdio
+    lda (ptr4)
+    clc
+    adc #3                      ; filedes.inc LFN_OFFS
+    tax
+    jsr CHKOUT
+    bcs error
+    ldy #5
+    jsr ldaxysp
+    sta ptr2
+    stx ptr2+1
+    ldy #1
+    jsr ldaxysp
+    sta ptr1
+    stx ptr1+1
+next:
+    lda ptr1
+    ldx ptr1+1
+    beq :+
+    lda #255                    ; A=0 permits a device-defined block size.
+:
+    ldx ptr2
+    ldy ptr2+1
+    clc
+    jsr MCIOUT
+    bcs unsupported
+    tya
+    bne error
+    txa
+    beq error
+    adc ptr2                    ; carry clear on supported writes
+    sta ptr2
+    bcc :+
+    inc ptr2+1
+:
+    txa
+    eor #$ff
+    sec
+    adc ptr1
+    sta ptr1
+    lda ptr1+1
+    sbc #0
+    bcc error
+    sta ptr1+1
+    jsr READST                  ; A failed last byte can still count.
+    bne error
+    lda ptr1
+    ora ptr1+1
+    bne next
+    jsr CLRCHN
+    ldy #1
+    jsr ldaxysp
+    jmp incsp6
+unsupported:
+    jsr READST
+    bne error
+    lda ptr1
+    cmp (c_sp)
+    bne error
+    ldy #1
+    lda ptr1+1
+    cmp (c_sp),y
+    bne error
+    jsr CLRCHN
+stdio:
+    lda ptr4
+    ldx ptr4+1
+    jmp _fwrite
+error:
+    jsr CLRCHN
+    ldy #_FILE::f_flags
+    lda (ptr4),y
+    ora #_FERROR
+    sta (ptr4),y
+    lda #0
+    tax
+    jmp incsp6
 .endproc
