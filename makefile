@@ -307,7 +307,7 @@ $(TARGETOBJDIR)/%.o: %.a65 | $(TARGETOBJDIR)
 	$(CC) -O -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
 
 $(PROGRAM): $(CONFIG) $(OBJECTS) $(LIBS)
-	$(CC) -t $(CC65TARGET) $(LDFLAGS)  -o $@ $(patsubst %.cfg,-C %.cfg,$^) -C cx16-bank.cfg --mapfile "/home/alay/CLionProjects/CX16Agi/map.txt"
+	$(CC) -t $(CC65TARGET) $(LDFLAGS)  -o $@ $(patsubst %.cfg,-C %.cfg,$^) -C cx16-bank.cfg --mapfile "$@.map"
 
 test: $(PROGRAM)
 	$(PREEMUCMD)
@@ -318,7 +318,7 @@ clean:
 	$(call RMFILES,$(OBJECTS))
 	$(call RMFILES,$(DEPENDS))
 	$(call RMFILES,$(REMOVES))
-	$(call RMFILES,$(PROGRAM))
+	$(call RMFILES,$(PROGRAM) $(PROGRAM).map)
 
 else # $(words $(TARGETLIST)),1
 
