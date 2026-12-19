@@ -7,6 +7,8 @@
 ![image](https://github.com/wizardmanannan/CX16Agi/blob/main/docs/images/KingsQuestThreeImprovedIntro.gif)
 
 See it running here on YouTube: \
+[Christmas Card](https://www.youtube.com/watch?v=RskmFeMN-mM)
+
 [King's Quest III](https://youtu.be/NmkiB3tb6WM)
 
 [King's Quest I](https://youtu.be/N0JRAPeKvf0)
@@ -15,6 +17,7 @@ See it running here on YouTube: \
 
 [Black Cauldron](https://youtu.be/h7zuFAZj-MI)
 
+![image](https://raw.githubusercontent.com/wizardmanannan/CX16Agi/main/docs/santa.png)
 ![image](https://github.com/user-attachments/assets/444ff862-348a-492a-8962-a567565608af)
 ![image](https://github.com/user-attachments/assets/aeb64726-8bc4-4682-b7ba-f76894aec0fd)
 ![image](https://github.com/wizardmanannan/CX16Agi/assets/58645812/95672f9e-32c5-4775-9ee3-5145495f0f11)
@@ -34,23 +37,28 @@ High Level Things Completed:
 - Inventory
 - Text boxes
 - Horizontal split sprites
+- Vertical split sprites
+- String Interpolation
   
 
 High Level Things To Be Done:
 - Load and save
-- String interpolation
-- Vertical split sprites
 - Screen shaking
 - Support for games with resources larger than 8k
 - Support for AGI 3 games which compress resources
 - LFSR sound (I currently have a very basic stand in)
 
 
+# CX 16 Iteration 17 Goals (Current)
+- Screen shaking
+Continuing to work towards playability of King's Quest I:
+- Load And Save
+- Continuing to squash bugs that would stop a player completing the game
 
-# CX 16 Iteration 16 Goals (Current)
+# CX 16 Iteration 16 Goals (Completed)
 - Implement string interpolation (string token replacement) 
 - Continuing to work towards playability of King's Quest I:
-- Implement screen shaking using the Vera scroll registers
+- Horizontal Split Sprites
 - Continuing to squash bugs that would stop a player completing the game
 
 # CX 16 Iteration 15 Goals (Completed)
