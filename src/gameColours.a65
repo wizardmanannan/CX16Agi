@@ -1,0 +1,267 @@
+.setcpu "65C02"
+.include "x16.inc"
+.importzp ptr1
+.import _allocatedPaletteOwners, _palettesAllocated
+.export _bFSetGamePalette, _gamePaletteForId
+
+.ifdef PALETTE_TEST
+.segment "CODE"
+.import recordWrite
+.else
+.segment "BANKRAM0F"
+.endif
+
+; Original RGB444 grades, in AGI index order. Preserve black, white, neutral
+; steps and the hue of each dark/light pair (especially magenta, not orange).
+; The high byte of each little-endian word is the VERA red nibble.
+ega: .word $000,$00A,$0A0,$0AA,$A00,$A0A,$A50,$AAA,$555,$55F,$5F5,$5FF,$F55,$F5F,$FF5,$FFF
+; Daventry meadows, Kolyma coast, Llewdor mountains, Tamir twilight
+kq1: .word $000,$126,$283,$188,$A22,$928,$953,$BBB,$555,$59E,$8D4,$6EE,$F76,$F8C,$FD5,$FFF
+kq2: .word $000,$137,$185,$099,$A23,$929,$954,$BBB,$555,$48E,$6D6,$6FF,$F76,$F8D,$FE6,$FFF
+kq3: .word $000,$226,$273,$278,$922,$827,$843,$BBB,$555,$69D,$8C5,$7DE,$F86,$E8D,$FD6,$FFF
+kq4: .word $000,$228,$174,$188,$A24,$838,$954,$BBB,$555,$79F,$7D7,$7EF,$F87,$F9E,$FE7,$FFF
+; Space Quest: cold metal, then jungle greens
+sq1: .word $000,$119,$185,$089,$B21,$939,$A53,$BBB,$555,$57F,$6E6,$5FF,$F75,$F7E,$FE5,$FFF
+sq2: .word $000,$128,$173,$088,$A21,$828,$943,$BBB,$555,$58F,$7E4,$5EF,$F85,$E7E,$FE4,$FFF
+; Neon, patrol blues, ochre, and the two Manhunter cityscapes
+lsl: .word $000,$219,$184,$089,$B13,$A19,$A53,$BBB,$555,$67F,$6E7,$5EF,$F67,$F6D,$FE6,$FFF
+pq:  .word $000,$127,$275,$278,$A22,$837,$954,$BBB,$555,$48F,$7D7,$7EF,$F66,$E8C,$FE6,$FFF
+gr:  .word $000,$236,$373,$288,$A32,$936,$A63,$BBB,$555,$69D,$9D5,$8DE,$F86,$E8B,$FD4,$FFF
+mh1: .word $000,$115,$163,$166,$911,$716,$732,$AAA,$444,$57B,$6B5,$5CD,$F54,$D6B,$EC5,$FFF
+mh2: .word $000,$125,$164,$167,$921,$725,$843,$AAA,$444,$68C,$7B6,$6DC,$F65,$D7B,$ED6,$FFF
+; Cauldron forests, Mother Goose pastels, Donald's bright primaries
+bc:  .word $000,$126,$173,$177,$923,$827,$842,$BBB,$555,$58D,$7C4,$6ED,$F75,$E7C,$FD5,$FFF
+mg:  .word $000,$239,$285,$299,$B34,$A39,$A64,$BBB,$555,$79F,$8E7,$8FF,$F88,$FAE,$FE8,$FFF
+dd:  .word $000,$118,$193,$099,$C22,$A28,$A52,$BBB,$555,$58F,$7F5,$6FF,$F76,$F8D,$FF4,$FFF
+
+; AGI logic messages contain ASCII, even when ca65 targets PETSCII.
+.repeat 26, letter
+    .charmap $41+letter, $41+letter
+.endrepeat
+
+; Eight-byte records let X return to the record start with a mask.
+; Compare through NUL, never past it.
+.macro entry id, colours
+    .byte id
+    .res 6-.strlen(id), 0
+    .addr colours
+.endmacro
+baseIndex:
+    .byte groupB-ids, $FF, groupD-ids, $FF, $FF, groupG-ids
+    .byte $FF, $FF, $FF, groupK-ids, groupL-ids, groupM-ids
+    .byte $FF, $FF, groupP-ids, $FF, $FF, groupS-ids
+ids:
+groupB:
+    entry "BC", bc
+groupD:
+    entry "DD", dd
+    entry "DDP", dd
+groupG:
+    entry "GR", gr
+groupK:
+    entry "KQ1", kq1
+    entry "KQ2", kq2
+    entry "KQ3", kq3
+    entry "KQ4", kq4
+    entry "KQ4D", kq4
+groupL:
+    entry "LLLLL", lsl
+    entry "LSL1", lsl
+groupM:
+    entry "MG", mg
+    entry "MH1", mh1
+    entry "MH2", mh2
+    entry "MUMG", mg
+groupP:
+    entry "PQ", pq
+    entry "PQ1", pq
+groupS:
+    entry "SQ1", sq1
+    entry "SQ2", sq2
+endIds:
+    .byte 0 ; end of the final initial-letter group
+.assert endIds-ids < 256, error, "ID offsets must fit X"
+
+; cc65 fastcall, ASCII pointer in A/X, palette pointer returned in A/X.
+_gamePaletteForId:
+    sta ptr1
+    stx ptr1+1
+    ora ptr1+1
+    beq @fallback
+    lda (ptr1)
+    sec
+    sbc #'B'
+    cmp #'S'-'B'+1
+    bcs @fallback
+    tay
+    ldx baseIndex,y
+    cpx #$FF
+    beq @fallback
+@next:
+    inx
+    ldy #1
+@compare:
+    lda (ptr1),y
+    cmp ids,x
+    bne @miss
+    cmp #0
+    beq @found
+    inx
+    iny
+    bra @compare
+@miss:
+    txa
+    and #$F8
+    clc
+    adc #8
+    tax
+    lda (ptr1)
+    cmp ids,x
+    beq @next
+@fallback:
+    lda #<ega
+    ldx #>ega
+    rts
+@found:
+    txa
+    and #$F8
+    tay
+    lda ids+6,y
+    ldx ids+7,y
+    rts
+
+; Graphics boot installs EGA. Room changes reset managed slots only.
+active: .addr ega
+transparent: .byte 0
+
+.macro emit
+.ifdef PALETTE_TEST
+    jsr recordWrite
+.else
+    sta VERA_data0
+.endif
+.endmacro
+
+_bFSetGamePalette:
+    jsr _gamePaletteForId
+    cmp active
+    bne @change
+    cpx active+1
+    beq @done
+@change:
+    sta ptr1
+    stx ptr1+1
+    sta active
+    stx active+1
+    php
+    sei
+    lda VERA_ctrl
+    pha
+    stz VERA_ctrl
+    lda VERA_addr_low
+    pha
+    lda VERA_addr_high
+    pha
+    lda VERA_addr_bank
+    pha
+    lda #$10 | ^VRAM_palette
+    sta VERA_addr_bank
+    lda #>VRAM_palette
+    sta VERA_addr_high
+    stz VERA_addr_low
+    ldy #0
+@base:
+    lda (ptr1),y
+    emit
+    iny
+    cpy #32
+    bne @base
+    jsr refreshCopies
+    pla
+    sta VERA_addr_bank
+    pla
+    sta VERA_addr_high
+    pla
+    sta VERA_addr_low
+    pla
+    sta VERA_ctrl
+    plp
+@done:
+    rts
+
+; X is the byte offset into the 16-bit owner array. Slots 0..3 are
+; reserved. Text owners encode 16 + (foreground << 4) + background.
+refreshCopies:
+    lda _palettesAllocated
+    beq @done
+    asl
+    tax
+@slot:
+    dex
+    dex
+    txa
+    clc
+    adc #4*2
+    asl
+    asl
+    asl
+    asl
+    sta VERA_addr_low
+    lda #>VRAM_palette
+    adc #0
+    sta VERA_addr_high
+    lda _allocatedPaletteOwners+1,x
+    bne @text
+    lda _allocatedPaletteOwners,x
+    cmp #16
+    bcs @text
+    asl
+    sta transparent
+    ldy #0
+@sprite:
+    cpy transparent
+    beq @black
+    jsr colour
+    bra @advance
+@black:
+    lda #0
+    emit
+    emit
+@advance:
+    iny
+    iny
+    cpy #32
+    bne @sprite
+    bra @next
+@text:
+    lda VERA_addr_low
+    ora #2
+    sta VERA_addr_low
+    lda _allocatedPaletteOwners,x
+    sec
+    sbc #16
+    lsr
+    lsr
+    lsr
+    and #$1E
+    tay
+    jsr colour
+    lda _allocatedPaletteOwners,x
+    and #15
+    asl
+    tay
+    jsr colour
+@next:
+    cpx #0
+    bne @slot
+@done:
+    rts
+
+colour:
+    lda (ptr1),y
+    emit
+    iny
+    lda (ptr1),y
+    emit
+    dey
+    rts

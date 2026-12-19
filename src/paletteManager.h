@@ -23,7 +23,7 @@ typedef enum
 } PaletteGetResult;
 
 #pragma wrapped-call (push, trampoline, PALETTE_MANAGER_BANK)
-byte bFInitPaletteManager();
+void bFInitPaletteManager();
 byte bFGetPalette(int id, PaletteGetResult* result);
 void bFSetGamePalette(const char* gameId);
 void bFRemoveLastPalette();

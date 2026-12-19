@@ -2,83 +2,92 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "gamePalette.h"
+extern const unsigned* gamePaletteForId(const char*);
+extern void bFSetGamePalette(const char*);
+unsigned allocatedPaletteOwners[12], writes, vram[256];
+unsigned char palettesAllocated;
+#define PORT(n) (*(volatile unsigned char*)(0x9F20 + (n)))
 
-static const unsigned int paletteAmigaV1[GAME_PALETTE_COLOUR_COUNT] = {
-	0x000, 0x00F, 0x080, 0x0DB, 0xC00, 0xB7D, 0x850, 0xBBB,
-	0x777, 0x0BF, 0x0E0, 0x0FD, 0xF98, 0xF70, 0xEE0, 0xFFF
+static const unsigned ega[] = {
+    0x000,0x00A,0x0A0,0x0AA,0xA00,0xA0A,0xA50,0xAAA,
+    0x555,0x55F,0x5F5,0x5FF,0xF55,0xF5F,0xFF5,0xFFF
 };
-
-static const unsigned int paletteAmigaV2[GAME_PALETTE_COLOUR_COUNT] = {
-	0x000, 0x00F, 0x080, 0x0DB, 0xC00, 0xB7D, 0x850, 0xBBB,
-	0x777, 0x0BF, 0x0E0, 0x0FD, 0xF98, 0xD0F, 0xEE0, 0xFFF
+static const char* const games[] = {
+    "KQ1","KQ2","KQ3","KQ4","SQ1","SQ2","LSL1",
+    "PQ","GR","MH1","MH2","BC","MG","DD"
 };
-
-static const unsigned int paletteAmigaV3[GAME_PALETTE_COLOUR_COUNT] = {
-	0x000, 0x00B, 0x0B0, 0x0BB, 0xB00, 0xB0B, 0xC70, 0xBBB,
-	0x777, 0x00F, 0x0F0, 0x0FF, 0xF00, 0xF0F, 0xFF0, 0xFFF
+static const char* const fallback[] = {
+    "AGID","DEMO","XMAS","XM86","UNKNOWN","","KQ","KQ1X","kq1","LLLLLX","CX","KQ5","SQ2X","S","M","P","Z",0
 };
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
-static const unsigned int paletteAppleIIgs[GAME_PALETTE_COLOUR_COUNT] = {
-	0x000, 0x00F, 0x080, 0x0DB, 0xC00, 0xB7D, 0x850, 0xBBB,
-	0x777, 0x0BF, 0x0E0, 0x0FD, 0xF98, 0xD9F, 0xEE0, 0xFFF
-};
-
-static const unsigned int paletteEga[GAME_PALETTE_COLOUR_COUNT] = {
-	0x000, 0x00A, 0x0A0, 0x0AA, 0xA00, 0xA0A, 0xA50, 0xAAA,
-	0x555, 0x55F, 0x5F5, 0x5FF, 0xF55, 0xF5F, 0xFF5, 0xFFF
-};
-
-static void assertPalette(const char* gameId, const unsigned int* expected)
+static void checkGrades(void)
 {
-	const unsigned int* actual = gamePaletteForId(gameId);
-	int i;
+    unsigned i, j, k;
+    const unsigned* p;
+    for (i = 0; i < COUNT(fallback); ++i)
+        assert(!memcmp(gamePaletteForId(fallback[i]), ega, sizeof ega));
+    assert(gamePaletteForId("KQ4D") == gamePaletteForId("KQ4"));
+    assert(gamePaletteForId("LLLLL") == gamePaletteForId("LSL1"));
+    assert(gamePaletteForId("PQ1") == gamePaletteForId("PQ"));
+    assert(gamePaletteForId("MUMG") == gamePaletteForId("MG"));
+    assert(gamePaletteForId("DDP") == gamePaletteForId("DD"));
+    for (i = 0; i < COUNT(games); ++i) {
+        p = gamePaletteForId(games[i]);
+        assert(p[0] == 0 && p[15] == 0xFFF && p[8] < p[7]);
+        assert(memcmp(p, ega, sizeof ega));
+        for (j = 0; j < i; ++j)
+            assert(memcmp(p, gamePaletteForId(games[j]), sizeof ega));
+        for (j = 0; j < 16; ++j) {
+            assert(p[j] <= 0xFFF);
+            for (k = 0; k < j; ++k) assert(p[k] != p[j]);
+        }
+        for (j = 1; j <= 5; ++j)
+            for (k = 0; k < 12; k += 4)
+                assert(((p[j+8] >> k) & 15) >= ((p[j] >> k) & 15));
+    }
+}
 
-	assert(actual != 0);
-	for (i = 0; i < GAME_PALETTE_COLOUR_COUNT; i++)
-	{
-		if (actual[i] != expected[i])
-		{
-			printf("palette mismatch for %s at %d: got %04X expected %04X\n",
-				gameId != 0 ? gameId : "(null)", i, actual[i], expected[i]);
-			assert(actual[i] == expected[i]);
-		}
-	}
+static void checkUploads(void)
+{
+    unsigned i, j;
+    const unsigned* p;
+    memset(vram, 0xCC, sizeof vram);
+    PORT(0) = 37;
+    PORT(1) = 42;
+    PORT(2) = 0x20;
+    PORT(5) = 3;
+    bFSetGamePalette("UNKNOWN");
+    assert(!writes);
+    bFSetGamePalette("KQ1");
+    assert(writes == 32 && vram[1] == 0x126 && vram[10] == 0x8D4);
+    palettesAllocated = 12;
+    for (i = 0; i < 12; ++i) allocatedPaletteOwners[i] = i+1;
+    allocatedPaletteOwners[4] = 16 + 0xF3;
+    bFSetGamePalette("PQ");
+    p = gamePaletteForId("PQ1");
+    assert(writes == 64 + 11*32 + 4);
+    assert(!memcmp(vram, p, sizeof ega));
+    for (i = 16; i < 64; ++i) assert(vram[i] == 0xCCCC);
+    for (i = 0; i < 12; ++i) {
+        for (j = 0; j < 16; ++j) {
+            unsigned expected = j == i+1 ? 0 : p[j];
+            if (i == 4) expected = j == 1 ? p[15] : j == 2 ? p[3] : 0xCCCC;
+            assert(vram[(4+i)*16+j] == expected);
+        }
+    }
+    writes = 0;
+    bFSetGamePalette("PQ1");
+    assert(!writes);
+    bFSetGamePalette(0);
+    assert(!memcmp(vram, ega, sizeof ega));
+    assert(PORT(0) == 37 && PORT(1) == 42 && PORT(2) == 0x20 && PORT(5) == 3);
 }
 
 int main(void)
 {
-	assertPalette("KQ1", paletteAmigaV1);
-	assertPalette("KQ2", paletteAmigaV1);
-	assertPalette("KQ3", paletteAmigaV1);
-	assertPalette("KQ4", paletteAppleIIgs);
-	assertPalette("KQ4D", paletteAppleIIgs);
-	assertPalette("SQ1", paletteAmigaV1);
-	assertPalette("SQ2", paletteAmigaV2);
-	assertPalette("LSL1", paletteAmigaV1);
-	assertPalette("LLLLL", paletteAmigaV1);
-	assertPalette("PQ", paletteAmigaV3);
-	assertPalette("PQ1", paletteAmigaV3);
-	assertPalette("GR", paletteAmigaV3);
-	assertPalette("MH1", paletteAmigaV3);
-	assertPalette("MH2", paletteAmigaV3);
-	assertPalette("BC", paletteAmigaV1);
-	assertPalette("MG", paletteAppleIIgs);
-	assertPalette("MUMG", paletteAppleIIgs);
-	assertPalette("DD", paletteAmigaV1);
-	assertPalette("DDP", paletteAmigaV1);
-	/* PC-only releases and unknown or fan-made IDs keep EGA. */
-	assertPalette("AGID", paletteEga);
-	assertPalette("DEMO", paletteEga);
-	assertPalette("XMAS", paletteEga);
-	assertPalette("XM86", paletteEga);
-	assertPalette("UNKNOWN", paletteEga);
-	assertPalette("", paletteEga);
-	assertPalette(0, paletteEga);
-	assertPalette("KQ", paletteEga);
-	assertPalette("KQ1X", paletteEga);
-	assertPalette("kq1", paletteEga);
-
-	printf("Game palette tests passed\n");
-	return 0;
+    checkGrades();
+    checkUploads();
+    puts("Game palette tests passed");
+    return 0;
 }

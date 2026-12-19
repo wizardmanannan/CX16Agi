@@ -129,6 +129,26 @@ MEKA is written in C, hence this project depends on CC65. KickC may be considere
 
 However extensive assembly is used where speed is required.
 
+## Game palettes
+
+The interpreter selects a 16-color palette when a script calls `set.game.id`.
+These are custom X16 colors designed to keep the original AGI color roles,
+including dark and light pairs. Unknown IDs and demos keep EGA. The ID
+table in [gameColours.a65](src/gameColours.a65) does not change which AGI
+versions the interpreter can run.
+
+Run `make palette-test` with cc65 and sim65 installed. Set `CC65_HOME` to
+the SDK root if needed. The C suite runs the 65C02 routines against an
+in-memory VERA port model. It checks the selected colors and palette writes.
+Visual review still requires the game on an emulator or X16.
+
+Selection runs once per ID command with at most five candidate comparisons.
+It reads banked RAM (32 bytes per palette), with no network or disk I/O.
+The only device transfer is to VERA. A change writes 32 bytes plus 32 per
+allocated sprite palette and four per text palette, at most 416 bytes
+while interrupts are masked. Repeating the same grade writes zero bytes.
+There is no per-frame palette work.
+
 ## Instructions For Building In Windows:
 See: https://github.com/wizardmanannan/CX16Agi/blob/main/How%20To%20Setup%20Meka%20For%20Cx16.docx
 
