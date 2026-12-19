@@ -19,7 +19,7 @@
     <None Include="src\commandLoop.asm" />
     <None Include="src\commandLoop.s" />
     <None Include="src\debug.s" />
-    <None Include="src\gameColours.a65" />
+    <None Include="src\gameColours.s" />
     <None Include="src\global.s" />
     <None Include="src\globalGraphics.s" />
     <None Include="src\globalViews.s" />

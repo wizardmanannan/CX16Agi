@@ -374,7 +374,7 @@ lda #>COLOR_RED
 sta VERA_data0
 
 
-; Managed palettes are written by gameColours.a65
+; Managed palettes are written by gameColours.s
 
 lda #$6   ; Bitmap mode 16 colors
 sta VERA_L0_config

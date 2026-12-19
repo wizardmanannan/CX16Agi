@@ -133,8 +133,14 @@ However extensive assembly is used where speed is required.
 
 The interpreter selects a 16-color palette when a script calls `set.game.id`.
 These are custom X16 colors designed to keep the original AGI color roles,
-including dark and light pairs. Unknown IDs and demos keep EGA. The ID
-table in [gameColours.a65](src/gameColours.a65) does not change which AGI
+including dark and light pairs. For example, King's Quest I uses a yellow-green
+meadow highlight over cooler foliage. King's Quest III pairs a violet-blue
+shadow with a lighter sky and warm timber. Each pair of colors stays at least
+as far apart in the X16 RGB grid as EGA's closest pair (red and brown).
+This spacing check cannot predict how a scene will look on a particular display.
+
+Unknown IDs and demos keep EGA. The ID
+table in [gameColours.s](src/gameColours.s) does not change which AGI
 versions the interpreter can run.
 
 Run `make palette-test` with cc65 and sim65 installed. Set `CC65_HOME` to

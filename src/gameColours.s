@@ -13,28 +13,28 @@
 .segment "BANKRAM0F"
 .endif
 
-; Original RGB444 grades, in AGI index order. Preserve black, white, neutral
+; Custom RGB444 palettes in AGI index order. Preserve black, white, neutral
 ; steps and the hue of each dark/light pair (especially magenta, not orange).
 ; The high byte of each little-endian word is the VERA red nibble.
 ega: .word $000,$00A,$0A0,$0AA,$A00,$A0A,$A50,$AAA,$555,$55F,$5F5,$5FF,$F55,$F5F,$FF5,$FFF
 ; Daventry meadows, Kolyma coast, Llewdor mountains, Tamir twilight
-kq1: .word $000,$126,$283,$188,$A22,$928,$953,$BBB,$555,$59E,$8D4,$6EE,$F76,$F8C,$FD5,$FFF
-kq2: .word $000,$137,$185,$099,$A23,$929,$954,$BBB,$555,$48E,$6D6,$6FF,$F76,$F8D,$FE6,$FFF
-kq3: .word $000,$226,$273,$278,$922,$827,$843,$BBB,$555,$69D,$8C5,$7DE,$F86,$E8D,$FD6,$FFF
-kq4: .word $000,$228,$174,$188,$A24,$838,$954,$BBB,$555,$79F,$7D7,$7EF,$F87,$F9E,$FE7,$FFF
+kq1: .word $000,$126,$193,$09A,$C12,$919,$A62,$BBB,$555,$59F,$9E4,$6FF,$F76,$F7D,$FE5,$FFF
+kq2: .word $000,$138,$194,$0AB,$B12,$A19,$A62,$BBB,$555,$48F,$6E6,$6FF,$F86,$F7E,$FE6,$FFF
+kq3: .word $000,$218,$183,$189,$B12,$819,$A62,$AAA,$555,$68E,$9D5,$7EF,$F76,$F7D,$FD5,$FFF
+kq4: .word $000,$228,$184,$19A,$B13,$929,$A63,$BBB,$555,$78F,$7E7,$7FF,$F87,$F7E,$FE7,$FFF
 ; Space Quest: cold metal, then jungle greens
-sq1: .word $000,$119,$185,$089,$B21,$939,$A53,$BBB,$555,$57F,$6E6,$5FF,$F75,$F7E,$FE5,$FFF
-sq2: .word $000,$128,$173,$088,$A21,$828,$943,$BBB,$555,$58F,$7E4,$5EF,$F85,$E7E,$FE4,$FFF
+sq1: .word $000,$119,$195,$0AB,$C11,$939,$B62,$BBB,$555,$57F,$6F6,$5FF,$F75,$F7E,$FE5,$FFF
+sq2: .word $000,$128,$183,$09A,$B11,$819,$A62,$BBB,$555,$58F,$8E4,$5FF,$F75,$E6E,$FE4,$FFF
 ; Neon, patrol blues, ochre, and the two Manhunter cityscapes
-lsl: .word $000,$219,$184,$089,$B13,$A19,$A53,$BBB,$555,$67F,$6E7,$5EF,$F67,$F6D,$FE6,$FFF
-pq:  .word $000,$127,$275,$278,$A22,$837,$954,$BBB,$555,$48F,$7D7,$7EF,$F66,$E8C,$FE6,$FFF
-gr:  .word $000,$236,$373,$288,$A32,$936,$A63,$BBB,$555,$69D,$9D5,$8DE,$F86,$E8B,$FD4,$FFF
-mh1: .word $000,$115,$163,$166,$911,$716,$732,$AAA,$444,$57B,$6B5,$5CD,$F54,$D6B,$EC5,$FFF
-mh2: .word $000,$125,$164,$167,$921,$725,$843,$AAA,$444,$68C,$7B6,$6DC,$F65,$D7B,$ED6,$FFF
+lsl: .word $000,$219,$194,$09A,$C13,$B1A,$B63,$BBB,$555,$67F,$6E7,$5EF,$F67,$F5E,$FE6,$FFF
+pq:  .word $000,$128,$195,$18A,$C12,$919,$A62,$BBB,$555,$48F,$7E7,$7EF,$F66,$F6D,$FE6,$FFF
+gr:  .word $000,$138,$291,$19A,$B21,$918,$B71,$BBB,$555,$68D,$AD4,$7EE,$F76,$F6C,$FD3,$FFF
+mh1: .word $000,$107,$082,$078,$A01,$808,$951,$AAA,$444,$47C,$6C4,$5DD,$F53,$E5C,$EC4,$FFF
+mh2: .word $000,$117,$083,$089,$B12,$818,$A61,$AAA,$444,$58D,$7D5,$6EE,$F65,$F6C,$ED5,$FFF
 ; Cauldron forests, Mother Goose pastels, Donald's bright primaries
-bc:  .word $000,$126,$173,$177,$923,$827,$842,$BBB,$555,$58D,$7C4,$6ED,$F75,$E7C,$FD5,$FFF
-mg:  .word $000,$239,$285,$299,$B34,$A39,$A64,$BBB,$555,$79F,$8E7,$8FF,$F88,$FAE,$FE8,$FFF
-dd:  .word $000,$118,$193,$099,$C22,$A28,$A52,$BBB,$555,$58F,$7F5,$6FF,$F76,$F8D,$FF4,$FFF
+bc:  .word $000,$117,$182,$089,$B12,$818,$961,$BBB,$555,$58D,$8D4,$6EE,$F75,$E6C,$FD5,$FFF
+mg:  .word $000,$239,$294,$1AA,$C23,$A2A,$B73,$BBB,$555,$79F,$8F7,$8FF,$F88,$F7E,$FE8,$FFF
+dd:  .word $000,$118,$193,$09A,$D11,$A19,$B61,$BBB,$555,$58F,$7F5,$6FF,$F76,$F7E,$FF4,$FFF
 
 ; AGI logic messages contain ASCII, even when ca65 targets PETSCII.
 .repeat 26, letter

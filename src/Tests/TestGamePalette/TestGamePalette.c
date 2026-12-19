@@ -21,9 +21,21 @@ static const char* const fallback[] = {
 };
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
+/* Squared distance in the X16's native RGB444 grid. EGA's nearest
+ * pair is red and brown, five green steps apart. This catches colors
+ * collapsing after quantization, not how pleasing a scene looks. */
+static unsigned separation(unsigned a, unsigned b)
+{
+    int r = (int)(a >> 8) - (int)(b >> 8);
+    int g = (int)((a >> 4) & 15) - (int)((b >> 4) & 15);
+    int blue = (int)(a & 15) - (int)(b & 15);
+    return r*r + g*g + blue*blue;
+}
+
 static void checkGrades(void)
 {
     unsigned i, j, k;
+    const unsigned minimum = separation(ega[4], ega[6]);
     const unsigned* p;
     for (i = 0; i < COUNT(fallback); ++i)
         assert(!memcmp(gamePaletteForId(fallback[i]), ega, sizeof ega));
@@ -40,7 +52,13 @@ static void checkGrades(void)
             assert(memcmp(p, gamePaletteForId(games[j]), sizeof ega));
         for (j = 0; j < 16; ++j) {
             assert(p[j] <= 0xFFF);
-            for (k = 0; k < j; ++k) assert(p[k] != p[j]);
+            for (k = 0; k < j; ++k) {
+                if (separation(p[k], p[j]) < minimum) {
+                    printf("%s indices %u and %u too close: %03X %03X\n",
+                           games[i], k, j, p[k], p[j]);
+                    assert(0);
+                }
+            }
         }
         for (j = 1; j <= 5; ++j)
             for (k = 0; k < 12; k += 4)
@@ -61,7 +79,7 @@ static void checkUploads(void)
     bFSetGamePalette("UNKNOWN");
     assert(!writes);
     bFSetGamePalette("KQ1");
-    assert(writes == 32 && vram[1] == 0x126 && vram[10] == 0x8D4);
+    assert(writes == 32 && vram[1] == 0x126 && vram[10] == 0x9E4);
     bFInitPaletteManager();
     for (i = 0; i < 12; ++i) {
         assert(bFGetPalette(i == 4 ? 16 + 0xF3 : i+1, &result) == 4+i);
