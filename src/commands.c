@@ -17,6 +17,7 @@
 #include "general.h"
 #include "logic.h"
 #include "memoryManager.h"
+#include "paletteManager.h"
 #include "view.h"
 #include "stub.h"
 #include "helpers.h"
@@ -2029,6 +2030,7 @@ void b5Set_game_id() // 1, 0x00
 	messagePointer = getMessagePointer(currentLog, messageNo - 1);  /* Ignore the game ID. Not important */
 
 	strcpyBanked(gameId, messagePointer, logicFile.messageBank);
+	bFSetGamePalette(gameId);
 
 	b4InitMetadata();
 

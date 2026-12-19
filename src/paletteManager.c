@@ -1,4 +1,6 @@
 #include "paletteManager.h"
+#include "gamePalette.h"
+#include "graphics.h"
 
 #pragma bss-name (push, "BANKRAM0F")
 int allocatedPaletteOwners[NO_MANAGED_PALETTES];
@@ -73,6 +75,27 @@ void bFRemoveLastPalette()
 	{
 		allocatedPaletteOwners[--palettesAllocated] = 0;
 	}
+}
+
+void bFSetGamePalette(const char* gameId)
+{
+	const unsigned int* palette;
+	unsigned int colour;
+	byte i;
+
+	palette = gamePaletteForId(gameId);
+
+	asm("sei");
+	SET_VERA_ADDRESS(PALETTE_START, 0, 1);
+
+	for (i = 0; i < COLOURS_PER_PALETTE; i++)
+	{
+		colour = palette[i];
+		WRITE_BYTE_VAR_TO_ASSM(colour, VERA_data0);
+		WRITE_BYTE_VAR_TO_ASSM(colour >> 8, VERA_data0);
+	}
+
+	REENABLE_INTERRUPTS();
 }
 
 #pragma code-name (pop)
