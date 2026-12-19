@@ -52,6 +52,7 @@ int main(void)
 	assertPalette("KQ2", paletteAmigaV1);
 	assertPalette("KQ3", paletteAmigaV1);
 	assertPalette("KQ4", paletteAppleIIgs);
+	assertPalette("KQ4D", paletteAppleIIgs);
 	assertPalette("SQ1", paletteAmigaV1);
 	assertPalette("SQ2", paletteAmigaV2);
 	assertPalette("LSL1", paletteAmigaV1);
@@ -66,9 +67,16 @@ int main(void)
 	assertPalette("MUMG", paletteAppleIIgs);
 	assertPalette("DD", paletteAmigaV1);
 	assertPalette("DDP", paletteAmigaV1);
+	/* PC-only releases and unknown or fan-made IDs keep EGA. */
+	assertPalette("AGID", paletteEga);
+	assertPalette("DEMO", paletteEga);
+	assertPalette("XMAS", paletteEga);
+	assertPalette("XM86", paletteEga);
 	assertPalette("UNKNOWN", paletteEga);
 	assertPalette("", paletteEga);
 	assertPalette(0, paletteEga);
+	assertPalette("KQ", paletteEga);
+	assertPalette("KQ1X", paletteEga);
 	assertPalette("kq1", paletteEga);
 
 	printf("Game palette tests passed\n");

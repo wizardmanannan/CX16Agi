@@ -5,6 +5,7 @@
 #pragma bss-name (push, "BANKRAM0F")
 int allocatedPaletteOwners[NO_MANAGED_PALETTES];
 byte palettesAllocated;
+const unsigned int* activeGamePalette;
 #pragma bss-name (pop)
 
 //#define VERBOSE_PALETTE_MANAGER
@@ -84,6 +85,13 @@ void bFSetGamePalette(const char* gameId)
 	byte i;
 
 	palette = gamePaletteForId(gameId);
+	/* Slot 0 already holds the EGA palette after b6InitGraphics. */
+	if (activeGamePalette == palette ||
+		(activeGamePalette == 0 && palette == gamePaletteForId(0)))
+	{
+		return;
+	}
+	activeGamePalette = palette;
 
 	asm("sei");
 	SET_VERA_ADDRESS(PALETTE_START, 0, 1);

@@ -32,59 +32,79 @@ static const unsigned int paletteEga[GAME_PALETTE_COLOUR_COUNT] = {
 	0x555, 0x55F, 0x5F5, 0x5FF, 0xF55, 0xF5F, 0xFF5, 0xFFF
 };
 
-typedef struct {
-	const char* gameId;
-	const unsigned int* palette;
-} GamePaletteMapping;
-
 #ifdef __CC65__
 #include <ascii_charmap.h>
 #endif
 
-static const GamePaletteMapping gamePaletteMappings[] = {
-	{ "KQ1", paletteAmigaV1 },
-	{ "KQ2", paletteAmigaV1 },
-	{ "KQ3", paletteAmigaV1 },
-	{ "KQ4", paletteAppleIIgs },
-	{ "SQ1", paletteAmigaV1 },
-	{ "SQ2", paletteAmigaV2 },
-	{ "LSL1", paletteAmigaV1 },
-	{ "LLLLL", paletteAmigaV1 },
-	{ "PQ", paletteAmigaV3 },
-	{ "PQ1", paletteAmigaV3 },
-	{ "GR", paletteAmigaV3 },
-	{ "MH1", paletteAmigaV3 },
-	{ "MH2", paletteAmigaV3 },
-	{ "BC", paletteAmigaV1 },
-	{ "MG", paletteAppleIIgs },
-	{ "MUMG", paletteAppleIIgs },
-	{ "DD", paletteAmigaV1 },
-	{ "DDP", paletteAmigaV1 }
-};
-
-#ifdef __CC65__
-#include <cbm_petscii_charmap.h>
-#endif
-
+/*
+ * Raw set.game.id values from logic 0 of every Sierra AGI release.
+ * PC-only releases (AGID, DEMO, XMAS, XM86) intentionally keep the EGA
+ * fallback, as do unknown and fan-made game IDs.
+ */
 const unsigned int* gamePaletteForId(const char* gameId)
 {
-	byte i;
+	const unsigned int* palette = paletteEga;
 
 	if (gameId == 0)
 	{
 		return paletteEga;
 	}
 
-	for (i = 0; i < sizeof(gamePaletteMappings) / sizeof(gamePaletteMappings[0]); i++)
+	switch (gameId[0])
 	{
-		if (strcmp(gameId, gamePaletteMappings[i].gameId) == 0)
-		{
-			return gamePaletteMappings[i].palette;
-		}
+		case 'B':
+			if (strcmp(gameId, "BC") == 0) palette = paletteAmigaV1;
+			break;
+		case 'D':
+			if (strcmp(gameId, "DD") == 0 || strcmp(gameId, "DDP") == 0) palette = paletteAmigaV1;
+			break;
+		case 'G':
+			if (strcmp(gameId, "GR") == 0) palette = paletteAmigaV3;
+			break;
+		case 'K':
+			if (strcmp(gameId, "KQ1") == 0 || strcmp(gameId, "KQ2") == 0 || strcmp(gameId, "KQ3") == 0)
+			{
+				palette = paletteAmigaV1;
+			}
+			else if (strcmp(gameId, "KQ4") == 0 || strcmp(gameId, "KQ4D") == 0)
+			{
+				palette = paletteAppleIIgs;
+			}
+			break;
+		case 'L':
+			if (strcmp(gameId, "LSL1") == 0 || strcmp(gameId, "LLLLL") == 0) palette = paletteAmigaV1;
+			break;
+		case 'M':
+			if (strcmp(gameId, "MG") == 0 || strcmp(gameId, "MUMG") == 0)
+			{
+				palette = paletteAppleIIgs;
+			}
+			else if (strcmp(gameId, "MH1") == 0 || strcmp(gameId, "MH2") == 0)
+			{
+				palette = paletteAmigaV3;
+			}
+			break;
+		case 'P':
+			if (strcmp(gameId, "PQ") == 0 || strcmp(gameId, "PQ1") == 0) palette = paletteAmigaV3;
+			break;
+		case 'S':
+			if (strcmp(gameId, "SQ1") == 0)
+			{
+				palette = paletteAmigaV1;
+			}
+			else if (strcmp(gameId, "SQ2") == 0)
+			{
+				palette = paletteAmigaV2;
+			}
+			break;
 	}
 
-	return paletteEga;
+	return palette;
 }
+
+#ifdef __CC65__
+#include <cbm_petscii_charmap.h>
+#endif
 
 #ifdef __CC65__
 #pragma code-name (pop)
