@@ -19,6 +19,7 @@
     <None Include="src\commandLoop.asm" />
     <None Include="src\commandLoop.s" />
     <None Include="src\debug.s" />
+    <None Include="src\gameColours.a65" />
     <None Include="src\global.s" />
     <None Include="src\globalGraphics.s" />
     <None Include="src\globalViews.s" />
@@ -102,7 +103,6 @@
     <ClCompile Include="src\menu.c" />
     <ClCompile Include="src\movement.c" />
     <ClCompile Include="src\object.c" />
-    <ClCompile Include="src\paletteManager.c" />
     <ClCompile Include="src\random.c" />
     <ClCompile Include="src\sound.c" />
     <ClCompile Include="src\spriteGarbage.c" />

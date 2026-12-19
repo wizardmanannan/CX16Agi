@@ -1,11 +1,11 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../../paletteManager.h"
 
+extern byte bFTextPalette(unsigned pair);
 extern const unsigned* gamePaletteForId(const char*);
-extern void bFSetGamePalette(const char*);
-unsigned allocatedPaletteOwners[12], writes, vram[256];
-unsigned char palettesAllocated;
+unsigned writes, vram[256];
 #define PORT(n) (*(volatile unsigned char*)(0x9F20 + (n)))
 
 static const unsigned ega[] = {
@@ -51,6 +51,7 @@ static void checkGrades(void)
 static void checkUploads(void)
 {
     unsigned i, j;
+    PaletteGetResult result;
     const unsigned* p;
     memset(vram, 0xCC, sizeof vram);
     PORT(0) = 37;
@@ -61,12 +62,22 @@ static void checkUploads(void)
     assert(!writes);
     bFSetGamePalette("KQ1");
     assert(writes == 32 && vram[1] == 0x126 && vram[10] == 0x8D4);
-    palettesAllocated = 12;
-    for (i = 0; i < 12; ++i) allocatedPaletteOwners[i] = i+1;
-    allocatedPaletteOwners[4] = 16 + 0xF3;
+    bFInitPaletteManager();
+    for (i = 0; i < 12; ++i) {
+        assert(bFGetPalette(i == 4 ? 16 + 0xF3 : i+1, &result) == 4+i);
+        assert(result == Allocated);
+    }
+    assert(bFGetPalette(3, &result) == 6 && result == AlreadyAllocated);
+    assert(bFGetPalette(16 + 0xF3, &result) == 8 && result == AlreadyAllocated);
+    assert(bFGetPalette(0, &result) == 0 && result == AlreadyAllocated);
+    assert(bFGetPalette(13, &result) == 0 && result == FailToAllocate);
+    assert(writes == 32 + 11*32 + 4);
+    assert(vram[6*16+3] == 0 && vram[6*16+1] == 0x126);
+    assert(vram[8*16+2] == vram[3]);
+    writes = 0;
     bFSetGamePalette("PQ");
     p = gamePaletteForId("PQ1");
-    assert(writes == 64 + 11*32 + 4);
+    assert(writes == 32 + 11*32 + 4);
     assert(!memcmp(vram, p, sizeof ega));
     for (i = 16; i < 64; ++i) assert(vram[i] == 0xCCCC);
     for (i = 0; i < 12; ++i) {
@@ -81,6 +92,16 @@ static void checkUploads(void)
     assert(!writes);
     bFSetGamePalette(0);
     assert(!memcmp(vram, ega, sizeof ega));
+    bFRemoveLastPalette();
+    assert(bFGetPalette(13, &result) == 15 && result == Allocated);
+    bFInitPaletteManager();
+    bFRemoveLastPalette();
+    assert(bFGetPalette(1, &result) == 4 && result == Allocated);
+    assert(bFTextPalette(0x0F03) == 5);
+    assert(vram[5*16+1] == ega[15] && vram[5*16+2] == ega[3]);
+    assert(bFGetPalette(0x103, &result) == 5 && result == AlreadyAllocated);
+    assert(bFTextPalette(0x0003) == 6);
+    assert(vram[6*16+1] == ega[0] && vram[6*16+2] == ega[3]);
     assert(PORT(0) == 37 && PORT(1) == 42 && PORT(2) == 0x20 && PORT(5) == 3);
 }
 

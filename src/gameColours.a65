@@ -1,7 +1,9 @@
 .setcpu "65C02"
 .include "x16.inc"
 .importzp ptr1
-.import _allocatedPaletteOwners, _palettesAllocated
+.import popax
+.export _bFTextPalette
+.export _bFInitPaletteManager, _bFRemoveLastPalette, _bFGetPalette
 .export _bFSetGamePalette, _gamePaletteForId
 
 .ifdef PALETTE_TEST
@@ -130,6 +132,105 @@ _gamePaletteForId:
     ldx ids+7,y
     rts
 
+; Only the occupied prefix is live. Count bytes so X indexes 16-bit IDs.
+owners: .res 12*2
+used: .byte 0
+
+_bFInitPaletteManager:
+    stz used
+    rts
+
+_bFRemoveLastPalette:
+    lda used
+    beq :+
+    dec used
+    dec used
+:
+    rts
+
+; Text bank passes foreground in X, background in A. Keep the carry
+; when adding the 16 reserved sprite IDs (white foreground = $100..$10F).
+textResult: .byte 0
+_bFTextPalette:
+    sta owner
+    txa
+    asl
+    asl
+    asl
+    asl
+    ora owner
+    clc
+    adc #16
+    ldx #0
+    bcc :+
+    inx
+:
+    ldy #<textResult
+    sty ptr1
+    ldy #>textResult
+    sty ptr1+1
+    bra findSlot
+
+; cc65 passes the result pointer in A/X and the owner on the C stack.
+; Search before checking capacity: a full table can still satisfy a hit.
+_bFGetPalette:
+    sta ptr1
+    stx ptr1+1
+    jsr popax
+findSlot:
+    sta owner
+    stx owner+1
+    ora owner+1
+    bne @search
+    lda #1                  ; AlreadyAllocated, base palette
+    bra @base
+@search:
+    ldx #0
+@loop:
+    cpx used
+    beq @new
+    lda owners,x
+    cmp owner
+    bne @next
+    lda owners+1,x
+    cmp owner+1
+    beq @hit
+@next:
+    inx
+    inx
+    bra @loop
+@new:
+    cpx #24
+    bcc @allocate
+    lda #2                  ; FailToAllocate
+@base:
+    sta (ptr1)
+    lda #0
+    tax
+    rts
+@allocate:
+    lda owner
+    sta owners,x
+    lda owner+1
+    sta owners+1,x
+    inc used
+    inc used
+    lda #0                  ; Allocated
+    sta (ptr1)
+    jsr upload
+    bra @slot
+@hit:
+    lda #1
+    sta (ptr1)
+@slot:
+    txa
+    lsr
+    clc
+    adc #4
+    ldx #0
+    rts
+owner: .word 0
+
 ; Graphics boot installs EGA. Room changes reset managed slots only.
 active: .addr ega
 transparent: .byte 0
@@ -147,12 +248,19 @@ _bFSetGamePalette:
     cmp active
     bne @change
     cpx active+1
-    beq @done
+    bne @change
+    rts
 @change:
-    sta ptr1
-    stx ptr1+1
     sta active
     stx active+1
+    ldx #$FF
+
+; X = $FF for a new grade, otherwise update just the newly allocated slot.
+upload:
+    lda active
+    sta ptr1
+    lda active+1
+    sta ptr1+1
     php
     sei
     lda VERA_ctrl
@@ -166,6 +274,11 @@ _bFSetGamePalette:
     pha
     lda #$10 | ^VRAM_palette
     sta VERA_addr_bank
+    cpx #$FF
+    beq @all
+    jsr writeSlot
+    bra @restore
+@all:
     lda #>VRAM_palette
     sta VERA_addr_high
     stz VERA_addr_low
@@ -176,7 +289,15 @@ _bFSetGamePalette:
     iny
     cpy #32
     bne @base
-    jsr refreshCopies
+    ldx used
+    beq @restore
+@refresh:
+    dex
+    dex
+    jsr writeSlot
+    cpx #0
+    bne @refresh
+@restore:
     pla
     sta VERA_addr_bank
     pla
@@ -186,19 +307,11 @@ _bFSetGamePalette:
     pla
     sta VERA_ctrl
     plp
-@done:
     rts
 
 ; X is the byte offset into the 16-bit owner array. Slots 0..3 are
 ; reserved. Text owners encode 16 + (foreground << 4) + background.
-refreshCopies:
-    lda _palettesAllocated
-    beq @done
-    asl
-    tax
-@slot:
-    dex
-    dex
+writeSlot:
     txa
     clc
     adc #4*2
@@ -210,9 +323,9 @@ refreshCopies:
     lda #>VRAM_palette
     adc #0
     sta VERA_addr_high
-    lda _allocatedPaletteOwners+1,x
+    lda owners+1,x
     bne @text
-    lda _allocatedPaletteOwners,x
+    lda owners,x
     cmp #16
     bcs @text
     asl
@@ -232,12 +345,12 @@ refreshCopies:
     iny
     cpy #32
     bne @sprite
-    bra @next
+    rts
 @text:
     lda VERA_addr_low
     ora #2
     sta VERA_addr_low
-    lda _allocatedPaletteOwners,x
+    lda owners,x
     sec
     sbc #16
     lsr
@@ -246,17 +359,11 @@ refreshCopies:
     and #$1E
     tay
     jsr colour
-    lda _allocatedPaletteOwners,x
+    lda owners,x
     and #15
     asl
     tay
-    jsr colour
-@next:
-    cpx #0
-    bne @slot
-@done:
-    rts
-
+    ; Fall through to the background color.
 colour:
     lda (ptr1),y
     emit
