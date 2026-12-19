@@ -10,6 +10,7 @@
 #define  PROGRAM_CONTROL  1
 
 #include "parser.h"
+#include "paletteManager.h"
 
 #define NUM_STRINGS 12
 #define STRING_LENGTH 40
@@ -199,12 +200,15 @@ void b7PollKeyboard()
 	do {
 		GET_IN(ch);
 
+		if (ch == KEY_F11) {
+			bFNextMode();
+			return;
+		}
 		if (ch) {
 			var[19] = ch;
 			lastKey = ch;  /* Store key value for have.key() cmd */
 			if (ch == 0x1C) ch |= 0x0D; /* Handle keypad ENTER */
 		
-			//if ((ch >> 8) == KEY_F11) saveSnapShot();
 
 			/* Handle arrow keys */
 			if (controlMode == PLAYER_CONTROL) {

@@ -33,6 +33,9 @@ void bFInitPaletteManager();
 byte bFGetPalette(int id, PaletteGetResult* result);
 void bFSetGamePalette(const char* gameId);
 void bFRemoveLastPalette();
+void bFScene(byte picture);
+void bFNextMode(void);
+void bFBeforeOverlay(void);
 #ifdef __CX16__
 #pragma wrapped-call (pop)
 #endif

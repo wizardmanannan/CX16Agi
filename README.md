@@ -143,17 +143,55 @@ Unknown IDs and demos keep EGA. The ID
 table in [gameColours.s](src/gameColours.s) does not change which AGI
 versions the interpreter can run.
 
-Run `make palette-test` with cc65 and sim65 installed. Set `CC65_HOME` to
-the SDK root if needed. The C suite runs the 65C02 routines against an
-in-memory VERA port model. It checks the selected colors and palette writes.
-Visual review still requires the game on an emulator or X16.
+### Choosing a graphics mode
 
-Selection runs once per ID command with at most five candidate comparisons.
-It reads banked RAM (32 bytes per palette), with no network or disk I/O.
-The only device transfer is to VERA. A change writes 32 bytes plus 32 per
-allocated sprite palette and four per text palette, at most 416 bytes
-while interrupts are masked. Repeating the same grade writes zero bytes.
-There is no per-frame palette work.
+Press **F11** while the interpreter polls for input. It starts in Enhanced
+and cycles through Enhanced+, Classic and Enhanced. A restart of the program
+returns to Enhanced. Cached sprite edges change when the cel is uploaded again.
+
+| Mode | Picture | Presentation |
+| --- | --- | --- |
+| Classic | Original EGA | ROM punctuation and original dialogue colors |
+| Enhanced | Per-game palette | Twelve-VSYNC reveal, revised quotes, cursor and dialogue colors |
+| Enhanced+ | Enhanced with 320 × 168 detail | Selective sprite edge smoothing, stippled contact shadow and picture-specific effects |
+
+In Enhanced+, [scene.s](src/scene.s) pairs KQ3 picture numbers with RGB444
+palettes and effects. The opening uses pictures 45–47. Try the hall (7),
+kitchen (6), steps (9), beach (20), mountain (55) and storm (70).
+A picture change can occur without a room change. Other recognized games
+use the general detail pass and shadow without KQ3 scenery. Unsupported
+IDs keep EGA. No additional files are needed on the SD card.
+
+The detail pass adjusts the left half of diagonal steps and staggers
+dark/light boundaries. Its right half retains the original color for
+restoration before overlay fills. An overlay leaves the underlying picture
+at its original pixel width until the next full draw or mode switch.
+The cel filter skips split sprites, single-pixel runs and add.to.pic.
+The priority and control planes retain AGI coordinates.
+
+### Testing and cost
+
+Run `make palette-test` with cc65 and sim65 installed. Set `CC65_HOME` to
+the SDK root if needed. The C suite runs the assembled routines against
+in-memory ports and reports setup cycles for a repeatable, mostly blank
+picture 7. These numbers include simulated I/O and exclude game decoding.
+They do not predict hardware frame rates. Check the same room in each
+mode on an X16 or emulator to assess timing, layering and readability.
+
+* Network and disk traffic during scene selection are zero. The tables
+  live in bank 15. The ID lookup tests at most five candidates.
+* A changed grade writes up to 416 palette bytes including managed copies.
+  A reveal writes 32 bitmap palette bytes at each of four brightness levels.
+* Enhanced+ streams 26,880 bytes each way through VERA per detail pass.
+  A 160-byte row buffer replaces a second bitmap. Every four rows the
+  pass lets pending IRQs run if the caller allowed interrupts.
+* Effects use 352 bytes at $CE00–$CF5F and sprite slots 121–123, between
+  the 120 view slots and show.obj. At most 24 sprite attribute bytes are
+  written per VSYNC. Water, fire and foliage sample up to 124 pixels on
+  every eighth row when entering the scene. Color detection is approximate.
+* The sprite upload loop checks a two-byte immediate flag and branch per
+  visible logical pixel. This adds five cycles on the ordinary path.
+  The frame handler skips idle scenes. It does no disk reads or C calls.
 
 ## Instructions For Building In Windows:
 See: https://github.com/wizardmanannan/CX16Agi/blob/main/How%20To%20Setup%20Meka%20For%20Cx16.docx

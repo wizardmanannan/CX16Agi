@@ -1,5 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
+#include <sim65.h>
+#include "../../keyboard.h"
 #include <string.h>
 #include "../../paletteManager.h"
 
@@ -123,10 +125,120 @@ static void checkUploads(void)
     assert(PORT(0) == 37 && PORT(1) == 42 && PORT(2) == 0x20 && PORT(5) == 3);
 }
 
+unsigned char bitmap[168*160], attrs[24];
+extern void bFBeforeOverlay(void);
+extern void bFNextMode(void);
+extern void bFScene(byte picture);
+extern void bFMode(byte mode);
+extern void bFFrame(void);
+
+extern byte edgeMask(unsigned runs);
+
+static unsigned long cycles(void)
+{
+    peripherals.counter.select = COUNTER_SELECT_CLOCKCYCLE_COUNTER;
+    peripherals.counter.latch = 0;
+    return peripherals.counter.value32[0];
+}
+
+static void checkScenes(void)
+{
+    unsigned i, warm;
+    unsigned long start, baseline, enhanced, plus;
+    assert(KEY_F11 == 0x16); /* CX16 CH_F11 */
+    bFInitPaletteManager();
+    bFSetGamePalette("KQ3");
+    bFMode(0);
+    start = cycles();
+    bFScene(7);
+    baseline = cycles() - start;
+    assert(!memcmp(vram, ega, sizeof ega));
+    bFMode(1);
+    start = cycles();
+    bFScene(7);
+    enhanced = cycles() - start;
+    assert(vram[15] == 0);
+    for (i = 0; i < 12; ++i) bFFrame();
+    assert(!memcmp(vram, gamePaletteForId("KQ3"), sizeof ega));
+    bitmap[0] = bitmap[1] = bitmap[160] = 0x22;
+    bitmap[161] = 0xAA;
+    bitmap[162] = 0;
+    bitmap[26879] = 0xFF;
+    bFNextMode();
+    assert(bitmap[161] == 0x2A);
+    /* Previous row starts one pixel farther right than this one. */
+    assert(edgeMask(0x0403) == 0x0F);
+    assert(edgeMask(0x0303) == 0xFF);
+    assert(edgeMask(0x0803) == 0xFF);
+    assert(bitmap[162] == 0 && bitmap[26879] == 0xFF);
+    start = cycles();
+    bFScene(7);
+    plus = cycles() - start;
+    printf("sim65 picture 7 setup cycles (mock ports) classic %lu enhanced %lu plus %lu\n",
+           baseline, enhanced, plus);
+    for (i = 0; i < 16; ++i) bFFrame();
+    assert(attrs[2] == 24 && attrs[3] == 1 && attrs[4] == 166);
+    assert(attrs[6] == 8 && attrs[7] == 16);
+    assert(attrs[8] == 0x73 && attrs[16] == 0x73);
+    bFBeforeOverlay();
+    assert(bitmap[161] == 0xAA);
+    warm = vram[6];
+    assert(warm != gamePaletteForId("KQ3")[6]);
+    bFScene(9);
+    for (i = 0; i < 8; ++i) bFFrame();
+    assert(vram[15] == 0x77F);
+    for (i = 8; i < 16; ++i) bFFrame();
+    assert(vram[6] != warm);
+    /* A ripple needs actual water at its anchor, even in a coastal room. */
+    bFScene(20);
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(attrs[14] == 0 && attrs[22] == 0);
+    memset(bitmap + 120*160 + 40, 0x33, 24);
+    bFScene(20);
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(attrs[14] == 8 && attrs[12] == 156);
+    bFScene(70);
+    for (i = 0; i < 16; ++i) bFFrame();
+    assert(attrs[8] == 0x78);
+    warm = vram[1];
+    for (; i < 128; ++i) bFFrame();
+    assert(vram[1] != warm);
+    for (; i < 136; ++i) bFFrame();
+    assert(vram[1] == warm);
+    bFScene(45);
+    for (i = 0; i < 16; ++i) bFFrame();
+    assert(attrs[6] == 0 && attrs[8] == 0x77);
+    assert(vram[1] == 0x117);
+    bFScene(46);
+    for (i = 0; i < 8; ++i) bFFrame();
+    assert(vram[15] == 0xF77); /* red arrives before the other channels */
+    for (i = 8; i < 16; ++i) bFFrame();
+    assert(vram[1] == 0x227);
+    bFScene(47);
+    for (i = 0; i < 16; ++i) bFFrame();
+    assert(vram[1] == 0x218);
+    bFSetGamePalette("KQ3");
+    bFFrame();
+    assert(vram[1] == 0x218);
+    bFSetGamePalette("SQ1");
+    assert(attrs[14] == 0 && attrs[22] == 0);
+    assert(bitmap[161] == 0xAA);
+    bFNextMode();
+    assert(edgeMask(0x0403) == 0xFF);
+    assert(attrs[6] == 0 && attrs[14] == 0 && attrs[22] == 0);
+    assert(!memcmp(vram, ega, sizeof ega));
+    bFNextMode();
+    bFSetGamePalette("SQ1");
+    bFScene(7);
+    for (i = 0; i < 12; ++i) bFFrame();
+    assert(!memcmp(vram, gamePaletteForId("SQ1"), sizeof ega));
+}
+
 int main(void)
 {
     checkGrades();
     checkUploads();
+    checkScenes();
     puts("Game palette tests passed");
     return 0;
 }

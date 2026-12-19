@@ -20,6 +20,7 @@
     <None Include="src\commandLoop.s" />
     <None Include="src\debug.s" />
     <None Include="src\gameColours.s" />
+    <None Include="src\scene.s" />
     <None Include="src\global.s" />
     <None Include="src\globalGraphics.s" />
     <None Include="src\globalViews.s" />

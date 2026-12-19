@@ -245,6 +245,31 @@ transparent: .byte 0
 
 _bFSetGamePalette:
     jsr _gamePaletteForId
+    cmp game
+    bne @new
+    cpx game+1
+    bne @new
+    rts
+@new:
+    sta game
+    stx game+1
+    lda currentPic
+    beq @start
+    jsr _bFBeforeOverlay
+    php
+    sei
+    jsr savePort
+    jsr hideSprites
+    jsr restorePort
+    stz currentPic
+    stz edgeEnabled
+    stz effect
+    stz fade
+    plp
+@start:
+    jsr selectGrade
+    stz effect
+applyGrade:
     cmp active
     bne @change
     cpx active+1
@@ -372,3 +397,5 @@ colour:
     emit
     dey
     rts
+
+.include "scene.s"

@@ -254,6 +254,10 @@ lda #0
 beq @handleSound
 jsr handleScreenShake
 @handleSound:
+.import _bFFrame
+lda #PALETTE_MANAGER_BANK
+sta RAM_BANK
+jsr _bFFrame
 lda #SOUND_BANK
 sta RAM_BANK
 jsr bBSoundHandler

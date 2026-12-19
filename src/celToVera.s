@@ -567,7 +567,7 @@ newIncrementBackwards: .byte %1000, %1000, %1000, %1000, %1000, %1000, %1000, %1
 ;COLOR: The current current being drawn doubled up (eg. FF instead of F due to pixel doubling)
 ;NEXT_DATA_INDEX: Index into the BMP_DATA, starts are zero, and incremented after each read. BMP_DATA is incremented by 255 when this resets
 _celToVera:
-
+stz previousInset
 stz NEXT_DATA_INDEX
 
 lda RAM_BANK
@@ -615,6 +615,7 @@ lda BMP_BANK
 sta RAM_BANK
 
 celToVeraLowRam_setVeraAddress: ;Begin plot line/next line
+jsr prepareEdge
 SET_VERA_ADDRESS VERA_ADDRESS, #$1, VERA_ADDRESS_HIGH, #$0 ;Set the vera address of the first point on this line on the sprite
 
 ldy Y_VAL ;Work out the priority address of the first point in this line. Make use of the priority line table
@@ -785,6 +786,7 @@ cmp P_NUM
 beq celToVeraLowRam_drawColor ;If the object and screen priority is equal the object has precedence
 bcc celToVeraLowRam_drawColor ;If the object screen priority < object priority the object has precedence
 
+stz edgePending
 celToVeraLowRam_skipBasedOnPriority: ;This means that the screen priority > object priority, so we don't draw
 stz VERA_data0 ;Self modify 1 to ldx
 lda COLOR
@@ -792,6 +794,14 @@ bra celToVeraLowRam_decrementColorCounter
 
 celToVeraLowRam_drawColor: ;This means that the screen priority <= object priority, so we do draw
 lda COLOR
+edgePending = * + 1
+ldx #0
+beq :+
+stz edgePending
+cpy #2
+bcc :+
+and #$0F
+:
 sta VERA_data0
 
 celToVeraLowRam_decrementColorCounter:
@@ -830,5 +840,37 @@ celToVeraLowRam_end:
 pla 
 sta RAM_BANK
 rts
+
+; Only hardware sprite uploads may use transparency in a half pixel.
+; add.to.pic writes to the bitmap (stride 160), where zero means black.
+.import _edgeMask, edgeEnabled
+previousInset: .byte 0
+prepareEdge:
+    stz edgePending
+    lda edgeEnabled
+    beq @done
+    lda VERA_BYTES_PER_ROW
+    cmp #160
+    beq @done
+    lda NO_SPLIT_SEGMENTS
+    cmp #1
+    bne @done
+    ldy NEXT_DATA_INDEX
+    lda (BMP_DATA),y
+    tax
+    eor CEL_TRANS
+    and #$F0
+    bne @opaque
+    txa
+    and #15
+@opaque:
+    ldx previousInset
+    sta previousInset
+    jsr _edgeMask
+    cmp #$0F
+    bne @done
+    inc edgePending
+@done:
+    rts
 
 .endif

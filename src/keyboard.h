@@ -30,7 +30,7 @@
 #define KEY_F8          0x8C
 #define KEY_F9          0x01
 #define KEY_F10         0x06
-#define KEY_F11         0x07
+#define KEY_F11         0x16
 #define KEY_F12         0x08
 
 #define KEY_SPACE       0x20

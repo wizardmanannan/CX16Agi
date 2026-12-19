@@ -8,6 +8,7 @@
 **************************************************************************/
 
 #include "picture.h"
+#include "paletteManager.h"
 //#define TEST_LINE_DRAW
 //#define TEST_PRIORITY_DRAW_LINES;
 
@@ -517,6 +518,7 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 
 	b5RefreshBuffer(bufferStatus);
 
+	if (!okToClearScreen) bFBeforeOverlay();
 	if (okToClearScreen) {
 		asm("sei");
 		b6Clear();
@@ -630,6 +632,7 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 
 	REENABLE_INTERRUPTS(); //Loading screen stays on until showPic command
 
+	if (okToClearScreen) bFScene(picNum);
 	showPicCalled = FALSE;
 }
 
