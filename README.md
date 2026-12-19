@@ -155,7 +155,12 @@ returns to Enhanced. Cached sprite edges change when the cel is uploaded again.
 | Enhanced | Per-game palette | Twelve-VSYNC reveal, revised quotes, cursor and dialogue colors |
 | Enhanced+ | Enhanced with 320 × 168 detail | Selective sprite edge smoothing, stippled contact shadow and picture-specific effects |
 
-In Enhanced+, [sceneStyles.s](src/sceneStyles.s) pairs 32 KQ3 picture numbers with RGB444
+In Enhanced+, [sceneDaventry.s](src/sceneDaventry.s) selects six KQ1
+palettes across 36 pictures. Try the castle moat (1), birches (3), lake (4),
+dragon cave (51), lamplit hall (54) and clouds (60). A single byte per
+picture holds both the palette offset and the animation number.
+
+[sceneStyles.s](src/sceneStyles.s) pairs 32 KQ3 picture numbers with RGB444
 palettes and effects. The opening uses pictures 45–47. Try the hall (7),
 kitchen (6), steps (9), beach (20), mountain (55) and storm (70).
 A picture change can occur without a room change.

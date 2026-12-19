@@ -218,6 +218,37 @@ static void checkAutomatic(void)
         assert((bitmap[j] & 15) == (bitmap[j] >> 4));
 }
 
+static void checkDaventry(void)
+{
+    static const byte scenes[][14] = {
+        {1,2}, {3,14,24,30,34,38}, {4,5,7,8,17,18,20,23,26,32,33,42,43},
+        {50,51,66,67,68,69,74}, {54,55}, {56,57,60,61,64,80}, {81}
+    };
+    static const unsigned blue[] = {0x137, 0x126, 0x138, 0x116, 0x227, 0x249, 0x126};
+    byte i, n, pic, tick, a, b;
+    bFInitPaletteManager();
+    bFSetGamePalette("KQ1");
+    bFMode(2);
+    for (i = 0; i < COUNT(scenes); ++i) {
+        for (n = 0; scenes[i][n]; ++n) {
+            pic = scenes[i][n];
+            memset(bitmap, 0x22, sizeof bitmap);
+            memset(bitmap, 0x99, 160*48);
+            bFScene(pic);
+            for (tick = 0; tick < 18; ++tick) bFFrame();
+            assert(vram[1] == blue[i]);
+            assert(vram[0] == 0 && vram[15] == 0xFFF);
+            for (a = 1; a < 16; ++a)
+                for (b = 0; b < a; ++b)
+                    assert(separation(vram[a], vram[b]) >= 25);
+            if (i == 1) assert(vram[3] == 0x098 && attrs[14] == 8 && attrs[8] == 0x75);
+            if (i == 5) assert(vram[2] == 0x195 && !attrs[14]);
+            if (pic == 81) assert(vram[2] == 0x1A3);
+        }
+    }
+    bFMode(0);
+}
+
 static void checkScenes(void)
 {
     unsigned i, warm;
@@ -479,6 +510,7 @@ int main(int argc, char** argv)
     checkUploads();
     checkScenes();
     checkAutomatic();
+    checkDaventry();
     compareGames();
     puts("Game palette tests passed");
     return 0;

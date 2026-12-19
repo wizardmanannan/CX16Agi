@@ -26,6 +26,7 @@
     <None Include="src\sceneMotion.s" />
     <None Include="src\sceneDither.s" />
     <None Include="src\sceneDepth.s" />
+    <None Include="src\sceneDaventry.s" />
     <None Include="src\sceneStyles.s" />
     <None Include="src\scenePorts.s" />
     <None Include="src\sceneText.s" />

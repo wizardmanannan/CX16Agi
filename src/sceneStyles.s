@@ -56,8 +56,11 @@ selectGrade:
     stz flightGame
     stz effect
     lda mode
-    beq @classic
-    cmp #2
+    bne :+
+    lda #<ega
+    ldx #>ega
+    rts
+:   cmp #2
     bne @base
     lda #9 ; generic detail and contact shadow
     sta effect
@@ -68,7 +71,21 @@ selectGrade:
     cmp #>kq1
     bne @base
     inc flightGame
-    bra @base
+    ldx currentPic
+    cpx #daventryCount
+    bcs @base
+    lda daventry,x
+    beq @base
+    and #31
+    sta effect
+    lda daventry,x
+    and #$E0
+    clc
+    adc #<(daventryGrades-32)
+    ldx #>(daventryGrades-32)
+    bcc :+
+    inx
+:   rts
 @checkKQ3:
     cmp #<kq3
     bne @base
@@ -107,8 +124,4 @@ selectGrade:
     stz effect
 :   lda game
     ldx game+1
-    rts
-@classic:
-    lda #<ega
-    ldx #>ega
     rts

@@ -59,6 +59,12 @@ refreshScene:
     lda effect
     cmp #9
     bne :+
+    lda active
+    cmp game
+    bne :+
+    lda active+1
+    cmp game+1
+    bne :+
     inc automatic
     jsr analyse
 :   jsr panel
@@ -86,6 +92,7 @@ refreshScene:
 @end:
     jmp restorePort
 
+.include "sceneDaventry.s"
 .include "sceneStyles.s"
 .include "scenePorts.s"
 .include "sceneText.s"
