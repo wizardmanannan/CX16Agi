@@ -92,6 +92,14 @@ light:
     txa
     bra @write
 @full:
+    cpy accent
+    bne @weather
+    cpy #0
+    beq @write
+    clc
+    adc step
+    bra @write
+@weather:
     ldx effect
     cpx #6
     bne @write

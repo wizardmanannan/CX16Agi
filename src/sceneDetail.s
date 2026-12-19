@@ -44,6 +44,9 @@ _bFAfterOverlay:
     lda effect
     beq @done
     jsr savePort
+    jsr analyse
+    jsr light
+    jsr setMaterial
     jsr findAnchors
     lda #1
     sta hasDetail
@@ -117,19 +120,18 @@ detail:
     sta original
     ldy above,x
     cpy left
+    bne @ramp
+    ; A long overhang is a horizontal edge, not a diagonal.
+    cpx #159
+    beq @reload
+    cmp above+1,x
     beq @extend
-    ; Stagger only matching light/dark ramps. No new palette index.
-    eor left
-    cmp #$88
-    bne @reload
-    lda rows
-    and #1
+    ldy above+1,x
+    beq @extend
+    bra @reload
+@ramp:
+    jsr dither
     beq @reload
-    lda original
-    and #7
-    beq @reload
-    cmp #6
-    bcs @reload
     lda original
     bra @extend
 @reload:

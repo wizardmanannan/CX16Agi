@@ -6,7 +6,14 @@ edgeEnabled: .byte 0
 _edgeMask:
     ldy edgeEnabled
     beq @square
-    inc
+    ; prepareEdge returns 1..15 for transparent runs or a nonzero
+    ; high nibble for opaque runs. Only the former contribute an inset.
+    cpx #16
+    bcs @square
+    cmp #16
+    bcc :+
+    lda #0
+:   inc
     sta comparison
     cpx comparison
     bne @square

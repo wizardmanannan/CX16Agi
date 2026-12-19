@@ -1,4 +1,4 @@
-.include "../../x16.inc"
+.include "ports.inc"
 .import _vram, _writes
 .export recordWrite
 ; Sim65 has ordinary RAM at the VERA ports. Model DATA0 auto-increment

@@ -1,44 +1,10 @@
-; Sample ego in bank 9 through a resident stub. No C calls in the IRQ.
-.ifndef PALETTE_TEST
-.import _offsetOfFlags, _offsetOfXPos, _offsetOfYPos, _offsetOfXSize, _viewtab
-.segment "CODE"
-sampleEgo:
-    lda #9
-    sta RAM_BANK
-    ldy _offsetOfFlags
-    lda _viewtab,y
-    and #1
-    beq @hidden
-    ldy _offsetOfXPos
-    lda _viewtab,y
-    pha
-    ldy _offsetOfXSize
-    ldx _viewtab,y
-    ldy _offsetOfYPos
-    lda _viewtab,y
-    tay
-    pla
-    bra @back
-@hidden:
-    ldy #0
-@back:
-    pha
-    lda #15
-    sta RAM_BANK
-    pla
-    rts
-.segment "BANKRAM0F"
-.else
-sampleEgo:
-    lda #140
-    ldx #8
-    ldy #130
-    rts
-.endif
-
+shadowSlot: .byte 0
 shadowX: .word 0
 size: .byte 0
 animate:
+    stz shadowSlot
+    lda automatic
+    bne @shadow
     lda effect
     cmp #9
     beq @shadow
@@ -49,7 +15,8 @@ animate:
     bcs @shadow
     jmp @particles
 @shadow:
-    jsr sampleEgo
+    lda shadowSlot
+    jsr sampleActor
     cpy #1
     bcc :+
     cpy #167
@@ -83,6 +50,10 @@ animate:
     bcs :+
     dec shadowX+1
 :   address $1FFC8
+    lda shadowSlot
+    clc
+    adc #$C8
+    sta VERA_addr_low
     lda size
     beq :+
     lda #1
@@ -105,13 +76,26 @@ animate:
     spriteByte
     lda size
     spriteByte
-    bra @particles
+    bra @advance
 @off:
     address $1FFCE
+    lda shadowSlot
+    clc
+    adc #$CE
+    sta VERA_addr_low
     lda #0
     spriteByte
-@particles:
+@advance:
     lda effect
     cmp #9
-    bne drawParticles
-    rts
+    bne @particles
+    lda shadowSlot
+    clc
+    adc #8
+    sta shadowSlot
+    cmp #24
+    bcs :+
+    jmp @shadow
+:   rts
+@particles:
+    jmp drawParticles

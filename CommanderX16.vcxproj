@@ -21,6 +21,11 @@
     <None Include="src\debug.s" />
     <None Include="src\gameColours.s" />
     <None Include="src\scene.s" />
+    <None Include="src\sceneAnalyse.s" />
+    <None Include="src\sceneGrade.s" />
+    <None Include="src\sceneMotion.s" />
+    <None Include="src\sceneDither.s" />
+    <None Include="src\sceneDepth.s" />
     <None Include="src\sceneStyles.s" />
     <None Include="src\scenePorts.s" />
     <None Include="src\sceneText.s" />

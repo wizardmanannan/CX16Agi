@@ -43,6 +43,8 @@ _bFScene:
 refreshScene:
     stz phase
     stz fade
+    stz automatic
+    stz accent
     jsr selectGrade
     jsr applyGrade
     stz edgeEnabled
@@ -54,11 +56,17 @@ refreshScene:
     stz effect
 :
     jsr savePort
-    jsr panel
+    lda effect
+    cmp #9
+    bne :+
+    inc automatic
+    jsr analyse
+:   jsr panel
     jsr typography
     jsr hideSprites
     lda effect
     beq @reveal
+    jsr setMaterial
     jsr findAnchors
     jsr installSprites
     inc hasDetail
@@ -81,10 +89,15 @@ refreshScene:
 .include "sceneStyles.s"
 .include "scenePorts.s"
 .include "sceneText.s"
+.include "sceneAnalyse.s"
+.include "sceneGrade.s"
+.include "sceneMotion.s"
 .include "sceneLight.s"
+.include "sceneDither.s"
 .include "sceneDetail.s"
 .include "sceneSprites.s"
 .include "sceneAnchors.s"
+.include "sceneDepth.s"
 .include "sceneShadow.s"
 .include "sceneParticles.s"
 .include "spriteEdge.s"

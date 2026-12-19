@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sim65.h>
 #include "../../keyboard.h"
 #include <string.h>
@@ -8,7 +9,8 @@
 extern byte bFTextPalette(unsigned pair);
 extern const unsigned* gamePaletteForId(const char*);
 unsigned writes, vram[256];
-#define PORT(n) (*(volatile unsigned char*)(0x9F20 + (n)))
+volatile byte ports[6];
+#define PORT(n) ports[n]
 
 static const unsigned ega[] = {
     0x000,0x00A,0x0A0,0x0AA,0xA00,0xA0A,0xA50,0xAAA,
@@ -141,13 +143,81 @@ static unsigned long cycles(void)
     return peripherals.counter.value32[0];
 }
 
+/* Small, deliberately irregular view records exercise the production offsets. */
+byte offsetOfFlags = 3, offsetOfXPos = 0, offsetOfYPos = 1, offsetOfXSize = 2;
+byte offsetOfPriority = 5, sizeOfViewTab = 6, water;
+byte viewtab[6*6] = {140,130,8,1,0,10};
+byte patterns[448];
+
+static void checkAutomatic(void)
+{
+    unsigned i, j;
+    const unsigned* base;
+    PaletteGetResult result;
+    bFInitPaletteManager();
+    bFSetGamePalette("KQ1");
+    bFMode(2);
+    assert(bFGetPalette(4, &result) == 4);
+    base = gamePaletteForId("KQ1");
+    memset(bitmap, 0x22, sizeof bitmap);
+    memset(bitmap, 0x99, 160 * 48);
+    bFScene(12);
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(vram[2] == base[2] + 0x10);
+    assert(vram[66] == base[2]);
+    assert(attrs[14] == 8 && attrs[8] == 0x75);
+    bFBeforeOverlay();
+    memset(bitmap, 0x33, sizeof bitmap);
+    memset(bitmap, 0x99, 160 * 48);
+    bFAfterOverlay();
+    assert(vram[2] == base[2] && vram[3] == base[3] + 1);
+    memset(bitmap, 0, sizeof bitmap);
+    bitmap[160] = 0x22;
+    bitmap[161] = 0xAA;
+    bitmap[162] = 0x22;
+    memset(bitmap+320, 0x22, 8);
+    memset(bitmap+480, 0x22, 3);
+    memset(bitmap+483, 0x33, 5);
+    bFScene(12);
+    assert(bitmap[483] == 0x33); /* straight ledge, not a one-pixel step */
+    assert(bitmap[161] == 0xAA); /* single-pixel highlight */
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(!memcmp(vram, base, sizeof ega));
+    assert(attrs[14] == 0);
+    assert(patterns[0] == 8 && patterns[31] == 0 && patterns[33] == 8);
+    assert(patterns[416] == 0x40 && patterns[447] == 0);
+    water = 1;
+    viewtab[12] = 40;
+    viewtab[13] = 80;
+    viewtab[14] = 6;
+    viewtab[15] = 1;
+    bFFrame();
+    assert(!attrs[6] && attrs[14] == 8 && attrs[10] == 82);
+    water = 0;
+    viewtab[15] = 5;
+    viewtab[17] = 15;
+    bFFrame();
+    assert(attrs[6] == 8 && attrs[14] == 0);
+    viewtab[15] = 1;
+    viewtab[16] = 1;
+    bFFrame();
+    assert(attrs[14] == 0);
+    bFMode(0);
+    assert(!memcmp(vram, ega, sizeof ega));
+    for (i = 0; i < 3; ++i) assert(!attrs[6+i*8]);
+    for (j = 0; j < sizeof bitmap; ++j)
+        assert((bitmap[j] & 15) == (bitmap[j] >> 4));
+}
+
 static void checkScenes(void)
 {
     unsigned i, warm;
     unsigned long start, baseline, enhanced, plus;
+    PaletteGetResult result;
     assert(KEY_F11 == 0x16); /* CX16 CH_F11 */
     bFInitPaletteManager();
     bFSetGamePalette("KQ3");
+    assert(bFGetPalette(4, &result) == 4);
     bFMode(0);
     start = cycles();
     bFScene(7);
@@ -167,6 +237,8 @@ static void checkScenes(void)
     bFNextMode();
     assert(bitmap[161] == 0x2A);
     /* Previous row starts one pixel farther right than this one. */
+    assert(edgeMask(0x0110) == 0x0F); /* opaque first run has no inset */
+    assert(edgeMask(0x100F) == 0xFF); /* previous opaque row */
     assert(edgeMask(0x0403) == 0x0F);
     assert(edgeMask(0x0303) == 0xFF);
     assert(edgeMask(0x0803) == 0xFF);
@@ -185,6 +257,7 @@ static void checkScenes(void)
     warm = vram[6];
     assert(warm != gamePaletteForId("KQ3")[6]);
     bFScene(9);
+    assert(vram[64+6] == gamePaletteForId("KQ3")[6]);
     for (i = 0; i < 8; ++i) bFFrame();
     assert(vram[15] == 0x77F);
     for (i = 8; i < 16; ++i) bFFrame();
@@ -197,9 +270,11 @@ static void checkScenes(void)
     bFScene(20);
     for (i = 0; i < 18; ++i) bFFrame();
     assert(attrs[14] == 8 && attrs[12] == 156);
-    assert(attrs[8] == 0x76);
+    assert(attrs[8] == 0x76 && attrs[15] == 1);
+    warm = vram[20];
     for (i = 0; i < 8; ++i) bFFrame();
-    assert(attrs[8] == 0x7D);
+    assert(attrs[8] == 0x7D && vram[20] != warm);
+    assert(vram[17] == 0x123 && vram[18] == 0xFEC && vram[19] == 0xA42);
     bFBeforeOverlay();
     memset(bitmap + 120*160 + 40, 0, 24);
     assert(attrs[14] == 0);
@@ -266,11 +341,126 @@ static void checkScenes(void)
     assert(!memcmp(vram, gamePaletteForId("SQ1"), sizeof ega));
 }
 
-int main(void)
+/* Replay the same Classic bitmap through the assembled scene entry points.
+ * X16 -dump V begins with VRAM. No files are created by the test. */
+static unsigned colors[3][16];
+static byte row[320*3];
+static unsigned long setup[3], frame[3];
+
+static void capture(byte pic)
 {
+    byte mode, i;
+    unsigned long start;
+    for (mode = 0; mode < 3; ++mode) {
+        start = cycles();
+        if (!mode) bFScene(pic);
+        else bFNextMode();
+        setup[mode] = cycles() - start;
+        for (i = 0; i < 16; ++i) bFFrame();
+        start = cycles();
+        bFFrame();
+        frame[mode] = cycles() - start;
+        memcpy(colors[mode], vram, sizeof ega);
+    }
+    assert(!memcmp(colors[0], ega, sizeof ega));
+}
+
+static void compareGames(void)
+{
+    static const byte fill[] = {2,3,6,7,1,5,0};
+    static const byte delta[] = {16,1,16,1,1,1,1};
+    unsigned i, j, index, c;
+    for (i = 0; i < COUNT(games); ++i) {
+        bFMode(0);
+        bFSetGamePalette(games[i]);
+        index = i % COUNT(fill);
+        c = fill[index];
+        memset(bitmap, c*17, sizeof bitmap);
+        memset(bitmap, 0x88, 160*48);
+        capture(12);
+        assert(!memcmp(colors[1], gamePaletteForId(games[i]), sizeof ega));
+        if (!c) c = 8;
+        for (j = 0; j < 16; ++j)
+            assert(colors[2][j] == colors[1][j] + (j == c ? delta[index] : 0));
+        assert(frame[2] < 4000UL);
+    }
+}
+
+static int compareDump(const char* gameId, const char* picture, const char* path, byte checkOnly)
+{
+    unsigned x, y, m, n, offset, color;
+    byte pair;
+    FILE* f;
+    char* end;
+    unsigned long pic = strtoul(picture, &end, 10);
+    if (!pic || *end || pic > 255 || !memcmp(gamePaletteForId(gameId), ega, sizeof ega))
+        return 1;
+    f = fopen(path, "rb");
+    if (!f) return 1;
+    if (fseek(f, 0x1680L, SEEK_SET) || fread(bitmap, 1, sizeof bitmap, f) != sizeof bitmap) {
+        fclose(f);
+        return 1;
+    }
+    for (n = 0; n < sizeof bitmap; ++n) {
+        if ((bitmap[n] >> 4) != (bitmap[n] & 15)) {
+            fclose(f);
+            return 1;
+        }
+    }
+    bFInitPaletteManager();
+    bFSetGamePalette(gameId);
+    bFMode(0);
+    capture((byte)pic);
+    /* Check every restored pixel against the recording, including black
+     * outlines. A changed half-pixel may borrow only its left neighbour. */
+    assert(!fseek(f, 0x1680L, SEEK_SET));
+    for (y = 0; y < 168; ++y) {
+        assert(fread(row, 1, 160, f) == 160);
+        for (x = 0; x < 160; ++x) {
+            pair = bitmap[y*160+x];
+            assert((pair & 15) == (row[x] & 15));
+            if (pair != row[x]) {
+                assert(x && row[x] && row[x-1]);
+                assert((pair >> 4) == (row[x-1] & 15));
+            }
+        }
+    }
+    fclose(f);
+    for (m = 0; m < 3; ++m) {
+        fprintf(stderr, "mode %u setup %lu frame %lu cycles\n", m, setup[m], frame[m]);
+        assert(colors[m][0] == 0 && colors[m][15] == 0xFFF);
+        for (x = 1; x < 16; ++x)
+            for (y = 0; y < x; ++y) assert(colors[m][x] != colors[m][y]);
+    }
+    if (checkOnly) return 0;
+    printf("P6\n960 168\n255\n");
+    for (y = 0; y < 168; ++y) {
+        for (m = 0; m < 3; ++m) {
+            offset = 0;
+            for (x = 0; x < 320; ++x) {
+                pair = bitmap[y*160 + x/2];
+                color = colors[m][m == 2 && !(x & 1) ? pair >> 4 : pair & 15];
+                row[offset++] = (color >> 8)*17;
+                row[offset++] = ((color >> 4) & 15)*17;
+                row[offset++] = (color & 15)*17;
+            }
+            if (fwrite(row, 1, sizeof row, stdout) != sizeof row) return 1;
+        }
+    }
+    return 0;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc == 4) return compareDump(argv[1], argv[2], argv[3], 0);
+    if (argc == 5 && !strcmp(argv[4], "--check")) return compareDump(argv[1], argv[2], argv[3], 1);
+    if (argc != 1) return 1;
+    assert((unsigned)bitmap + sizeof bitmap <= (unsigned)ports || (unsigned)bitmap >= (unsigned)ports + sizeof ports);
     checkGrades();
     checkUploads();
     checkScenes();
+    checkAutomatic();
+    compareGames();
     puts("Game palette tests passed");
     return 0;
 }

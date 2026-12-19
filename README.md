@@ -158,9 +158,25 @@ returns to Enhanced. Cached sprite edges change when the cel is uploaded again.
 In Enhanced+, [sceneStyles.s](src/sceneStyles.s) pairs 32 KQ3 picture numbers with RGB444
 palettes and effects. The opening uses pictures 45–47. Try the hall (7),
 kitchen (6), steps (9), beach (20), mountain (55) and storm (70).
-A picture change can occur without a room change. Other recognized games
-use the general detail pass and shadow without KQ3 scenery. Unsupported
-IDs keep EGA. No additional files are needed on the SD card.
+A picture change can occur without a room change.
+
+For other pictures in all 14 supported games, [sceneAnalyse.s](src/sceneAnalyse.s)
+samples 160 background pixels. A dark/light pair must cover a majority of
+samples, including at least 24 of its primary color. Near-solid images keep
+the original game grade. [sceneGrade.s](src/sceneGrade.s) shifts a single
+RGB444 channel by one step for foliage, water, sand, stone, twilight,
+violet shadows or dark metal. These are color heuristics. A large cyan wall
+can resemble water. Hand-tuned pictures take precedence. Unsupported IDs
+keep EGA. No additional files are needed on the SD card.
+
+Managed sprites and text keep their game palette. Sprites that share
+palette zero still follow the background. Animated highlights use entries
+4 and 5 of the dialogue palette, separate from ink, paper and borders.
+When particles leave both sprite slots free, the renderer can show the
+player shadow and two more shadows from the first five other view entries.
+The player's water flag, water-only views and fixed priority 15 suppress
+shadows. AGI has no universal airborne flag, so scripted flight can still
+need a picture-specific exception.
 
 The detail pass adjusts the left half of diagonal steps and staggers
 dark/light boundaries. Its right half retains the original color for
@@ -178,6 +194,25 @@ picture 7. These numbers include simulated I/O and exclude game decoding.
 They do not predict hardware frame rates. Check the same room in each
 mode on an X16 or emulator to assess timing, layering and readability.
 
+On Linux with libgif development headers, `make palette-test REPLAY=1`
+also samples the first frames of the two repository recordings, maps them
+to nearest EGA colors and checks the three modes. These approximations use
+the generic KQ1 treatment and KQ3 picture 45 as test inputs. Picture IDs
+are supplied by the test. The recordings contain no game state.
+
+For a side-by-side 960 × 168 PPM, run either command below after building
+the replay test. The second accepts an X16 emulator video-only dump
+(`-dump V`) captured in Classic mode, with VRAM at offset zero. Use the
+game ID and picture number that match the dump. The tool reads the bitmap
+at $1680, checks each preserved logical pixel and reports simulated setup
+and frame cycles on stderr. The panels show Classic, Enhanced and Enhanced+
+backgrounds. A dump replay excludes the hardware sprite and text layers.
+
+```sh
+obj/palette-test/Replay sim65 obj/palette-test/TestGamePalette KQ1 12 docs/images/KingsQuest1Montage.gif > obj/palette-test/kq1.ppm
+sim65 obj/palette-test/TestGamePalette KQ3 45 dump.bin > obj/palette-test/kq3.ppm
+```
+
 * Network and disk traffic during scene selection are zero. The tables
   live in bank 15. The ID lookup tests at most five candidates.
 * A changed grade writes up to 416 palette bytes including managed copies.
@@ -186,10 +221,12 @@ mode on an X16 or emulator to assess timing, layering and readability.
   A 160-byte row buffer replaces a second bitmap. Every four rows the
   pass lets pending IRQs run if the caller allowed interrupts. An overlay
   takes two passes. On the sparse picture 7 workload, skipping edge checks
-  inside flat runs cut setup from 1,444,677 to about 991,000 sim65 cycles.
-* Effects use 448 bytes at $CE00–$CFBF and sprite slots 121–123, between
+  inside flat runs cut setup from 1,444,677 to about 994,000 sim65 cycles.
+* Packed sprites expand from 129 bytes to 448 bytes at $CE00–$CFBF.
+  Effects occupy sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are
-  written per VSYNC. Water, fire and foliage alternate two poses
+  written per VSYNC. A pulse writes four palette bytes every eight frames.
+  Water, fire and foliage alternate two poses
   and scan up to 160 pixels every eight rows
   on entry or after overlays. Color detection is approximate.
 * The sprite upload loop checks a two-byte immediate flag and branch per

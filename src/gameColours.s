@@ -1,5 +1,9 @@
 .setcpu "65C02"
+.ifdef PALETTE_TEST
+.include "Tests/TestGamePalette/ports.inc"
+.else
 .include "x16.inc"
+.endif
 .importzp ptr1
 .import popax
 .export _bFTextPalette
@@ -301,6 +305,7 @@ upload:
     sta VERA_addr_bank
     cpx #$FF
     beq @all
+    jsr managedGrade
     jsr writeSlot
     bra @restore
 @all:
@@ -314,6 +319,7 @@ upload:
     iny
     cpy #32
     bne @base
+    jsr managedGrade
     ldx used
     beq @restore
 @refresh:
@@ -333,6 +339,17 @@ upload:
     sta VERA_ctrl
     plp
     rts
+
+; Managed characters and text keep their game colors across room changes.
+; Classic already selected the EGA table.
+managedGrade:
+    lda mode
+    beq :+
+    lda game
+    sta ptr1
+    lda game+1
+    sta ptr1+1
+:   rts
 
 ; X is the byte offset into the 16-bit owner array. Slots 0..3 are
 ; reserved. Text owners encode 16 + (foreground << 4) + background.

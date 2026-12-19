@@ -1,5 +1,11 @@
 drawParticles:
-    address $1FFD0
+    lda materialSlot
+    beq :+
+    lda phase
+    and #7
+    bne :+
+    jsr pulse
+:   address $1FFD0
     stz which
     lda phase
     jsr particle
@@ -93,7 +99,7 @@ particle:
     beq :+
     lda #8
 :   spriteByte
-    lda #0
+    lda materialSlot
     spriteByte
     rts
 rise: .byte 0
