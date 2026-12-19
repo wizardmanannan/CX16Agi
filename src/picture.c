@@ -633,6 +633,7 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	REENABLE_INTERRUPTS(); //Loading screen stays on until showPic command
 
 	if (okToClearScreen) bFScene(picNum);
+	else bFAfterOverlay();
 	showPicCalled = FALSE;
 }
 

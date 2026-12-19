@@ -155,7 +155,7 @@ returns to Enhanced. Cached sprite edges change when the cel is uploaded again.
 | Enhanced | Per-game palette | Twelve-VSYNC reveal, revised quotes, cursor and dialogue colors |
 | Enhanced+ | Enhanced with 320 × 168 detail | Selective sprite edge smoothing, stippled contact shadow and picture-specific effects |
 
-In Enhanced+, [scene.s](src/scene.s) pairs KQ3 picture numbers with RGB444
+In Enhanced+, [sceneStyles.s](src/sceneStyles.s) pairs 32 KQ3 picture numbers with RGB444
 palettes and effects. The opening uses pictures 45–47. Try the hall (7),
 kitchen (6), steps (9), beach (20), mountain (55) and storm (70).
 A picture change can occur without a room change. Other recognized games
@@ -164,8 +164,8 @@ IDs keep EGA. No additional files are needed on the SD card.
 
 The detail pass adjusts the left half of diagonal steps and staggers
 dark/light boundaries. Its right half retains the original color for
-restoration before overlay fills. An overlay leaves the underlying picture
-at its original pixel width until the next full draw or mode switch.
+restoration before overlay fills. Once the overlay is drawn, the interpreter
+checks the new surface colors and reapplies detail without restarting the fade.
 The cel filter skips split sprites, single-pixel runs and add.to.pic.
 The priority and control planes retain AGI coordinates.
 
@@ -184,11 +184,14 @@ mode on an X16 or emulator to assess timing, layering and readability.
   A reveal writes 32 bitmap palette bytes at each of four brightness levels.
 * Enhanced+ streams 26,880 bytes each way through VERA per detail pass.
   A 160-byte row buffer replaces a second bitmap. Every four rows the
-  pass lets pending IRQs run if the caller allowed interrupts.
-* Effects use 352 bytes at $CE00–$CF5F and sprite slots 121–123, between
+  pass lets pending IRQs run if the caller allowed interrupts. An overlay
+  takes two passes. On the sparse picture 7 workload, skipping edge checks
+  inside flat runs cut setup from 1,444,677 to about 991,000 sim65 cycles.
+* Effects use 448 bytes at $CE00–$CFBF and sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are
-  written per VSYNC. Water, fire and foliage sample up to 124 pixels on
-  every eighth row when entering the scene. Color detection is approximate.
+  written per VSYNC. Water, fire and foliage alternate two poses
+  and scan up to 160 pixels every eight rows
+  on entry or after overlays. Color detection is approximate.
 * The sprite upload loop checks a two-byte immediate flag and branch per
   visible logical pixel. This adds five cycles on the ordinary path.
   The frame handler skips idle scenes. It does no disk reads or C calls.

@@ -197,6 +197,34 @@ static void checkScenes(void)
     bFScene(20);
     for (i = 0; i < 18; ++i) bFFrame();
     assert(attrs[14] == 8 && attrs[12] == 156);
+    assert(attrs[8] == 0x76);
+    for (i = 0; i < 8; ++i) bFFrame();
+    assert(attrs[8] == 0x7D);
+    bFBeforeOverlay();
+    memset(bitmap + 120*160 + 40, 0, 24);
+    assert(attrs[14] == 0);
+    bFAfterOverlay();
+    bFFrame();
+    assert(attrs[14] == 0 && bitmap[161] == 0x2A);
+    assert(vram[15] == 0xFFF);
+    /* A flame on the far right must rise without wrapping to the left. */
+    memset(bitmap + 80*160 + 144, 0x44, 10);
+    bFScene(6);
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(attrs[14] == 8 && attrs[11] == 1);
+    warm = attrs[12];
+    for (i = 0; i < 8; ++i) bFFrame();
+    assert(attrs[12] < warm && attrs[8] == 0x7B);
+    memset(bitmap + 88*160 + 144, 0x22, 10);
+    bFScene(19);
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(attrs[14] == 8 && attrs[11] == 1);
+    warm = attrs[10];
+    for (i = 0; i < 8; ++i) bFFrame();
+    assert(attrs[8] == 0x7C);
+    assert(attrs[10] != warm);
+    /* Original simulated setup cost on this sparse picture. */
+    assert(plus < 1444677UL);
     bFScene(70);
     for (i = 0; i < 16; ++i) bFFrame();
     assert(attrs[8] == 0x78);
@@ -223,6 +251,10 @@ static void checkScenes(void)
     bFSetGamePalette("SQ1");
     assert(attrs[14] == 0 && attrs[22] == 0);
     assert(bitmap[161] == 0xAA);
+    /* Picture numbers are local to the game. SQ1 has no KQ3 sunrise. */
+    bFScene(46);
+    for (i = 0; i < 8; ++i) bFFrame();
+    assert(vram[15] == 0x777);
     bFNextMode();
     assert(edgeMask(0x0403) == 0xFF);
     assert(attrs[6] == 0 && attrs[14] == 0 && attrs[22] == 0);

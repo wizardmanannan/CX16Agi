@@ -21,6 +21,16 @@
     <None Include="src\debug.s" />
     <None Include="src\gameColours.s" />
     <None Include="src\scene.s" />
+    <None Include="src\sceneStyles.s" />
+    <None Include="src\scenePorts.s" />
+    <None Include="src\sceneText.s" />
+    <None Include="src\sceneLight.s" />
+    <None Include="src\sceneDetail.s" />
+    <None Include="src\sceneSprites.s" />
+    <None Include="src\sceneAnchors.s" />
+    <None Include="src\sceneShadow.s" />
+    <None Include="src\sceneParticles.s" />
+    <None Include="src\spriteEdge.s" />
     <None Include="src\global.s" />
     <None Include="src\globalGraphics.s" />
     <None Include="src\globalViews.s" />

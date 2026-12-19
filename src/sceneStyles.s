@@ -1,0 +1,102 @@
+; 1 dust, 2 fire, 3 leaves, 4 sea, 5 stars, 6 rain, 7 snow, 8 magic
+; Picture, effect, palette. The opening uses three pictures in one room.
+styles:
+.macro scene pic, fx, grade
+    .byte pic,fx
+    .addr grade
+.endmacro
+    scene 1,1,tower
+    scene 2,1,amber
+    scene 3,1,hall
+    scene 4,1,tower
+    scene 5,1,amber
+    scene 6,2,hearth
+    scene 7,1,hall
+    scene 8,1,amber
+    scene 9,8,cellar
+    scene 10,8,cellar
+    scene 11,1,sand
+    scene 13,3,grove
+    scene 19,3,grove
+    scene 20,4,sea
+    scene 22,1,sand
+    scene 23,3,grove
+    scene 28,3,grove
+    scene 29,4,sea
+    scene 31,4,sea
+    scene 36,8,cellar
+    scene 45,5,night
+    scene 46,5,dawn
+    scene 47,5,tower
+    scene 53,7,tower
+    scene 54,7,tower
+    scene 55,7,tower
+    scene 56,7,tower
+    scene 57,7,tower
+    scene 58,7,tower
+    scene 59,7,tower
+    scene 66,2,hearth
+    scene 70,6,storm
+    .byte 0
+; RGB444 in AGI order. Keep skin and outline indices stable.
+tower: .word $000,$218,$183,$19A,$B12,$819,$962,$ABC,$555,$68F,$9D5,$6FF,$F76,$F7D,$FD5,$FFF
+amber: .word $000,$226,$193,$188,$B12,$919,$B72,$CBA,$655,$78D,$AD5,$8EE,$F86,$F6D,$FE4,$FFF
+hall:  .word $000,$217,$183,$189,$B12,$819,$A63,$CBA,$554,$68E,$9D5,$7EE,$F76,$F7D,$FD5,$FFF
+hearth:.word $000,$216,$273,$188,$C11,$918,$B62,$DB9,$644,$77D,$AC4,$7ED,$F75,$F6D,$FD4,$FFF
+cellar:.word $000,$116,$074,$079,$A11,$819,$A61,$99B,$545,$46E,$7C6,$6DE,$E76,$D7E,$ED6,$FFF
+grove: .word $000,$126,$183,$098,$B12,$819,$962,$BCA,$555,$59E,$9E4,$6FF,$F76,$E7D,$FE5,$FFF
+sand:  .word $000,$238,$294,$19B,$C22,$929,$B72,$CB9,$655,$69F,$9D5,$8FF,$F86,$F6C,$FE6,$FFF
+sea:   .word $000,$128,$094,$0AB,$B12,$919,$A62,$BCD,$555,$49F,$8E6,$7FF,$F76,$E7D,$FE6,$FFF
+night: .word $000,$117,$183,$089,$A11,$819,$A61,$99C,$545,$56C,$6B6,$6CF,$F76,$D5E,$FE7,$FFF
+dawn:  .word $000,$227,$184,$189,$B12,$929,$A62,$CBB,$655,$78E,$9D5,$8EF,$F86,$F6D,$FE6,$FFF
+storm: .word $000,$117,$183,$089,$A11,$819,$A61,$9AB,$545,$47C,$7C6,$6DE,$E76,$D7E,$ED6,$FFF
+
+selectGrade:
+    stz effect
+    lda mode
+    beq @classic
+    cmp #2
+    bne @base
+    lda #9 ; generic detail and contact shadow
+    sta effect
+    lda game
+    cmp #<kq3
+    bne @base
+    lda game+1
+    cmp #>kq3
+    bne @base
+    ldx #0
+@loop:
+    lda styles,x
+    beq @base
+    cmp currentPic
+    beq @found
+    txa
+    clc
+    adc #4
+    tax
+    bra @loop
+@found:
+    lda styles+1,x
+    sta effect
+    lda styles+2,x
+    tay
+    lda styles+3,x
+    tax
+    tya
+    rts
+@base:
+    lda game
+    cmp #<ega
+    bne :+
+    lda game+1
+    cmp #>ega
+    bne :+
+    stz effect
+:   lda game
+    ldx game+1
+    rts
+@classic:
+    lda #<ega
+    ldx #>ega
+    rts
