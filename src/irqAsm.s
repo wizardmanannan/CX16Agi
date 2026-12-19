@@ -249,6 +249,11 @@ bne @callSoundHandler
 jmp @defaultIqr
 
 @callSoundHandler:
+@shakeCountLoad:
+lda #0
+beq @handleSound
+jsr handleScreenShake
+@handleSound:
 lda #SOUND_BANK
 sta RAM_BANK
 jsr bBSoundHandler
@@ -415,6 +420,8 @@ jmp (default_irq_vector)
 
 @jmpTableBank: .byte $0, $0, TEXT_BANK, $0, TEXT_BANK, $0,$0,$0,$0,$0,GRAPHICS_BANK,OBJECT_BANK ;In order of IRQ_CMDS
 @previousRamBank: .byte $0
+shakeCount = @shakeCountLoad + 1
+.assert shakeCount < $9F00, lderror
 
 .endif ; IRQ_INC
 
