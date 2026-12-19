@@ -51,7 +51,9 @@ night: .word $000,$117,$183,$089,$A11,$819,$A61,$99C,$545,$56C,$6B6,$6CF,$F76,$D
 dawn:  .word $000,$227,$184,$189,$B12,$929,$A62,$CBB,$655,$78E,$9D5,$8EF,$F86,$F6D,$FE6,$FFF
 storm: .word $000,$117,$183,$089,$A11,$819,$A61,$9AB,$545,$47C,$7C6,$6DE,$E76,$D7E,$ED6,$FFF
 
+flightGame: .byte 0
 selectGrade:
+    stz flightGame
     stz effect
     lda mode
     beq @classic
@@ -60,11 +62,21 @@ selectGrade:
     lda #9 ; generic detail and contact shadow
     sta effect
     lda game
+    cmp #<kq1
+    bne @checkKQ3
+    lda game+1
+    cmp #>kq1
+    bne @base
+    inc flightGame
+    bra @base
+@checkKQ3:
     cmp #<kq3
     bne @base
     lda game+1
     cmp #>kq3
     bne @base
+    lda #3
+    sta flightGame
     ldx #0
 @loop:
     lda styles,x

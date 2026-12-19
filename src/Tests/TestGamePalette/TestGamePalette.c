@@ -145,8 +145,8 @@ static unsigned long cycles(void)
 
 /* Small, deliberately irregular view records exercise the production offsets. */
 byte offsetOfFlags = 3, offsetOfXPos = 0, offsetOfYPos = 1, offsetOfXSize = 2;
-byte offsetOfPriority = 5, sizeOfViewTab = 6, water;
-byte viewtab[6*6] = {140,130,8,1,0,10};
+byte offsetOfPriority = 5, sizeOfViewTab = 7, offsetOfCurrentView = 6, water;
+byte viewtab[6*7] = {140,130,8,1,0,10};
 byte patterns[448];
 
 static void checkAutomatic(void)
@@ -187,21 +187,30 @@ static void checkAutomatic(void)
     assert(patterns[0] == 8 && patterns[31] == 0 && patterns[33] == 8);
     assert(patterns[416] == 0x40 && patterns[447] == 0);
     water = 1;
-    viewtab[12] = 40;
-    viewtab[13] = 80;
-    viewtab[14] = 6;
-    viewtab[15] = 1;
+    viewtab[14] = 40;
+    viewtab[15] = 80;
+    viewtab[16] = 6;
+    viewtab[17] = 1;
     bFFrame();
     assert(!attrs[6] && attrs[14] == 8 && attrs[10] == 82);
     water = 0;
-    viewtab[15] = 5;
-    viewtab[17] = 15;
+    viewtab[6] = 89;
+    bFFrame();
+    assert(!attrs[6] && attrs[14] == 8);
+    viewtab[6] = 91;
+    bFFrame();
+    assert(!attrs[6]);
+    viewtab[6] = 26;
+    viewtab[17] = 5;
+    viewtab[19] = 15;
     bFFrame();
     assert(attrs[6] == 8 && attrs[14] == 0);
-    viewtab[15] = 1;
-    viewtab[16] = 1;
+    viewtab[17] = 1;
+    viewtab[18] = 1;
     bFFrame();
     assert(attrs[14] == 0);
+    viewtab[6] = 0;
+    memset(viewtab + 14, 0, 7);
     bFMode(0);
     assert(!memcmp(vram, ega, sizeof ega));
     for (i = 0; i < 3; ++i) assert(!attrs[6+i*8]);
@@ -252,6 +261,16 @@ static void checkScenes(void)
     assert(attrs[2] == 24 && attrs[3] == 1 && attrs[4] == 166);
     assert(attrs[6] == 8 && attrs[7] == 16);
     assert(attrs[8] == 0x73 && attrs[16] == 0x73);
+    /* Flight modes can change before AGI updates the actor priority. */
+    viewtab[6] = 25;
+    bFFrame();
+    assert(attrs[6] == 0);
+    viewtab[6] = 26;
+    bFFrame();
+    assert(attrs[6] == 0);
+    viewtab[6] = 0;
+    bFFrame();
+    assert(attrs[6] == 8);
     bFBeforeOverlay();
     assert(bitmap[161] == 0xAA);
     warm = vram[6];

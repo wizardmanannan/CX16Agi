@@ -1,6 +1,6 @@
 ; Only this bank-switch stub must be resident. The IRQ owns the bank.
 .import _offsetOfFlags, _offsetOfXPos, _offsetOfYPos, _offsetOfXSize
-.import _offsetOfPriority, _sizeOfViewTab, _viewtab
+.import _offsetOfCurrentView, _offsetOfPriority, _sizeOfViewTab, _viewtab
 .ifndef PALETTE_TEST
 .segment "CODE"
 sampleActor:
@@ -45,6 +45,8 @@ readActor:
     sta remaining
     lda waterFlag
     bne @hidden
+    jsr checkFlight
+    beq @hidden
     bra @inspect
 @next:
     lda remaining
@@ -86,6 +88,29 @@ readActor:
     bne @next
 @hidden:
     ldy #0
+    rts
+; Y carries the game across the bank switch. Only ego uses these views.
+; Return Z set for KQ1 bird/witch rides and KQ3 fly/eagle forms.
+checkFlight:
+    cpy #0
+    bne :+
+    lda #1
+    rts
+:   tya
+    ldy _offsetOfCurrentView
+    cmp #1
+    bne @spell
+    lda _viewtab,y
+    cmp #89
+    beq @done
+    cmp #91
+    rts
+@spell:
+    lda _viewtab,y
+    cmp #25
+    beq @done
+    cmp #26
+@done:
     rts
 .ifndef PALETTE_TEST
 .segment "BANKRAM0F"

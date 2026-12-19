@@ -175,8 +175,9 @@ palette zero still follow the background. Animated highlights use entries
 When particles leave both sprite slots free, the renderer can show the
 player shadow and two more shadows from the first five other view entries.
 The player's water flag, water-only views and fixed priority 15 suppress
-shadows. AGI has no universal airborne flag, so scripted flight can still
-need a picture-specific exception.
+shadows. The game-specific checks also follow the player's current view
+during KQ1 bird and witch rides (89 and 91) and KQ3 fly and eagle spells
+(25 and 26). Other scripted flight can still need its own exception.
 
 The detail pass adjusts the left half of diagonal steps and staggers
 dark/light boundaries. Its right half retains the original color for

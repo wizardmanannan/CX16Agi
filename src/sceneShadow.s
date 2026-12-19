@@ -15,6 +15,7 @@ animate:
     bcs @shadow
     jmp @particles
 @shadow:
+    ldy flightGame
     lda shadowSlot
     jsr sampleActor
     cpy #1
