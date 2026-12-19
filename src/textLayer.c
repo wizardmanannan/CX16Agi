@@ -404,7 +404,6 @@ void b3DrawBorder(byte boxWidth, size_t messageSize)
 extern unsigned long displayTextAddressToCopyTo;
 extern char* currentTextBuffer;
 extern long b3PaletteAddress;
-extern byte b3PaletteRows;
 extern byte b3PaletteNumber;
 
 //Box width is 0 for text that is not in a box, or the width of the box otherwise
@@ -508,7 +507,6 @@ void b3DisplayMessageBox(char* message, byte messageBank, byte row, byte col, by
 			b3PaletteAddress = MAPBASE + 1; //We will set the same palette for the whole row
 		}
 		
-		b3PaletteRows = numberOfLines;
 		b3PaletteNumber = paletteNumber;
 
 		b6SetAndWaitForIrqState(DISPLAY_TEXT);
