@@ -300,7 +300,8 @@ The tests send F11 through the keyboard, check wall, timber, face, tunic
 and outline pixels, and follow highlights, fades and dialogue across
 successive frames. KQ1 walks east from the moat to the lake. The suite measures the room
 load separately from steady play. KQ3 checks the opening illustration,
-entrance hall and a dialogue box with two visible border rules. Other game releases can require different timings.
+entrance hall and a dialogue box with two visible border rules. The Classic
+hall capture waits for the original timber palette before the wizard appears. Other game releases can require different timings.
 Reported VSYNC intervals count emulated CPU cycles. The profile totals
 cover the banked graphics routines over the entire script, including
 startup. The native suite separately checks overlay restoration and
@@ -318,6 +319,11 @@ reapplication, and the replay checks every logical pixel.
 * A changed grade writes up to 416 palette bytes including managed copies.
   A 192-byte light table drives the reveal from black to full brightness
   over 12 VSYNCs, writing 32 bytes initially and 32 per tick.
+  Room crossfades hold each quarter for three ticks. After the initial
+  palette, only ticks 3, 6, 9 and 12 write 32 bytes each. The 12-frame
+  KQ2 coast benchmark fell from 384 to 128 palette bytes and from
+  83,216 to about 50,000 sim65 cycles including mock I/O. Overlays
+  refresh the palette immediately, even during a hold.
 * Enhanced+ streams 26,880 bytes each way through VERA per detail pass.
   Two 160-byte line buffers preserve the previous row for both slopes.
   Four-pixel batches amortize loop control on flat runs. After the anchor
@@ -349,7 +355,7 @@ reapplication, and the replay checks every logical pixel.
   on entry or after overlays. A candidate adds one packed terrain read
   when confirmation is required. The scan stops after two anchors and
   adds no per-frame material reads. Color detection is approximate.
-* The linked build leaves 130 bytes in bank 14 and 48 bytes in bank 15.
+* The linked build leaves 130 bytes in bank 14 and 26 bytes in bank 15.
   Moving the screen-shake handler into bank 4 leaves 85 resident bytes
   free, with BSS ending at $4FAA. Keep
   further rendering work in banked memory.

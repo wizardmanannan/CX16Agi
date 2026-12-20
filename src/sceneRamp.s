@@ -16,10 +16,11 @@ source: .byte 0
 ; Four equal intervals. Average red, green and blue independently by
 ; dropping the low bit of each XOR nibble before shifting. No carry leaks.
 crossfade:
+    ldx fade
+@color:
     lda priorGrade,y
     cmp targetGrade,y
     beq @write             ; both endpoints already agree
-    ldx fade
     cpx #10
     bcs @write
     sta source
@@ -37,7 +38,7 @@ crossfade:
     emit
     iny
     cpy #32
-    bne crossfade
+    bne @color
     rts
 midpointColor:
     pha

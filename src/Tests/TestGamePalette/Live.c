@@ -92,8 +92,8 @@ static void prepare(const char *games, int game)
     fprintf(script,
             "0:Return\n55000000:Return\n55000000:Return\n30000000:Return\n%u:\\K16\n%u:"
             "\\K16\n%u:\\K16\n8000000:look\n35000000:Return\n8000000:look\n%s",
-            game == 1 ? 65000000 : 15000000, game == 1 ? 10000000 : 7000000,
-            game == 1 ? 10000000 : 13000000,
+            game == 1 ? 65000000 : 15000000, game == 1 ? 10000000 : 5000000,
+            game == 1 ? 10000000 : 15000000,
             game == 1 ? "20000000:Return\n5000000:\\K16\n8000000:\\K1D\n85000000:__EXIT__\n"
                       : "20000000:__EXIT__\n");
     if (fclose(script))
@@ -191,8 +191,9 @@ static int capture(FILE *stream, int game)
     unsigned moving = 0, transitions = 0, position = 0, shifts = 0;
     unsigned crossing = 0, crossingMin = UINT_MAX, crossingMax = 0;
     uint64_t crossingCycles = 0;
-    /* KQ3's wizard starts materializing just after the Classic sample. */
-    const unsigned offsets[] = {0, game == 1 ? 10000000 : 7500000, game == 1 ? 20000000 : 10500000};
+    /* Leave the full reveal before switching to Classic. Capture the first
+     * complete Classic hall before KQ3's timed wizard entrance. */
+    const unsigned offsets[] = {0, game == 1 ? 10000000 : 5500000, game == 1 ? 20000000 : 6000000};
     uint64_t last = 0, priorFrame = 0;
     const unsigned start = game == 1 ? 209000000 : 159000000;
     while (fread(&h, 1, sizeof h, stream) == sizeof h) {
@@ -247,7 +248,16 @@ static int capture(FILE *stream, int game)
                     for (int c = 0; c < 3; ++c)
                         frames[sampled][y][x][c] = p[2 - c];
                 }
-            ++sampled;
+            if (game == 3 && sampled == 2) {
+                unsigned timber = 0;
+                for (int y = 0; y < 168; ++y)
+                    for (int x = 0; x < 320; ++x)
+                        timber += color(frames[2][y][x]) == 0xA50;
+                if (timber >= 5000 && now < start + 21000000)
+                    ++sampled;
+            } else {
+                ++sampled;
+            }
         }
         if (now >= start && now < start + 36000000) {
             unsigned bright = 0, stone = 0, glint = 0;

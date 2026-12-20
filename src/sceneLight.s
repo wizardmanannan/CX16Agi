@@ -12,10 +12,24 @@ _bFFrame:
     jsr savePort
     inc phase
     lda fade
-    beq :+
+    beq @motion
     dec fade
+    beq @update
+    lda blend
+    beq @update
+    ; Crossfades hold each quarter for three ticks. Only skip IRQ
+    ; writes, since an overlay can replace the target between ticks.
+    lda fade
+    cmp #9
+    beq @update
+    cmp #6
+    beq @update
+    cmp #3
+    bne @motion
+@update:
     jsr light
-:   lda hasDetail
+@motion:
+    lda hasDetail
     beq :+
     jsr animate
     lda effect

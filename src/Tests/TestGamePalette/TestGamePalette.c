@@ -344,7 +344,8 @@ static void checkAutomatic(void)
 
 static void checkCoastAndMine(void)
 {
-    unsigned i, j, k;
+    unsigned i, j, k, held[16];
+    unsigned long start, elapsed = 0;
     memset(bitmap, 0x44, sizeof bitmap);
     bFInitPaletteManager();
     bFSetGamePalette("KQ2");
@@ -369,11 +370,21 @@ static void checkCoastAndMine(void)
     assert(attrs[6] == 8);
     bFScene(2);
     assert(vram[1] == 0x127 && vram[15] == 0xFFF);
-    for (i = 0; i < 12; ++i) {
+    writes = 0;
+    for (i = 1; i <= 12; ++i) {
+        memcpy(held, vram, sizeof held);
+        start = cycles();
         bFFrame();
+        elapsed += cycles() - start;
         assert(vram[15] == 0xFFF && vram[0] == 0);
-        assert(vram[1] == 0x127 || vram[1] == 0x128);
+        assert(vram[1] == (i < 12 ? 0x127 : 0x128));
+        assert(vram[3] == (i < 3 ? 0x0BC : 0x0AB));
+        if (i % 3) assert(!memcmp(held, vram, sizeof held));
     }
+    printf("sim65 coast crossfade %lu cycles, %u palette bytes\n", elapsed, writes);
+    /* Previously 83,216 cycles and 384 bytes over the same 12 IRQs. */
+    assert(writes == 4 * 32);
+    assert(elapsed < 55000UL);
     assert(!memcmp(vram, gamePaletteForId("KQ2"), sizeof ega));
     bFSetGamePalette("GR");
     bFScene(193);
