@@ -27,7 +27,7 @@ CONFIG  :=
 
 # Additional C compiler flags and options.
 # Default: none
-CFLAGS  = -O -Wc --disable-opt,OptPush1 -Wc --disable-opt,OptPush2 -Wc --disable-opt,OptPushPop1 -Wc --disable-opt,OptStore1 -Wc --disable-opt,OptStore2 -Wc --disable-opt,OptStore3 -Wc --disable-opt,OptStore4 -Wc --disable-opt,OptStore5 -Wc --disable-opt,OptStackOps -Wc --disable-opt,OptStackPtrOps -Wc --disable-opt,OptGotoSPAdj -Wc --disable-opt,OptUnusedStores -Wc --disable-opt,OptStoreLoad #These wc arguments are required because I have noticed the 3d effect is broken without them. Likely this happens because assembly function calls have arguments reordered
+CFLAGS  = -O -Wc --disable-opt,OptPush1 -Wc --disable-opt,OptPush2 -Wc --disable-opt,OptPushPop1 -Wc --disable-opt,OptStore1 -Wc --disable-opt,OptStore2 -Wc --disable-opt,OptStore3 -Wc --disable-opt,OptStore4 -Wc --disable-opt,OptStore5 $(STACK_OPS_CFLAGS) -Wc --disable-opt,OptStackPtrOps -Wc --disable-opt,OptGotoSPAdj -Wc --disable-opt,OptUnusedStores -Wc --disable-opt,OptStoreLoad #These wc arguments are required because I have noticed the 3d effect is broken without them. Likely this happens because assembly function calls have arguments reordered
 
 # Additional assembler flags and options.
 # Default: none
@@ -151,6 +151,12 @@ else
   CC := cl65
 endif
 
+# Keep the legacy optimization disabled when the compiler exposes it.
+CC65_COMPILER := $(if $(CC65_HOME),$(CC65_HOME)/bin/)cc65
+ifneq ($(filter OptStackOps,$(shell "$(CC65_COMPILER)" --list-opt-steps)),)
+  STACK_OPS_CFLAGS := -Wc --disable-opt,OptStackOps
+endif
+
 # Default emulator commands and options for particular targets.
 # Set EMUCMD to override.
 c64_EMUCMD := $(VICE_HOME)x64 -kernal kernal -VICIIdsize -autoload
@@ -215,13 +221,12 @@ override PROGRAM := $(PROGRAM).$(TARGETLIST)
 # Use of assembler files with names ending differently than .s is deprecated!
 SOURCES := $(wildcard $(SRCDIR)/*.c)
 SOURCES += $(wildcard $(SRCDIR)/*.C)
-SOURCES += $(SRCDIR)/main.s
+SOURCES += $(SRCDIR)/main.s $(SRCDIR)/Scene/Palette.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
 # Use of assembler files with names ending differently than .s is deprecated!
 SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.c)
-SOURCES += $(SRCDIR)/main.s
 SOURCES += $(wildcard $(SRCDIR)/$(TARGETLIST)/*.a65)
 
 # Set OBJECTS to something like 'obj/c64/foo.o obj/c64/bar.o'.
@@ -291,7 +296,7 @@ vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -o $@ $<
 
-vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
+vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/Scene
 
 $(TARGETOBJDIR)/%.o: %.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
@@ -307,7 +312,7 @@ $(TARGETOBJDIR)/%.o: %.a65 | $(TARGETOBJDIR)
 	$(CC) -O -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
 
 $(PROGRAM): $(CONFIG) $(OBJECTS) $(LIBS)
-	$(CC) -t $(CC65TARGET) $(LDFLAGS)  -o $@ $(patsubst %.cfg,-C %.cfg,$^) -C cx16-bank.cfg --mapfile "/home/alay/CLionProjects/CX16Agi/map.txt"
+	$(CC) -t $(CC65TARGET) $(LDFLAGS)  -o $@ $(patsubst %.cfg,-C %.cfg,$^) -C cx16-bank.cfg --mapfile "$@.map"
 
 test: $(PROGRAM)
 	$(PREEMUCMD)
@@ -318,7 +323,7 @@ clean:
 	$(call RMFILES,$(OBJECTS))
 	$(call RMFILES,$(DEPENDS))
 	$(call RMFILES,$(REMOVES))
-	$(call RMFILES,$(PROGRAM))
+	$(call RMFILES,$(PROGRAM) $(PROGRAM).map)
 
 else # $(words $(TARGETLIST)),1
 
@@ -343,3 +348,4 @@ love:
 ### in the same directory - their names have to end with ".mk"! ###
 ###################################################################
 -include *.mk
+include $(SRCDIR)/Tests/Scene/Targets.mk

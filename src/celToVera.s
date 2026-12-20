@@ -567,7 +567,8 @@ newIncrementBackwards: .byte %1000, %1000, %1000, %1000, %1000, %1000, %1000, %1
 ;COLOR: The current current being drawn doubled up (eg. FF instead of F due to pixel doubling)
 ;NEXT_DATA_INDEX: Index into the BMP_DATA, starts are zero, and incremented after each read. BMP_DATA is incremented by 255 when this resets
 _celToVera:
-
+stz previousInset
+stz previousTail
 stz NEXT_DATA_INDEX
 
 lda RAM_BANK
@@ -615,6 +616,7 @@ lda BMP_BANK
 sta RAM_BANK
 
 celToVeraLowRam_setVeraAddress: ;Begin plot line/next line
+jsr prepareEdge
 SET_VERA_ADDRESS VERA_ADDRESS, #$1, VERA_ADDRESS_HIGH, #$0 ;Set the vera address of the first point on this line on the sprite
 
 ldy Y_VAL ;Work out the priority address of the first point in this line. Make use of the priority line table
@@ -785,6 +787,7 @@ cmp P_NUM
 beq celToVeraLowRam_drawColor ;If the object and screen priority is equal the object has precedence
 bcc celToVeraLowRam_drawColor ;If the object screen priority < object priority the object has precedence
 
+stz edgePending
 celToVeraLowRam_skipBasedOnPriority: ;This means that the screen priority > object priority, so we don't draw
 stz VERA_data0 ;Self modify 1 to ldx
 lda COLOR
@@ -792,6 +795,22 @@ bra celToVeraLowRam_decrementColorCounter
 
 celToVeraLowRam_drawColor: ;This means that the screen priority <= object priority, so we do draw
 lda COLOR
+edgePending = * + 1
+ldx #0
+beq :+
+stz edgePending
+cpy #2
+bcc :+
+and #$0F
+:
+tailOn = * + 1
+cpy #0                  ; 1 only on rows with a supported trailing contour
+bne :+
+ldx NEXT_DATA_INDEX
+cpx tailIndex
+bne :+
+and #$F0
+:
 sta VERA_data0
 
 celToVeraLowRam_decrementColorCounter:
@@ -830,5 +849,7 @@ celToVeraLowRam_end:
 pla 
 sta RAM_BANK
 rts
+
+.include "Scene/Actors/Contour.s"
 
 .endif

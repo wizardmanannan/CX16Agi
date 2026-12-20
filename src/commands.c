@@ -17,6 +17,7 @@
 #include "general.h"
 #include "logic.h"
 #include "memoryManager.h"
+#include "paletteManager.h"
 #include "view.h"
 #include "stub.h"
 #include "helpers.h"
@@ -1657,12 +1658,6 @@ void b4Set_text_attribute() // 2, 0x00
 	return;
 }
 
-//void b4Shake_screen() // 1, 0x00 
-//{
-//	(*data)++;  /* Ignore this for now. */
-//}
-
-
 void b4Configure_screen() // 3, 0x00 
 {
 	min_print_line = loadAndIncWinCode();
@@ -2029,6 +2024,7 @@ void b5Set_game_id() // 1, 0x00
 	messagePointer = getMessagePointer(currentLog, messageNo - 1);  /* Ignore the game ID. Not important */
 
 	strcpyBanked(gameId, messagePointer, logicFile.messageBank);
+	bFSetGamePalette(gameId);
 
 	b4InitMetadata();
 

@@ -1080,77 +1080,6 @@ void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte
 #endif
 }
 
-#pragma wrapped-call (push, trampoline, SPRITE_METADATA_BANK)
-byte bECreateSpritePalette(byte transparentColor, PaletteGetResult* palleteGetResult)
-{
-	byte i;
-	byte paletteColourLow, paletteColourHigh, paletteBlackLow, paletteBlackHigh;
-	byte paletteSlot;
-	long paletteWriteAddress;
-
-#ifdef VERBOSE_GET_PALETTE
-	printf("cs 1. trans color is %d\n", transparentColor);
-#endif
-	paletteSlot = bFGetPalette(BASE_SPRITE_ID + transparentColor, palleteGetResult);
-
-
-#ifdef VERBOSE_GET_PALETTE
-	printf("cs 2. The palette slot is %d and the result is %d\n", paletteSlot, palleteGetResult);
-#endif
-	paletteWriteAddress = PALETTE_START + COLOURS_PER_PALETTE * BYTES_PER_PALETTE_COLOUR * paletteSlot;
-
-	if (*palleteGetResult == FailToAllocate)
-	{
-		return 0; //If we are out of palettes the best we can do is use the default
-	}
-
-	if (*palleteGetResult == Allocated)
-	{
-		asm("sei");
-		SET_VERA_ADDRESS(PALETTE_START, 0, 1);
-
-		SET_VERA_ADDRESS_ABSOLUTE(paletteWriteAddress, 1, 1);
-
-		for (i = 0; i < COLOURS_PER_PALETTE; i++)
-		{
-
-			READ_BYTE_VAR_FROM_ASSM(paletteColourLow, VERA_data0);
-			READ_BYTE_VAR_FROM_ASSM(paletteColourHigh, VERA_data0);
-
-#ifdef VERBOSE_GET_PALETTE
-			printf("Read byte %p and %p\n", paletteColourLow, paletteColourHigh);
-#endif
-
-			if (i == 0)
-			{
-				paletteBlackLow = paletteColourLow;
-				paletteBlackHigh = paletteColourHigh;
-			}
-
-			if (i == transparentColor)
-			{
-#ifdef VERBOSE_GET_PALETTE
-				printf("The transparent colour is %d\n", i);
-#endif
-				WRITE_BYTE_VAR_TO_ASSM(paletteBlackLow, VERA_data1);
-				WRITE_BYTE_VAR_TO_ASSM(paletteBlackHigh, VERA_data1);
-			}
-			else
-			{
-				WRITE_BYTE_VAR_TO_ASSM(paletteColourLow, VERA_data1);
-				WRITE_BYTE_VAR_TO_ASSM(paletteColourHigh, VERA_data1);
-			}
-
-		}
-
-		SET_VERA_ADDRESS(PALETTE_START, 0, 1); //Setting back to channel zero as if we don't printf can screw up our memory. This is a possible framework bug
-		REENABLE_INTERRUPTS();
-	}
-
-	return paletteSlot;
-}
-#pragma wrapped-call (pop)
-
 SpriteAllocationSize bEGetSpriteAllocateSize(SpriteAttributeSize spriteAttributeSize)
 {
 	SpriteAllocationSize allocation;
@@ -2254,7 +2183,7 @@ PaletteGetResult b9LoadViewFile(byte viewNum)
 #ifdef VERBOSE_GET_PALETTE
 					printf("lv 1. create palette for view %d loop %d\n", viewNum, l);
 #endif
-					localLoop.palette = bECreateSpritePalette(localCel.transparency, &paletteGetResult);
+					localLoop.palette = bFGetPalette(BASE_SPRITE_ID + localCel.transparency, &paletteGetResult);
 
 #ifdef VERBOSE_GET_PALETTE
 					printf("lv 1. set palette for view %d loop %d. palette %d\n", viewNum, l, localLoop.palette);

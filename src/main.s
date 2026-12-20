@@ -25,6 +25,7 @@
     .include "objectAsm.s"
     .include "stringFormatAsm.s"
     .include "timerAsm.s"
+    .include "Scene/Effects/Shake.s"
     
     .export _executeLogic
     .export _b6InitInterpreter

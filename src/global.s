@@ -124,6 +124,7 @@ MOVEMENT_BANK = $0A
 UPDATE_OBJECTS_BANK = $0B
 SHOW_OBJ_BANK = $11
 TIMER_BANK = $6
+PALETTE_MANAGER_BANK = $0F
 
 
 ; Define offsets for different areas within golden RAM

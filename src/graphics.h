@@ -51,7 +51,6 @@ extern boolean statusLineDisplayed;
 typedef unsigned long VeraSpriteAddress; 
 
 #pragma wrapped-call (push, trampoline, GRAPHICS_BANK)
-extern unsigned int b6SetPaletteToInt(byte paletteReference);
 extern void b6SetBackgroundColour(unsigned int paletteEntry);
 extern void b6TextMode();
 extern void b6GraphicsMode();

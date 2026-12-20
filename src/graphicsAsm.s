@@ -8,7 +8,6 @@ GRAPHICS_INC = 1
 .include "irqAsm.s"
 .include "lineDrawing.s"
 
-.segment "BANKRAM06"
 .import _b3InitCharset
 .import pushax
 .import pusha
@@ -16,9 +15,23 @@ GRAPHICS_INC = 1
 .import _b6DisplayLoadingScreen
 .import _b6InitVeraMemory
 .import _bAInitSpriteData
-.import _b3SetTextColor
+.export _b3SetTextColor
+.import _b3CurrentForegroundColour, _b3CurrentBackgroundColour
+.import _bFTextPalette
 .importzp ptr4
 
+.segment "BANKRAM03"
+; cc65 passes the background in A and a single foreground byte on the stack.
+_b3SetTextColor:
+    sta _b3CurrentBackgroundColour
+    jsr popa
+    sta _b3CurrentForegroundColour
+    tax
+    lda _b3CurrentBackgroundColour
+    TRAMPOLINE #PALETTE_MANAGER_BANK, _bFTextPalette
+    rts
+
+.segment "BANKRAM06"
 .macro SET_VERA_ON_PALETTE
 stz VERA_ctrl
 lda #^VRAM_palette | $10
@@ -361,7 +374,7 @@ lda #>COLOR_RED
 sta VERA_data0
 
 
-;Other palettes are dynamic created in paletteManager.c
+; Managed palettes are written by Scene/Palette.s
 
 lda #$6   ; Bitmap mode 16 colors
 sta VERA_L0_config
@@ -388,8 +401,7 @@ TRAMPOLINE #SPRITE_UPDATES_BANK, _bEClearSpriteAttributes
 jsr _b6InitInput
 
 lda #DEFAULT_TEXT_FOREGROUND
-ldx #$0
-jsr pushax
+jsr pusha
 
 lda #DEFAULT_TEXT_BACKGROUND
 ldx #$0
