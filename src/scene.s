@@ -87,7 +87,6 @@ refreshScene:
     jsr hideSprites
     lda effect
     beq @reveal
-    jsr setMaterial
     jsr findAnchors
     lda #3
     jsr runDetail

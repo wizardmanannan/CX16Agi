@@ -29,7 +29,15 @@ chooseAccent:
     tax
     cpx #(treatmentsEnd-treatments)
     bcc @try
-    rts
+    ; Only pay for a flame search when a red and yellow sample coexist.
+    lda histogram+14
+    beq :+
+    lda histogram+4
+    ora histogram+12
+    beq :+
+    lda #2
+    sta effect
+:   rts
 @match:
     lda treatments+2,x
     cmp #4
@@ -46,6 +54,7 @@ chooseAccent:
 :   sta effect
     lda #3
     sta changes
+    jsr artDirection
 @patch:
     ldy treatments+3,x
     lda targetGrade,y

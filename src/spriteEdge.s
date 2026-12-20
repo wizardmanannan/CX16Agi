@@ -8,16 +8,20 @@ _edgeMask:
     beq @square
     ; prepareEdge returns 1..15 for transparent runs or a nonzero
     ; high nibble for opaque runs. Only the former contribute an inset.
+    cpx #0
+    beq @square
     cpx #16
     bcs @square
     cmp #16
     bcc :+
     lda #0
-:   inc
-    sta comparison
-    txa
+:   stx comparison
     sec
     sbc comparison
+    bcs :+
+    eor #$FF
+    inc
+:   dec
     cmp #2                  ; accept one- and two-pixel inset steps
     bcs @square
     lda #$0F

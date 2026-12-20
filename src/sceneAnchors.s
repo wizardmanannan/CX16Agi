@@ -4,21 +4,71 @@ anchorX: .res 2
 anchorHigh: .res 2
 anchorY: .res 2
 needed: .byte 0
+findAnchors:
+    lda effect
+    cmp #2
+    bcc @finish
+    cmp #5
+    bcs @finish
+    inc
+    inc
+    ldy automatic
+    jsr runDetail
+    ; The banked search returns logical X,Y pairs in ptr1 and A,Y.
+    sta anchorX+1
+    sty anchorY+1
+    lda ptr1
+    sta anchorX
+    lda ptr1+1
+    sta anchorY
+    stz needed
+    ldx #1
+@convert:
+    asl anchorX,x
+    lda #0
+    rol
+    sta anchorHigh,x
+    lda anchorY,x
+    beq :+
+    inc needed
+:   dex
+    bpl @convert
+    lda automatic
+    beq @finish
+    lda needed
+    beq @reject
+    cmp #1
+    bne @finish
+    lda effect
+    cmp #4
+    bne @finish
+    ; One strip can ripple locally. A sea grade needs two distinct rows.
+    bra @restore
+@reject:
+    ; Reject color-only matches. An overlay can remove the last anchor.
+    lda #9
+    sta effect
+@restore:
+    jsr copyGrade
+@finish:
+    jmp setMaterial
+
+.ifndef PALETTE_TEST
+.segment "BANKRAM0E"
+.endif
+strict: .byte 0
+scanLeft: .byte 0
 runLength: .byte 0
 scanRow: .byte 0
 targetA: .byte 4,2,3
 targetB: .byte 12,10,11
-findAnchors:
-    ldx effect
-    cpx #2
-    bcc :+
-    cpx #5
-    bcc :++
-:   rts
-:
-    stz anchorY
-    stz anchorY+1
-    stz needed
+scanMaterial:
+    sty strict
+    dec
+    dec
+    tax
+    stz ptr1+1
+    stz ptr1
     lda #16
     cpx #4
     bne :+
@@ -28,11 +78,11 @@ findAnchors:
     ; $1680 + y * 160, with y a multiple of eight
     lda scanRow
     lsr
-    sta left
+    sta scanLeft
     lsr
     lsr
     clc
-    adc left
+    adc scanLeft
     adc #$16
 .ifdef PALETTE_TEST
     clc
@@ -46,6 +96,7 @@ findAnchors:
     inc ptr2+1
 :
 .else
+    sta rowStart
     sta VERA_addr_high
     lda #$80
     sta VERA_addr_low
@@ -84,37 +135,78 @@ findAnchors:
     cmp #6
     bne @next
     cpx #4
-    bne @place
+    beq @water
+    lda strict
+    beq @place
+    cpx #2
+    bne @solid
+    ; A hot core immediately after the red run distinguishes automatic
+    ; embers from flags, masonry and signs. Never read past the row.
+    cpy #159
+    beq @advance
+.ifdef PALETTE_TEST
+    iny
+    lda (ptr2),y
+    dey
+.else
+    lda VERA_data0
+.endif
+    and #15
+    cmp #14
+    bne @resume
+@solid:
+    jsr terrainAtRun
+    cmp #4
+    bcs @place
+    bra @resume
+@water:
     lda scanRow
     cmp #144
     bcs @verify
-    lda automatic
+    lda strict
     beq @place
 @verify:
-    jsr isWater
-    bne @advance
+    jsr terrainAtRun
+    cmp #3
+    bne @resume
 @place:
     tya
     sec
     sbc #5
-    asl
-    ldy needed
-    sta anchorX,y
-    lda #0
-    rol
-    sta anchorHigh,y
+    pha
     lda scanRow
     clc
     adc #36
-    sta anchorY,y
-    inc needed
-    cpy #1
-    beq @done
+    tay
+    lda ptr1+1
+    bne @second
+    pla
+    sta ptr1
+    sty ptr1+1
     bra @advance
+@second:
+    pla
+    rts
+@resume:
+    ; Restore the streaming picture port after reading priority or a
+    ; candidate's neighbor, then continue looking on this same row.
+.ifndef PALETTE_TEST
+    tya
+    clc
+    adc #$81
+    sta VERA_addr_low
+    lda rowStart
+    adc #0
+    sta VERA_addr_high
+    lda #$10
+    sta VERA_addr_bank
+.endif
+    stz runLength
 @next:
     iny
     cpy #160
-    bne @sample
+    beq @advance
+    jmp @sample
 @advance:
     lda scanRow
     clc
@@ -124,19 +216,21 @@ findAnchors:
     bcs @done
     jmp @line
 @done:
+    lda #0
+    tay
     rts
-
-isWater:
+rowStart: .byte 0
+terrainAtRun:
     ; The row is a multiple of eight, so y*80 = (y/8)*$280.
     ; Dark or automatic water needs corroborating AGI control color 3.
     lda scanRow
     lsr
     lsr
-    sta left
+    sta scanLeft
     lsr
     lsr
     clc
-    adc left
+    adc scanLeft
     adc #$96
     sta VERA_addr_high
     tya
@@ -165,5 +259,7 @@ isWater:
     lsr
     lsr
 :   and #15
-    cmp #3
     rts
+.ifndef PALETTE_TEST
+.segment "BANKRAM0F"
+.endif

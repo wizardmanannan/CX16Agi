@@ -45,9 +45,8 @@ _bFAfterOverlay:
     beq @done
     jsr savePort
     jsr analyse
-    jsr light
-    jsr setMaterial
     jsr findAnchors
+    jsr light
     lda #1
     sta hasDetail
     jsr detail
@@ -92,6 +91,10 @@ raster:
     cmp #2
     bcc :+
     beq @type
+    cmp #3
+    beq @sprites
+    jmp scanMaterial
+@sprites:
     jmp installSprites
 @type:
     jmp typography

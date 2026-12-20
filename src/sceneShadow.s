@@ -46,15 +46,24 @@ animate:
     inc shadowX+1
 :   lda #$70
     sta shadowPattern
-    cpx #8
+    cpx #6
     bcc @small
+    cpx #8
+    bcs :+
+    cpy #124
+    bcc @small
+    lda #$7E
+    bra @medium
+:
     cpy #100
     bcc @small
     lda #$7E
     cpy #124
     bcc :+
     lda #$71
-:   sta shadowPattern
+:
+@medium:
+    sta shadowPattern
     ldx #8
     lda #$10
     bra @size

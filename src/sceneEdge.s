@@ -20,8 +20,9 @@ edgeDecision:
     ora pairIndex
     tay
     lda edgeRules,y
-    beq @done
-    cpx #159
+    bne :+
+    rts
+:   cpx #159
     beq @keep
     ldy above,x
     cpy previous
@@ -30,7 +31,9 @@ edgeDecision:
     bne @keep
     ldy above-1,x
     cpy previous
-    beq dither
+    bne :+
+    jmp dither
+:
     ; Rightward step. Require two pixels on both sides in the upper row.
     cpy original
     bne @keep
@@ -38,7 +41,15 @@ edgeDecision:
     bcc @keep
     lda above-2,x
     cmp previous
+    beq @one
+    cmp original
     bne @keep
+    cpx #4
+    bcc @keep
+    lda previous
+    cmp above-4,x
+    bne @keep
+@one:
     cmp above-3,x
     bne @keep
     cmp currentLine-2,x
@@ -47,10 +58,20 @@ edgeDecision:
 @left:
     lda above+1,x
     beq @tip
+    cmp previous
+    bne @short
+    cpx #157
+    bcs @keep
+    lda original
+    cmp above+3,x
+    bne @keep
+    bra @support
+@short:
     cmp original
     bne @keep
     cpx #158
     bcs @keep
+@support:
     cmp above+2,x
     bne @keep
     lda above-1,x
@@ -63,7 +84,6 @@ edgeDecision:
     bne @keep
 @extend:
     lda #1
-@done:
     rts
 @keep:
     lda #0

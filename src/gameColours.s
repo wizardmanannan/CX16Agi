@@ -140,7 +140,9 @@ _gamePaletteForId:
 owners: .res 12*2
 used: .byte 0
 
+sharedBase: .byte 0
 _bFInitPaletteManager:
+    stz sharedBase
     stz used
     rts
 
@@ -205,11 +207,19 @@ findSlot:
     lda owner
     ora owner+1
     bne :+
-    lda #1                  ; Existing base colors if all twelve slots are busy
-    bra @base
-:   lda #2                  ; FailToAllocate
-@base:
+    lda #1                  ; A live sprite must now share slot zero.
     sta (ptr1)
+    sta sharedBase
+    php
+    sei
+    jsr savePort
+    jsr light
+    jsr restorePort
+    plp
+    bra @zero
+:   lda #2                  ; FailToAllocate
+    sta (ptr1)
+@zero:
     lda #0
     tax
     rts

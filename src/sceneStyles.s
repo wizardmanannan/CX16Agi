@@ -54,6 +54,32 @@ storm: .word $000,$117,$183,$089,$A11,$819,$A61,$9AB,$545,$47C,$7C6,$6DE,$E76,$D
 ; Coastal shallows in Kolyma and warm lamplight in the final gold mine.
 coast: .word $000,$127,$194,$0BC,$B12,$A19,$A62,$BBA,$555,$49F,$6E6,$7FF,$F86,$F7E,$FE6,$FFF
 mine:  .word $000,$127,$182,$18A,$B21,$918,$C82,$BAB,$555,$67C,$9D4,$7DE,$F76,$F6C,$FE7,$FFF
+; Extra background accents only after a matching spatial classification.
+; Compare both bytes of the game pointer. X is the treatment table offset.
+artDirection:
+.macro accent id, treatment, index, delta
+.local skip
+    cpx #9*treatment
+    bne skip
+    lda game
+    cmp #<id
+    bne skip
+    lda game+1
+    cmp #>id
+    bne skip
+    lda targetGrade+2*index
+    clc
+    adc #delta
+    sta targetGrade+2*index
+    rts
+skip:
+.endmacro
+    accent sq2,0,10,$10     ; chartreuse jungle canopy
+    accent sq1,6,9,$10      ; electric blue instrumentation
+    accent lsl,4,13,$10     ; brighter pink neon at night
+    accent kq4,4,5,1        ; cooler violet shadows
+    rts
+
 beaches: .byte 1,8,15,22,29,36,43
 flightGame: .byte 0
 selectGrade:

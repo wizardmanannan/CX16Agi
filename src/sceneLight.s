@@ -37,6 +37,28 @@ shade: .byte 0
 light:
     address $1FA00
     ldy #0
+    lda sharedBase
+    beq @normal
+    lda mode
+    beq @normal
+    ; Preserve the interrupted caller's pointer and keep fallback actors
+    ; on their game palette even when a reveal is already under way.
+    lda ptr1
+    pha
+    lda ptr1+1
+    pha
+    jsr managedGrade
+:   lda (ptr1),y
+    emit
+    iny
+    cpy #32
+    bne :-
+    pla
+    sta ptr1+1
+    pla
+    sta ptr1
+    rts
+@normal:
     lda fade
     beq @full
     ldx blend

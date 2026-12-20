@@ -3,7 +3,7 @@ histogram: .res 16
 upperCyan: .byte 0
 automatic: .byte 0
 targetGrade: .res 32
-analyse:
+copyGrade:
     ; Always start from the original grade, including after overlays.
     lda active
     sta ptr1
@@ -14,6 +14,9 @@ analyse:
     sta targetGrade,y
     dey
     bpl :-
+    rts
+analyse:
+    jsr copyGrade
     lda automatic
     beq @done
     lda #9

@@ -175,30 +175,43 @@ the original game grade. [sceneGrade.s](src/sceneGrade.s) adjusts three backgrou
 by one RGB444 step each for foliage, water, sand, stone, twilight,
 violet shadows or dark metal. These are color heuristics. A large cyan wall
 can resemble water, so ocean grading also requires 20 cyan samples
-in the bottom two rows. Automatic ripples require AGI water at the anchor.
-Hand-tuned pictures take precedence. Unsupported IDs keep EGA. No additional files are needed on the SD card.
+in the bottom two rows. The material scan checks AGI control color 3 on
+two distinct rows before applying ocean colors. One verified strip can
+still ripple locally. Automatic leaves and embers require priority 4 or
+higher. In otherwise unclassified rooms, red and yellow samples trigger
+a search for six red pixels followed by a yellow core.
+
+Space Quest I brightens blue instruments in dark metal rooms. Space Quest II
+adds chartreuse to forest highlights. At night, Leisure Suit Larry lifts pink
+neon and King’s Quest IV cools violet shadows. These adjustments affect
+background colors only. Hand-tuned pictures take precedence. Unsupported
+IDs keep EGA. No additional files are needed on the SD card.
 
 Managed sprites keep their game colors during lighting changes, including
 sprites with transparent index zero. If all twelve slots are occupied,
-a new transparent-zero sprite falls back to the background palette.
+a new transparent-zero sprite shares slot zero. The renderer then holds
+that palette at the game colors until the next palette manager reset.
+This trades room lighting for stable character colors under slot pressure.
 Animated highlights use entries 4 and 5 of the dialogue palette, separate from ink, paper and borders.
 Each free particle slot can show another shadow. After the player, the
 renderer selects up to two nearest eligible actors from all 19 other views.
 A single priority byte at each foot position excludes control lines and
-foreground occlusion. Actors narrower than eight logical pixels or above
-row 100 use an eight-pixel shadow. Wider actors use 12 pixels from row
-100 and 16 from row 124.
+foreground occlusion. Actors above row 100 use an eight-pixel shadow. From row 100, actors at
+least eight logical pixels wide use a 12-pixel shadow. From row 124 they
+use 16 pixels, while six- and seven-pixel actors move up to 12.
 The player's water flag, water-only views and fixed priority 15 suppress
 shadows. The game-specific checks also follow the player's current view
 during KQ1 bird and witch rides (89 and 91), KQ2 swimming and carpet
 views (97, 98 and 104) and KQ3 fly and eagle spells (25 and 26). Other scripted flight can still need its own exception.
 
 The detail pass uses a 256-byte table to protect ink, white, reds and brown.
-It adjusts the left half of diagonal steps and staggers repeated dark/light
-boundaries while preserving checkerboards. Its right half retains the original color for
+It recognizes one- and two-pixel steps in both directions and adjusts the
+left half of each boundary pixel. It staggers repeated dark/light edges
+while preserving checkerboards. The right half retains the original color for
 restoration before overlay fills. Once the overlay is drawn, the interpreter
 checks the new surface colors and reapplies detail without restarting the fade.
-The cel filter skips split sprites, single-pixel runs and add.to.pic.
+The cel filter follows both increasing and decreasing leading insets. It
+skips split sprites, single-pixel runs and add.to.pic.
 The priority and control planes retain AGI coordinates.
 
 ### Native graphics tests
@@ -291,7 +304,7 @@ reapplication, and the replay checks every logical pixel.
   and sprite writes recur every VSYNC while palette pulses run every eighth.
   The tables
   for grading and lighting live in bank 15. Bank 14 holds the raster pass,
-  edge table, glyphs, patterns and row buffers. Bank 9 ranks actors with up to 20 priority
+  material scan, edge table, glyphs, patterns and row buffers. Bank 9 ranks actors with up to 20 priority
   reads per frame. The ID lookup tests at most five candidates.
 * A changed grade writes up to 416 palette bytes including managed copies.
   A 192-byte light table drives the reveal from black to full brightness
@@ -300,8 +313,8 @@ reapplication, and the replay checks every logical pixel.
   Two 160-byte line buffers preserve the previous row for both slopes. Every four rows the
   pass lets pending IRQs run if the caller allowed interrupts. An overlay
   takes two passes. On the sparse picture 7 workload, skipping edge checks
-  inside flat runs cut setup from 1,444,677 to about 1,027,000 sim65 cycles.
-  With mock ports, the KQ1 and KQ3 replay setups take about 1.29 and 1.42
+  inside flat runs cut setup from 1,444,677 to about 1,000,000 sim65 cycles.
+  With mock ports, the KQ1 and KQ3 replay setups take about 1.27 and 1.41
   million cycles in Enhanced+. Their peak frame calls during the first 16
   frames cost about 8,100 and 6,500 cycles respectively.
 * Packed sprites expand from 147 bytes to 512 bytes at $CE00–$CFFF.
@@ -310,7 +323,12 @@ reapplication, and the replay checks every logical pixel.
   written per VSYNC. A pulse writes four palette bytes every eight frames.
   Water, fire and foliage alternate two poses
   and scan up to 160 pixels every eight rows
-  on entry or after overlays. Color detection is approximate.
+  on entry or after overlays. A candidate adds one packed terrain read
+  when confirmation is required. The scan stops after two anchors and
+  adds no per-frame material reads. Color detection is approximate.
+* The linked build leaves 1,533 bytes in bank 14 and 94 bytes in bank 15.
+  Resident BSS ends at $4FFD, two bytes below the $5000 limit. Keep
+  further rendering work in banked memory.
 * The sprite upload loop checks a two-byte immediate flag and branch per
   visible logical pixel. This adds five cycles on the ordinary path.
   The frame handler skips idle scenes. It does no disk reads or C calls.

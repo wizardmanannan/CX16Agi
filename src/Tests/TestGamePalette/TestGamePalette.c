@@ -47,6 +47,10 @@ static void checkBoundary(const unsigned* palette, byte a, byte b)
 {
     int original = brightness(ega[a]) - brightness(ega[b]);
     int graded = brightness(palette[a]) - brightness(palette[b]);
+    if ((original >= 40 && graded*5 < original*3) ||
+        (original <= -40 && graded*5 > original*3))
+        fprintf(stderr, "contrast %x/%x (%03x/%03x) %d vs %d\n",
+                a, b, palette[a], palette[b], graded, original);
     if (original >= 40) assert(graded * 5 >= original * 3);
     if (original <= -40) assert(graded * 5 <= original * 3);
 }
@@ -124,7 +128,7 @@ static void checkUploads(void)
     assert(bFGetPalette(16 + 0xF3, &result) == 8 && result == AlreadyAllocated);
     assert(bFGetPalette(0, &result) == 0 && result == AlreadyAllocated);
     assert(bFGetPalette(13, &result) == 0 && result == FailToAllocate);
-    assert(writes == 32 + 11*32 + 4);
+    assert(writes == 64 + 11*32 + 4);
     assert(vram[6*16+3] == 0 && vram[6*16+1] == 0x126);
     assert(vram[8*16+2] == vram[3]);
     writes = 0;
@@ -203,7 +207,7 @@ static void checkAutomatic(void)
     memset(bitmap, 0x33, sizeof bitmap);
     memset(bitmap, 0x99, 160 * 48);
     bFAfterOverlay();
-    assert(vram[2] == base[2] && vram[3] == base[3] + 1);
+    assert(vram[2] == base[2] && vram[3] == base[3]);
     /* Same histogram, cyan above the horizon only. Don't turn sky into sea. */
     bFBeforeOverlay();
     memset(bitmap, 0x33, sizeof bitmap);
@@ -220,6 +224,7 @@ static void checkAutomatic(void)
     ground = 0x33;
     bFAfterOverlay();
     for (i = 0; i < 32; ++i) bFFrame();
+    assert(vram[3] == base[3] + 1);
     assert(attrs[14] == 8 && attrs[8] == 0x76);
     ground = 0x44;
     memset(bitmap, 0, sizeof bitmap);
@@ -623,8 +628,16 @@ static void compareGames(void)
             c = fill[index];
             memset(bitmap, c*17, sizeof bitmap);
             memset(bitmap, 0x88, 160*48);
+            ground = c == 3 ? 0x33 : 0x44;
             capture(81);
             assert(!memcmp(colors[1], gamePaletteForId(games[i]), sizeof ega));
+            if (index==0 && !strcmp(games[i],"SQ2")) assert(colors[2][10]==0x8F3);
+            if (index==6 && !strcmp(games[i],"SQ1")) assert(colors[2][9]==0x58F);
+            if (index==4 && !strcmp(games[i],"LSL1")) assert(colors[2][13]==0xF6E);
+            if (index==4 && !strcmp(games[i],"KQ4")) {
+                checkBoundary(colors[2], 12, 11);
+                assert(colors[2][5]==0x92A);
+            }
             if (!c) c = 8;
             assert(colors[2][c] == colors[1][c] + delta[index]);
             assert(!colors[2][0] && colors[2][15] == 0xFFF);
@@ -738,6 +751,76 @@ static int compareDump(const char* gameId, const char* picture, const char* path
     return 0;
 }
 
+static void checkMaterials(void)
+{
+    byte i, failures = 0;
+    PaletteGetResult result;
+    const unsigned* base = gamePaletteForId("SQ2");
+    bFInitPaletteManager();
+    bFSetGamePalette("SQ2");
+    bFMode(2);
+    memset(bitmap, 0x33, sizeof bitmap);
+    memset(bitmap, 0x99, 48*160);
+    ground = 0x44;
+    bFScene(81);
+    for (i=0; i<18; ++i) bFFrame();
+    if (vram[3] != base[3]) { puts("cyan wall graded as water"); ++failures; }
+    bFBeforeOverlay();
+    memset(bitmap, 0, sizeof bitmap);
+    /* Cyan points on the classifier grid, but only one real water strip. */
+    {
+        unsigned p;
+        for (p=48*160; p<sizeof bitmap; p+=8) bitmap[p]=0x33;
+    }
+    memset(bitmap+120*160+40, 0x33, 24);
+    ground = 0x33;
+    bFAfterOverlay();
+    if (vram[3]!=base[3]) { puts("one water strip tinted whole room"); ++failures; }
+    bFFrame();
+    assert(attrs[14] && attrs[8]==0x76);
+    bFBeforeOverlay();
+    ground = 0x44;
+    memset(bitmap, 0, sizeof bitmap);
+    memset(bitmap+80*160, 0x66, 88*160);
+    memset(bitmap+128*160, 0x77, 40*160);
+    memset(bitmap+32, 0x22, 6);
+    memset(bitmap+38, 0x33, 6);
+    memset(bitmap+192, 0x22, 4);
+    memset(bitmap+196, 0x33, 8);
+    memset(bitmap+352, 0x22, 6);
+    memset(bitmap+358, 0x33, 6);
+    /* Fire requires a hot core. A longer red sign alone stays still. */
+    memset(bitmap+64*160+12, 0x44, 12);
+    memset(bitmap+64*160+90, 0x44, 6);
+    bitmap[64*160+96] = 0xEE;
+    bFAfterOverlay();
+    for (i=0; i<64; ++i) bFFrame();
+    if (bitmap[196]!=0x23 || bitmap[358]!=0x23) { puts("two-pixel slopes lost"); ++failures; }
+    if (edgeMask(0x0305)!=0x0F || edgeMask(0x0304)!=0x0F ||
+        edgeMask(0x0001)!=0xFF) { puts("inward silhouette steps lost"); ++failures; }
+    if (!attrs[14] || attrs[10]<180 || attrs[10]>184 || attrs[8]!=0x74) {
+        puts("missing local flame"); ++failures;
+    }
+    viewtab[2] = 6;
+    bFFrame();
+    if (attrs[0]!=0x7E) { puts("near six-pixel actor shadow too small"); ++failures; }
+    viewtab[2] = 8;
+    bFBeforeOverlay();
+    memset(bitmap, 0x22, sizeof bitmap);
+    memset(bitmap, 0x99, 48*160);
+    bFAfterOverlay();
+    if (vram[10]!=base[10]+15) { puts("missing SQ2 canopy accent"); ++failures; }
+    for (i=1; i<=12; ++i) assert(bFGetPalette(i, &result)==i+3);
+    assert(bFGetPalette(0, &result)==0 && result==AlreadyAllocated);
+    bFScene(81);
+    bFFrame();
+    if (memcmp(vram, base, sizeof ega)) { puts("shared actor recolored"); ++failures; }
+    bFInitPaletteManager();
+    bFMode(0);
+    memset(bitmap, 0, sizeof bitmap);
+    assert(!failures);
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 4) return compareDump(argv[1], argv[2], argv[3], 0);
@@ -748,6 +831,7 @@ int main(int argc, char** argv)
     checkGrades();
     checkReadability();
     checkUploads();
+    checkMaterials();
     checkScenes();
     checkAutomatic();
     checkCoastAndMine();
