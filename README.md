@@ -163,7 +163,10 @@ picture holds both the palette offset and the animation number.
 [sceneStyles.s](src/sceneStyles.s) pairs 32 KQ3 picture numbers with RGB444
 palettes and effects. The opening uses pictures 45–47. Try the hall (7),
 kitchen (6), steps (9), beach (20), mountain (55) and storm (70).
-A picture change can occur without a room change.
+A picture change can occur without a room change. Coastal KQ2 pictures
+1, 8, 15, 22, 29, 36 and 43 and the Gold Rush! mine (193) also have
+authored treatments. Settled Enhanced+ pictures blend their RGB444 palettes
+in quarters over 12 VSYNCs. Magic and star reveals start from black.
 
 For other pictures in all 14 supported games, [sceneAnalyse.s](src/sceneAnalyse.s)
 samples 160 background pixels. A dark/light pair must cover a majority of
@@ -171,21 +174,24 @@ samples, including at least 24 of its primary color. Near-solid images keep
 the original game grade. [sceneGrade.s](src/sceneGrade.s) adjusts three background colors
 by one RGB444 step each for foliage, water, sand, stone, twilight,
 violet shadows or dark metal. These are color heuristics. A large cyan wall
-can resemble water. Hand-tuned pictures take precedence. Unsupported IDs
-keep EGA. No additional files are needed on the SD card.
+can resemble water, so ocean grading also requires 20 cyan samples
+in the bottom two rows. Automatic ripples require AGI water at the anchor.
+Hand-tuned pictures take precedence. Unsupported IDs keep EGA. No additional files are needed on the SD card.
 
-Managed sprites and text keep their game palette. Sprites that share
-palette zero still follow the background. Animated highlights use entries
-4 and 5 of the dialogue palette, separate from ink, paper and borders.
-When particles leave both sprite slots free, the renderer can show the
-player shadow and the two nearest eligible actors among the next five views.
+Managed sprites keep their game colors during lighting changes, including
+sprites with transparent index zero. If all twelve slots are occupied,
+a new transparent-zero sprite falls back to the background palette.
+Animated highlights use entries 4 and 5 of the dialogue palette, separate from ink, paper and borders.
+Each free particle slot can show another shadow. After the player, the
+renderer selects up to two nearest eligible actors from all 19 other views.
 A single priority byte at each foot position excludes control lines and
 foreground occlusion. Actors narrower than eight logical pixels or above
-row 100 use the smaller shadow.
+row 100 use an eight-pixel shadow. Wider actors use 12 pixels from row
+100 and 16 from row 124.
 The player's water flag, water-only views and fixed priority 15 suppress
 shadows. The game-specific checks also follow the player's current view
-during KQ1 bird and witch rides (89 and 91) and KQ3 fly and eagle spells
-(25 and 26). Other scripted flight can still need its own exception.
+during KQ1 bird and witch rides (89 and 91), KQ2 swimming and carpet
+views (97, 98 and 104) and KQ3 fly and eagle spells (25 and 26). Other scripted flight can still need its own exception.
 
 The detail pass uses a 256-byte table to protect ink, white, reds and brown.
 It adjusts the left half of diagonal steps and staggers repeated dark/light
@@ -195,7 +201,7 @@ checks the new surface colors and reapplies detail without restarting the fade.
 The cel filter skips split sprites, single-pixel runs and add.to.pic.
 The priority and control planes retain AGI coordinates.
 
-### Testing and cost
+### Native graphics tests
 
 Run `make palette-test` with cc65 and sim65 installed. Set `CC65_HOME` to
 the SDK root if needed. The C suite runs the assembled routines against
@@ -245,22 +251,60 @@ obj/palette-test/Replay sim65 obj/palette-test/TestGamePalette KQ1 12 docs/image
 sim65 obj/palette-test/TestGamePalette KQ3 45 dump.bin > obj/palette-test/kq3.ppm
 ```
 
-* Network and disk traffic during scene selection are zero. The tables
+### Live X16 comparisons
+
+The optional Linux test uses a local CX16Agi tool-assistance checkout
+(`X16_PROJECT`), a tool cache with the R49 ROM archive and BLAKE3
+(`X16_TOOLS`), and your own unpacked DOS games in
+`Kings-Quest-1` and `Kings-Quest-3` under `GAMES`. Export those variables
+and `CC65_HOME` before running these commands. Provisioning needs curl,
+b3sum, tar, unzip, patch, CMake, Ninja, SDL2 and the emulator build dependencies.
+
+```sh
+make palette-live-tools
+make -j2 palette-live COMPARE=1
+```
+
+The first command checks the emulator source, TAS patch and ROM archive
+against their BLAKE3 pins. It builds a profiling emulator under
+`obj/palette-test/x16` with the obsolete PCM loop snapshot byte reserved.
+The second command runs the linked interpreter with temporary copies of
+the games. It can also use a compatible `X16EMU` and `X16_ROM`.
+Use `palette-live-1` or `palette-live-3` to test just one game.
+Leave out `COMPARE=1` to skip saving `obj/palette-test/kq1.png` and
+`kq3.png`. Each PNG shows Classic, Enhanced and Enhanced+ from left to right.
+
+The tests send F11 through the keyboard, check wall, timber, face, tunic
+and outline pixels, and follow highlights, fades and dialogue across
+successive frames. The input timings and color samples target the moat and
+hall openings. Other game releases can require different timings.
+Reported VSYNC intervals count emulated CPU cycles. The profile totals
+cover the banked graphics routines over the entire script, including
+startup. The native suite separately checks overlay restoration and
+reapplication, and the replay checks every logical pixel.
+
+### Runtime cost
+
+* Scene selection issues no network or disk requests. At 8 MHz the
+  measured 134,395–134,405 cycles per VSYNC give about 16.8 ms.
+  The per-picture bitmap pass dominates setup. During play, actor reads
+  and sprite writes recur every VSYNC while palette pulses run every eighth.
+  The tables
   for grading and lighting live in bank 15. Bank 14 holds the raster pass,
-  edge table and row buffer. Bank 9 ranks actors with up to six priority
+  edge table, glyphs, patterns and row buffers. Bank 9 ranks actors with up to 20 priority
   reads per frame. The ID lookup tests at most five candidates.
 * A changed grade writes up to 416 palette bytes including managed copies.
   A 192-byte light table drives the reveal from black to full brightness
   over 12 VSYNCs, writing 32 bytes initially and 32 per tick.
 * Enhanced+ streams 26,880 bytes each way through VERA per detail pass.
-  A 160-byte row buffer replaces a second bitmap. Every four rows the
+  Two 160-byte line buffers preserve the previous row for both slopes. Every four rows the
   pass lets pending IRQs run if the caller allowed interrupts. An overlay
   takes two passes. On the sparse picture 7 workload, skipping edge checks
-  inside flat runs cut setup from 1,444,677 to about 995,000 sim65 cycles.
-  With mock ports, the KQ1 and KQ3 replay setups take about 1.24 and 1.37
+  inside flat runs cut setup from 1,444,677 to about 1,027,000 sim65 cycles.
+  With mock ports, the KQ1 and KQ3 replay setups take about 1.29 and 1.42
   million cycles in Enhanced+. Their peak frame calls during the first 16
-  frames cost about 7,200 and 6,600 cycles respectively.
-* Packed sprites expand from 129 bytes to 448 bytes at $CE00–$CFBF.
+  frames cost about 8,100 and 6,500 cycles respectively.
+* Packed sprites expand from 147 bytes to 512 bytes at $CE00–$CFFF.
   Effects occupy sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are
   written per VSYNC. A pulse writes four palette bytes every eight frames.
