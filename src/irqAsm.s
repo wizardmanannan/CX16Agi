@@ -252,7 +252,7 @@ jmp @defaultIqr
 @shakeCountLoad:
 lda #0
 beq @handleSound
-lda #4                  ; screenShake.s shares the shake command bank
+lda #4                  ; Scene/Effects/Shake.s shares the shake command bank
 sta RAM_BANK
 jsr handleScreenShake
 @handleSound:

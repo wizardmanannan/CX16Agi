@@ -163,7 +163,7 @@ eligible:
 @skip:
     lda #0
     rts
-.include "sceneGround.s"
+.include "Terrain.s"
 ; Y carries the game across the bank switch. Only ego uses these views.
 ; Return Z set for KQ1 bird/witch rides and KQ3 fly/eagle forms.
 checkFlight:

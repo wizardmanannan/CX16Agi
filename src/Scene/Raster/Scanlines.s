@@ -80,8 +80,8 @@ runDetail:
 .else
 runDetail = raster
 .endif
-.include "sceneEdge.s"
-.include "sceneDither.s"
+.include "Diagonals.s"
+.include "Dither.s"
 applyDetail: .byte 0
 irqMasked: .byte 0
 ; The anchor result has been consumed. Reuse cc65's caller-clobbered

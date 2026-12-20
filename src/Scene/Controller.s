@@ -119,24 +119,24 @@ refreshScene:
 @end:
     jmp restorePort
 
-.include "sceneDaventry.s"
-.include "sceneStyles.s"
-.include "scenePorts.s"
-.include "sceneText.s"
+.include "Rooms/Daventry.s"
+.include "Rooms/Overrides.s"
+.include "VERA/Ports.s"
+.include "VERA/Typography.s"
 .ifdef PALETTE_TEST
 .importzp ptr2
 .import _bitmap
 .endif
 left: .byte 0
-.include "sceneAnalyse.s"
-.include "sceneGrade.s"
-.include "sceneMotion.s"
-.include "sceneRamp.s"
-.include "sceneLight.s"
-.include "sceneDetail.s"
-.include "sceneSprites.s"
-.include "sceneAnchors.s"
-.include "sceneDepth.s"
-.include "sceneShadow.s"
-.include "sceneParticles.s"
-.include "spriteEdge.s"
+.include "Lighting/Analysis.s"
+.include "Lighting/Treatments.s"
+.include "Effects/Highlights.s"
+.include "Lighting/Interpolation.s"
+.include "Lighting/Frame.s"
+.include "Raster/Scanlines.s"
+.include "VERA/Patterns.s"
+.include "Effects/Anchors.s"
+.include "Actors/Selection.s"
+.include "Actors/Shadows.s"
+.include "Effects/Particles.s"
+.include "Actors/EdgeMask.s"

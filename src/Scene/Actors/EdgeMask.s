@@ -47,5 +47,5 @@ _edgeMask:
     rts
 comparison: .byte 0
 .ifdef PALETTE_TEST
-.include "spriteContour.s"
+.include "Contour.s"
 .endif

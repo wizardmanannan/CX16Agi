@@ -1,6 +1,6 @@
 PALETTE_TEST_DIR := obj/palette-test
 PALETTE_TEST_BIN := $(PALETTE_TEST_DIR)/TestGamePalette
-PALETTE_SOURCES := src/Tests/TestGamePalette
+PALETTE_SOURCES := src/Tests/Scene
 SIM65 := $(if $(CC65_HOME),$(CC65_HOME)/bin/)sim65
 
 .PHONY: palette-test
@@ -29,10 +29,10 @@ ifeq ($(REPLAY),1)
 	$(PALETTE_TEST_DIR)/Replay $(SIM65) $< KQ3 45 docs/images/KingsQuestIIIIntroWith3dEffect.gif --check
 endif
 
-$(PALETTE_TEST_BIN): $(PALETTE_SOURCES)/TestGamePalette.c palette-test.mk src/paletteManager.h src/general.h src/keyboard.h $(PALETTE_SOURCES)/vera.s $(PALETTE_SOURCES)/ports.inc src/gameColours.s $(wildcard src/scene*.s) src/spriteEdge.s src/spriteContour.s src/x16.inc | $(PALETTE_TEST_DIR)
+$(PALETTE_TEST_BIN): $(PALETTE_SOURCES)/Suite.c $(PALETTE_SOURCES)/Targets.mk src/paletteManager.h src/general.h src/keyboard.h $(PALETTE_SOURCES)/vera.s $(PALETTE_SOURCES)/ports.inc $(wildcard src/Scene/*.s src/Scene/*/*.s) src/x16.inc | $(PALETTE_TEST_DIR)
 	$(CC) -t sim65c02 -O -c -o $@.o $<
 	$(CC) -t sim65c02 -c -o $@-vera.o $(PALETTE_SOURCES)/vera.s
-	$(CC) -t cx16 -c --asm-define PALETTE_TEST -o $@-palette.o src/gameColours.s
+	$(CC) -t cx16 -c --asm-define PALETTE_TEST -o $@-palette.o src/Scene/Palette.s
 	$(CC) -t sim65c02 -o $@ $@.o $@-vera.o $@-palette.o
 
 # Optional Linux host adapter for GIF recordings and PNG captures.

@@ -1,8 +1,8 @@
 .setcpu "65C02"
 .ifdef PALETTE_TEST
-.include "Tests/TestGamePalette/ports.inc"
+.include "../Tests/Scene/ports.inc"
 .else
-.include "x16.inc"
+.include "../x16.inc"
 .endif
 .importzp ptr1
 .import popax
@@ -428,4 +428,4 @@ colour:
     dey
     rts
 
-.include "scene.s"
+.include "Controller.s"

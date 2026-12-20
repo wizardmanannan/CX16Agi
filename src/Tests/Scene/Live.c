@@ -139,7 +139,7 @@ static int checkScene(int game)
     return 0;
 }
 
-/* Limit the profile to banked instructions linked from gameColours.o.
+/* Limit the profile to banked instructions linked from Palette.o.
  * Exclude unrelated routines sharing those banks and all host I/O. */
 static int profile(void)
 {
@@ -150,7 +150,7 @@ static int profile(void)
     unsigned lo[256] = {0}, hi[256] = {0}, bank, start, size, pc;
     int found = 0;
     while (fgets(line, sizeof line, map)) {
-        if (!strncmp(line, "gameColours.o:", 14)) {
+        if (!strncmp(line, "Palette.o:", sizeof "Palette.o:" - 1)) {
             found = 1;
             continue;
         }

@@ -221,7 +221,7 @@ override PROGRAM := $(PROGRAM).$(TARGETLIST)
 # Use of assembler files with names ending differently than .s is deprecated!
 SOURCES := $(wildcard $(SRCDIR)/*.c)
 SOURCES += $(wildcard $(SRCDIR)/*.C)
-SOURCES += $(SRCDIR)/main.s $(SRCDIR)/gameColours.s
+SOURCES += $(SRCDIR)/main.s $(SRCDIR)/Scene/Palette.s
 SOURCES += $(wildcard $(SRCDIR)/*.a65)
 
 # Add to SOURCES something like 'src/c64/me.c src/c64/too.s'.
@@ -296,7 +296,7 @@ vpath %.c $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
 $(TARGETOBJDIR)/%.o: %.c | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(CFLAGS) -o $@ $<
 
-vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR)
+vpath %.s $(SRCDIR)/$(TARGETLIST) $(SRCDIR) $(SRCDIR)/Scene
 
 $(TARGETOBJDIR)/%.o: %.s | $(TARGETOBJDIR)
 	$(CC) -t $(CC65TARGET) -c --create-dep $(@:.o=.d) $(ASFLAGS) -o $@ $<
@@ -348,3 +348,4 @@ love:
 ### in the same directory - their names have to end with ".mk"! ###
 ###################################################################
 -include *.mk
+include $(SRCDIR)/Tests/Scene/Targets.mk

@@ -140,7 +140,7 @@ as far apart in the X16 RGB grid as EGA's closest pair (red and brown).
 This spacing check cannot predict how a scene will look on a particular display.
 
 Unknown IDs and demos keep EGA. The ID
-table in [gameColours.s](src/gameColours.s) does not change which AGI
+table in [Palette.s](src/Scene/Palette.s) does not change which AGI
 versions the interpreter can run.
 
 ### Choosing a graphics mode
@@ -155,12 +155,12 @@ returns to Enhanced. Cached sprite edges change when the cel is uploaded again.
 | Enhanced | Per-game palette | Twelve-VSYNC reveal, revised punctuation, cursor and double-rule dialogue boxes |
 | Enhanced+ | Enhanced with 320 × 168 detail | Selective sprite edge smoothing, stippled contact shadow and picture-specific effects |
 
-In Enhanced+, [sceneDaventry.s](src/sceneDaventry.s) selects seven KQ1
+In Enhanced+, [Rooms/Daventry.s](src/Scene/Rooms/Daventry.s) selects seven KQ1
 palettes across 37 pictures. Try the moat (1), birches (3), lake (4), well (12),
 dragon cave (51), lamplit hall (54) and clouds (60). A single byte per
 picture holds both the palette offset and the animation number.
 
-[sceneStyles.s](src/sceneStyles.s) pairs 33 KQ3 picture numbers with RGB444
+[Rooms/Overrides.s](src/Scene/Rooms/Overrides.s) pairs 33 KQ3 picture numbers with RGB444
 palettes and effects. The opening uses pictures 45–47. Try the hall (7),
 kitchen (6), steps (9), beach (20), mountain (55) and storm (70).
 The mirror in KQ3 picture 74 glints when the script starts its clearing
@@ -172,10 +172,10 @@ A picture change can occur without a room change. Coastal KQ2 pictures
 authored treatments. Settled Enhanced+ pictures blend their RGB444 palettes
 in quarters over 12 VSYNCs. Magic and star reveals start from black.
 
-For other pictures in all 14 supported games, [sceneAnalyse.s](src/sceneAnalyse.s)
+For other pictures in all 14 supported games, [Lighting/Analysis.s](src/Scene/Lighting/Analysis.s)
 samples 160 background pixels. A dark/light pair must cover a majority of
 samples, including at least 24 of its primary color. Near-solid images keep
-the original game grade. [sceneGrade.s](src/sceneGrade.s) adjusts three background colors
+the original game grade. [Lighting/Treatments.s](src/Scene/Lighting/Treatments.s) adjusts three background colors
 by one RGB444 step each for foliage, water, sand, stone, twilight,
 violet shadows or dark metal. These are color heuristics. A large cyan wall
 can resemble water, so ocean grading also requires 20 cyan samples

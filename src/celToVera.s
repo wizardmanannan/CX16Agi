@@ -850,6 +850,6 @@ pla
 sta RAM_BANK
 rts
 
-.include "spriteContour.s"
+.include "Scene/Actors/Contour.s"
 
 .endif
