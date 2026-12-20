@@ -502,7 +502,7 @@ static void checkScenes(void)
     patterns[511] = 0;
     /* Sparse restore was 1,164,920 cycles, then 674,528 with bulk writes.
        Only the row with the reconstructed tip needs a VERA pass. */
-    assert(start < 40000UL);
+    assert(start < 17648UL); /* Previous single-row restore cost. */
     warm = vram[6];
     assert(warm != gamePaletteForId("KQ3")[6]);
     bFScene(9);
@@ -578,7 +578,7 @@ static void checkScenes(void)
     for (i = 0; i < 8; ++i) bFFrame();
     assert(attrs[8] == 0x7C);
     assert(attrs[10] != warm);
-    assert(plus < 910000UL); /* 998,426 before batching flat runs */
+    assert(plus < 427628UL); /* Half of 855,255 at 95faf78df4. */
     bFScene(70);
     for (i = 0; i < 16; ++i) bFFrame();
     assert(attrs[8] == 0x78);

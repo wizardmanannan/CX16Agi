@@ -314,7 +314,7 @@ reapplication, and the replay checks every logical pixel.
   The per-picture bitmap pass dominates setup. During play, actor reads
   and sprite writes recur every VSYNC while palette pulses run every eighth.
   Bank 15 holds the base palettes and light ramps. Bank 1 holds the raster pass,
-  material scan, accent table, edge table, glyphs, patterns and row buffers. Bank 9 ranks actors with up to 20 priority
+  material scan, accent table, edge table, glyphs, patterns and raster scratch space. Bank 9 ranks actors with up to 20 priority
   reads per frame. The ID lookup tests at most five candidates.
 * A changed grade writes up to 416 palette bytes including managed copies.
   A 192-byte light table drives the reveal from black to full brightness
@@ -324,36 +324,43 @@ reapplication, and the replay checks every logical pixel.
   KQ2 coast benchmark fell from 384 to 128 palette bytes and from
   83,216 to about 42,300 sim65 cycles including mock I/O. Overlays
   refresh the palette immediately, even during a hold.
-* Enhanced+ streams 26,880 bytes each way through VERA per detail pass.
-  Two 160-byte line buffers preserve the previous row for both slopes.
-  Five-pixel batches amortize loop control on flat runs. With interrupts
-  masked, the material scan uses ptr3 for the target and run length and
-  ptr4 for row and color mask. Rasterization reuses ptr1 and the low byte
-  of ptr3 within each row. These values expire before the IRQ window every
-  four rows. Picture decoding owns the Golden RAM work area during overlays.
+* Enhanced+ reads 167 × 160 bytes bottom-up through VERA DATA0. The top
+  row has no predecessor. DATA1 reads three bytes per eligible edge and
+  up to four more for longer slopes. It writes one byte per changed pixel
+  instead of 26,880 per pass. Flat runs use eight-pixel batches. There is
+  no disk or network I/O during this pass. CPU and VERA traffic depend on
+  edge density, so sparse setup savings do not predict whole-frame speed.
+  With interrupts masked, the material scan uses ptr3 for the target and
+  run length and ptr4 for row and color mask. Rasterization reuses ptr1
+  and ptr3 within each row. These values expire before the IRQ window
+  every four rows. Picture decoding owns the Golden RAM work area during overlays.
 * An active frame saves ptr1 once on the CPU stack (two bytes), then
   reuses it for palette math, actor addresses, shadow positions and
   particle timing in sequence. Idle frames skip the save. The 19-slot
   actor scan reads flags before calling the ground check. On KQ3 picture
-  20 with no water or other actors, setup fell from 982,195 to about
-  905,000 sim65 cycles and steady frame cost from 2,824 to about 2,170.
+  20 with no water or other actors, setup fell from 904,805 to about
+  428,000 sim65 cycles and steady frame cost from 2,824 to about 2,170.
 * Before an overlay, the renderer restores only rows marked since the last
   restore. Each marked row costs 160 VERA reads and 160 writes in batches
   of eight. A 256-byte table expands the low nibble into both halves.
   Regrading can leave an old half pixel visible, so marks accumulate until
   restoration. A replacement picture may cause harmless extra row restores.
   The composite still gets a full detail pass.
-* With sim65 mock ports, sparse picture 7 setup fell from 998,426 to about
-  855,000 cycles and restore from 1,164,920 to about 17,600. Dense scenes
-  can require all 168 rows. Enhanced+ KQ1 and KQ3 recording setups take
-  about 1.15 and 1.29 million cycles. Peak frame calls over the first 16
-  frames cost about 6,800 and 5,900 cycles respectively.
+  Four clean rows can be skipped with one seek between IRQ windows.
+* With sim65 mock ports, sparse picture 7 setup fell from 855,255 to
+  377,412 cycles and restore from 17,648 to 11,990. Dense scenes can
+  require all 167 eligible rows during restoration. Enhanced+ KQ1 and KQ3
+  recording setups fell from 1,146,190 and 1,289,085 cycles to 792,603
+  and 994,826. Peak frame calls over the first 16 frames cost about
+  6,800 and 5,900 cycles respectively.
 * Packed sprites expand from 159 bytes to 512 bytes at $CE00–$CFFF.
   The first scene needing effects uploads them once per palette manager
   initialization. Moving the detail pass together with its data retains
-  one bank round trip per bitmap. Bank 1 omits 664 bytes from disk
-  by placing row buffers, row flags and saved glyphs in SCENE_BSS, cleared
-  with the bank before loading. The linked payload is 5,818 bytes plus a two-byte load address.
+  one bank round trip per bitmap. Bank 1 reserves 203 bytes in
+  SCENE_BSS, cleared before loading. A five-byte edge window, one rule
+  and 21 bytes of dirty bits replace 488 bytes of line buffers and flags.
+  Saved glyphs still use 176 bytes. The linked payload shrank from 5,818
+  to 5,506 bytes plus a two-byte load address.
   Effects occupy sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are
   written per VSYNC. A pulse writes four palette bytes every eight frames.

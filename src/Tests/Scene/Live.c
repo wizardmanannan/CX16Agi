@@ -42,10 +42,10 @@ static void copyFile(const char *src, const char *name)
         perror(src);
         exit(1);
     }
-    /* 8 KiB minus two scanlines, dirty flags and saved ROM tiles.
+    /* 8 KiB minus the edge window, dirty bits and saved ROM tiles.
        Bank 1 also has a two-byte load address on disk. */
-    if (!strcmp(src, "agi.cx16.01") && info.st_size > 2 + 8192 - 2*160 - 168 - 11*16) {
-        fprintf(stderr, "Bank 1 file has %ld bytes, expected at most 7530\n", (long)info.st_size);
+    if (!strcmp(src, "agi.cx16.01") && info.st_size > 2 + 8192 - 6 - 21 - 11*16) {
+        fprintf(stderr, "Bank 1 file has %ld bytes, expected at most 7991\n", (long)info.st_size);
         exit(1);
     }
     char file[128];

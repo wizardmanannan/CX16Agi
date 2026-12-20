@@ -1,18 +1,18 @@
 ; Stagger a repeated boundary between broad dark/light runs. A one-pixel
 ; vertical stripe or isolated highlight keeps both physical pixels.
-.macro ditherFilter above, currentLine
 dither:
+    lda rule
     cmp #2
     bcc @keep
     cpx #2
     bcc @keep
     lda previous
-    cmp currentLine-2,x
+    cpx lastEnd
+    beq @keep
+    cmp above-2
     bne @keep
-    cmp above-2,x
-    bne @keep
-    lda original
-    cmp above+1,x
+    nextTap
+    cmp original
     bne @keep
     ; Four-row coverage masks. Material pairs share the AGI low nibble.
     lda rows
@@ -60,4 +60,3 @@ dither:
 @keep:
     lda #0
     rts
-.endmacro

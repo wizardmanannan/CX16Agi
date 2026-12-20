@@ -16,12 +16,6 @@
     sta VERA_data1
 .endif
 .endmacro
-.macro writePixel
-    storePixel
-    inx
-    cpx #160
-.endmacro
-
 ; Keep the low nibble as the original AGI pixel. Only the left half of
 ; a diagonal step changes. Restore byte pairs before AGI overlay fills.
 _bFBeforeOverlay:
@@ -80,8 +74,6 @@ runDetail:
 .else
 runDetail = raster
 .endif
-.include "Diagonals.s"
-.include "Dither.s"
 applyDetail: .byte 0
 irqMasked: .byte 0
 ; The anchor result has been consumed. Reuse cc65's caller-clobbered
@@ -95,14 +87,31 @@ restorePair:
     .byte (pair & 15) * 17
 .endrepeat
 rows: .byte 0
+rowBits: .byte 1,2,4,8,16,32,64,128
+lastEnd = ptr3+1
+; Row 1 is the bottom. Return byte index in Y and bit in A.
+rowBit:
+    lda rows
+    dec
+    pha
+    lsr
+    lsr
+    lsr
+    tay
+    pla
+    and #7
+    tax
+    lda rowBits,x
+    rts
 ; Regrading can retain an earlier half pixel. Accumulate until restored.
 .ifndef PALETTE_TEST
 .pushseg
 .segment "SCENE_BSS"       ; bInitBankedRamInit clears the bank before loading code
 .endif
-dirtyRows: .res 168
-lineA: .res 160
-lineB: .res 160
+dirtyRows: .res 21
+window: .res 5
+rule: .res 1
+.assert * - dirtyRows <= 488 / 2, error, "Raster scratch exceeded half the old row storage"
 .ifndef PALETTE_TEST
 .popseg
 .endif
@@ -145,15 +154,62 @@ raster:
     address $1680
     lda #168
     sta rows
+    lda applyDetail
+    beq @row
+    ; Start at the foot of the picture. The row above is still original.
+    lda #1
+    sta rows
+.ifdef PALETTE_TEST
+    lda #<(_bitmap+167*160)
+    sta ptr2
+    lda #>(_bitmap+167*160)
+    sta ptr2+1
+.else
+    address ($1680+167*160)
+.endif
 @row:
-    ldx rows
     lda applyDetail
     beq @restore
-    ldx #0
     jmp @apply
 @restore:
-    lda dirtyRows-1,x
-    bne @changed
+    ; Consume each group from the high bit down, clearing it as we go.
+    lda rows
+    dec
+    lsr
+    lsr
+    lsr
+    tax
+    ; Jump over a clean IRQ interval without seeking three extra times.
+    lda rows
+    and #3
+    bne @single
+    lda dirtyRows,x
+    bne @single
+    lda rows
+    sec
+    sbc #3
+    sta rows
+    clc
+.ifdef PALETTE_TEST
+    lda ptr2
+    adc #<640
+    sta ptr2
+    lda ptr2+1
+    adc #>640
+    sta ptr2+1
+.else
+    lda VERA_addr_low
+    adc #<640
+    tax
+    lda VERA_addr_high
+    adc #>640
+    tay
+    jsr @position
+.endif
+    jmp @nextRow
+@single:
+    asl dirtyRows,x
+    bcs @changed
     ; Skip both VERA streams without reading or writing clean pixels.
     clc
 .ifdef PALETTE_TEST
@@ -174,7 +230,6 @@ raster:
 .endif
     jmp @nextRow
 @changed:
-    stz dirtyRows-1,x
     ldx #20
 @undo:
     .repeat 8
@@ -187,23 +242,50 @@ raster:
     bne @undo
     jmp @nextRow
 @apply:
+.ifdef PALETTE_TEST
+    sec
+    lda ptr2
+    sbc #165
+    sta ptr4
+    lda ptr2+1
+    sbc #0
+    sta ptr4+1
+.endif
+    jsr detailLine
+    inc rows
     lda rows
-    lsr
-    bcs @odd
-    jsr evenLine
-    bra @nextRow
-@odd:
-    jsr oddLine
+    cmp #168
+    beq @finish              ; no predecessors on the top line
+.ifdef PALETTE_TEST
+    clc
+    lda ptr4
+    adc #5
+    sta ptr2
+    lda ptr4+1
+    adc #0
+    sta ptr2+1
+.else
+    sec
+    lda VERA_addr_low
+    sbc #<320
+    tax
+    lda VERA_addr_high
+    sbc #>320
+    sta VERA_addr_high
+    stx VERA_addr_low
+.endif
+    bra @irq
 @nextRow:
     dec rows
     beq @finish
+@irq:
     lda rows
     and #3
     bne @continue
     lda irqMasked
     bne @continue
-    ; Give pending sound/input IRQs a window every four rows. Both
-    ; channels advance one byte per pixel, so resume at the same address.
+    ; Give pending sound/input IRQs a window every four rows. DATA0
+    ; is the read cursor. DATA1 is repositioned for each detail write.
     lda VERA_addr_low
     pha
     lda VERA_addr_high
@@ -241,82 +323,141 @@ raster:
     sta VERA_addr_bank
     stz VERA_ctrl
     rts
-; Assemble two row directions to keep indexed loads and stores in the
-; pixel loop. The entire previous line stays intact for both slopes.
-.macro detailLine above, currentLine
-.scope
-@apply:
+; DATA0 scans each row. DATA1 reads neighbors and writes changed pixels.
+detailLine:
     stz previous
-@pixel:
-    ; Five pixels per batch keep both branches in relative range.
-    .repeat 5
-        readPixel
+    stz lastEnd
+    ldy #0
+@run:
+    .repeat 8
+.ifdef PALETTE_TEST
+        lda (ptr2),y
+.else
+        lda VERA_data0
+.endif
         cmp previous
         bne @boundary
-        sta currentLine,x
-        storePixel
-        inx
+        iny
     .endrepeat
 @resume:
-    cpx #156
-    bcc @pixel
-    cpx #160
+    cpy #153
+    bcc @run
+    cpy #160
     beq @done
 @tail:
-    readPixel
+.ifdef PALETTE_TEST
+    lda (ptr2),y
+.else
+    lda VERA_data0
+.endif
     cmp previous
     bne @boundary
-    sta currentLine,x
-    writePixel
+    iny
+    cpy #160
     bne @tail
 @done:
     rts
 @boundary:
-    ldy previous
-    beq @plain
-    cmp #0
-    beq @plain
-    ldy rows
-    cpy #168
-    beq @plain
     sta original
-    jsr edgeDecision
-    beq @reload
-    lda original
-    bra @extend
-@reload:
-    lda original
-    bra @plain
-@extend:
-    ; Extend the previous color by a physical half pixel.
-    sta currentLine,x
-    ldy rows
-    sta dirtyRows-1,y       ; @boundary excluded zero
-    tay
+    beq @plain
     lda previous
+    beq @plain
     and #$F0
-    sta previous
-    tya
+    sta pairIndex
+    lda original
     and #15
-    ora previous
-    sty previous
-    bra @out
+    ora pairIndex
+    tax
+    lda edgeRules,x
+    beq @plain
+    cpy #159
+    beq @plain
+    stx pairIndex
+    phy
+    jsr edgeDecision
+    beq @next
+.ifdef PALETTE_TEST
+    ply
+    phy
+    lda pairIndex
+    sta (ptr2),y
+.else
+    ; DATA0 already points one byte past the candidate.
+    lda VERA_addr_low
+    sec
+    sbc #1
+    tax
+    lda VERA_addr_high
+    sbc #0
+    inc VERA_ctrl
+    sta VERA_addr_high
+    stx VERA_addr_low
+    stz VERA_ctrl
+    lda pairIndex
+    sta VERA_data1
+.endif
+    jsr rowBit
+    ora dirtyRows,y
+    sta dirtyRows,y
+@next:
+    ply
 @plain:
-    sta currentLine,x
+    lda original
     sta previous
-@out:
-    storePixel
-    inx
+    iny
+    sty lastEnd
     jmp @resume
 
-    edgeFilter above, currentLine
-    ditherFilter above, currentLine
-.endscope
+; The common path needs only x-2, x-1 and x. DATA1 then points
+; at the first right neighbor. Long rightward slopes seek back once.
+.macro seekAbove offset
+.ifdef PALETTE_TEST
+    txa
+    clc
+    adc #(5+offset)
+    tay
+.else
+    lda VERA_addr_low
+    sec
+    sbc #(161-offset)
+    tay
+    lda VERA_addr_high
+    sbc #0
+    inc VERA_ctrl
+    sta VERA_addr_high
+    sty VERA_addr_low
+    stz VERA_ctrl
+.endif
 .endmacro
-evenLine:
-    detailLine lineB, lineA
-oddLine:
-    detailLine lineA, lineB
+.macro nextTap
+.ifdef PALETTE_TEST
+    lda (ptr4),y
+    iny
+.else
+    lda VERA_data1
+.endif
+.endmacro
+above = window+5
+farLeft:
+    seekAbove -5
+    .repeat 3, i
+        nextTap
+        sta window+i
+    .endrepeat
+    rts
+
+edgeDecision:
+    sta rule
+    tya
+    tax
+    seekAbove -2
+    nextTap
+    sta above-2
+    nextTap
+    sta above-1
+    nextTap
+.include "Diagonals.s"
+.include "Dither.s"
 .ifndef PALETTE_TEST
 .segment "BANKRAM0F"
 .endif
