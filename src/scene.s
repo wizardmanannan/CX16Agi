@@ -29,6 +29,7 @@ _bFNextMode:
 _bFMode:
     enterScene
     sta mode
+    stz blend
     jsr restoreBitmap
     jsr refreshScene
     plp
@@ -36,7 +37,20 @@ _bFMode:
 _bFScene:
     enterScene
     sta currentPic
-    stz hasDetail
+    stz blend
+    lda effect
+    beq :+
+    lda fade
+    bne :+
+    ; A settled Enhanced+ scene can supply the next transition's start.
+    ldy #31
+@save:
+    lda targetGrade,y
+    sta priorGrade,y
+    dey
+    bpl @save
+    inc blend
+:   stz hasDetail
     jsr refreshScene
     plp
     rts
@@ -67,13 +81,16 @@ refreshScene:
     inc automatic
 :   jsr analyse
     jsr panel
-    jsr typography
+    ldy mode
+    lda #2
+    jsr runDetail
     jsr hideSprites
     lda effect
     beq @reveal
     jsr setMaterial
     jsr findAnchors
-    jsr installSprites
+    lda #3
+    jsr runDetail
     inc hasDetail
     jsr detail
 @reveal:
@@ -85,7 +102,15 @@ refreshScene:
     lda active+1
     cmp #>ega
     beq @end
-:   lda #12
+:   lda effect
+    cmp #8                   ; special blue and dawn reveals start in black
+    beq @black
+    cmp #5
+    bne @start
+@black:
+    stz blend
+@start:
+    lda #12
     sta fade
     jsr light
 @end:

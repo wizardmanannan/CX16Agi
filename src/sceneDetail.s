@@ -83,11 +83,19 @@ runDetail = raster
 applyDetail: .byte 0
 irqMasked: .byte 0
 original: .byte 0
-above: .res 160
+lineA: .res 160
+lineB: .res 160
+pairIndex: .byte 0
 previous: .byte 0
 rows: .byte 0
 raster:
-    sta applyDetail
+    cmp #2
+    bcc :+
+    beq @type
+    jmp installSprites
+@type:
+    jmp typography
+:   sta applyDetail
     sty irqMasked
 .ifdef PALETTE_TEST
     lda #<_bitmap
@@ -125,50 +133,13 @@ raster:
     bne @undo
     jmp @nextRow
 @apply:
-    stz previous
-@pixel:
-    readPixel
-    cmp previous
-    bne @boundary
-    sta above,x
-    writePixel
-    bne @pixel
-    jmp @nextRow
-@boundary:
-    ldy previous
-    beq @plain
-    cmp #0
-    beq @plain
-    ldy rows
-    cpy #168
-    beq @plain
-    sta original
-    jsr edgeDecision
-    beq @reload
-    lda original
-    bra @extend
-@reload:
-    lda original
-    bra @plain
-@extend:
-    ; Extend the previous color by a physical half pixel.
-    sta above,x
-    tay
-    lda previous
-    and #$F0
-    sta previous
-    tya
-    and #15
-    ora previous
-    sty previous
-    bra @out
-@plain:
-    sta above,x
-    sta previous
-@out:
-    writePixel
-    beq @nextRow
-    jmp @pixel
+    lda rows
+    lsr
+    bcs @odd
+    jsr evenLine
+    bra @nextRow
+@odd:
+    jsr oddLine
 @nextRow:
     dec rows
     beq @finish
@@ -213,6 +184,64 @@ raster:
     sta VERA_addr_bank
     stz VERA_ctrl
     rts
+; Assemble two row directions to keep indexed loads and stores in the
+; pixel loop. The entire previous line stays intact for both slopes.
+.macro detailLine above, currentLine
+.scope
+@apply:
+    stz previous
+@pixel:
+    readPixel
+    cmp previous
+    bne @boundary
+    sta currentLine,x
+    writePixel
+    bne @pixel
+    rts
+@boundary:
+    ldy previous
+    beq @plain
+    cmp #0
+    beq @plain
+    ldy rows
+    cpy #168
+    beq @plain
+    sta original
+    jsr edgeDecision
+    beq @reload
+    lda original
+    bra @extend
+@reload:
+    lda original
+    bra @plain
+@extend:
+    ; Extend the previous color by a physical half pixel.
+    sta currentLine,x
+    tay
+    lda previous
+    and #$F0
+    sta previous
+    tya
+    and #15
+    ora previous
+    sty previous
+    bra @out
+@plain:
+    sta currentLine,x
+    sta previous
+@out:
+    writePixel
+    bne @pixel
+    rts
+
+    edgeFilter above, currentLine
+    ditherFilter above, currentLine
+.endscope
+.endmacro
+evenLine:
+    detailLine lineB, lineA
+oddLine:
+    detailLine lineA, lineB
 .ifndef PALETTE_TEST
 .segment "BANKRAM0F"
 .endif

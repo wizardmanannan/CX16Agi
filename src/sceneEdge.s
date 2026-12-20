@@ -11,6 +11,7 @@ edgeRules:
     .endif
 .endrepeat
 
+.macro edgeFilter above, currentLine
 edgeDecision:
     and #15
     sta pairIndex
@@ -20,27 +21,46 @@ edgeDecision:
     tay
     lda edgeRules,y
     beq @done
-    ldy above,x
-    cpy previous
-    bne dither
     cpx #159
     beq @keep
+    ldy above,x
+    cpy previous
+    beq @left
+    cpy original
+    bne @keep
+    ldy above-1,x
+    cpy previous
+    beq dither
+    ; Rightward step. Require two pixels on both sides in the upper row.
+    cpy original
+    bne @keep
+    cpx #3
+    bcc @keep
+    lda above-2,x
+    cmp previous
+    bne @keep
+    cmp above-3,x
+    bne @keep
+    cmp currentLine-2,x
+    bne @keep
+    bra @extend
+@left:
     lda above+1,x
-    beq @extend
+    beq @tip
     cmp original
     bne @keep
-    ; Leave alternating checkerboards at their original density.
-    cpx #2
-    bcc @right
-    lda above-2,x
-    cmp original
-    bne @extend
     cpx #158
     bcs @keep
-@right:
-    lda above+2,x
+    cmp above+2,x
+    bne @keep
+    lda above-1,x
     cmp previous
-    beq @keep
+    bne @keep
+    bra @extend
+@tip:
+    ; Preserve the narrow two-tone step at the left frame edge.
+    cpx #1
+    bne @keep
 @extend:
     lda #1
 @done:
@@ -48,4 +68,4 @@ edgeDecision:
 @keep:
     lda #0
     rts
-pairIndex: .byte 0
+.endmacro

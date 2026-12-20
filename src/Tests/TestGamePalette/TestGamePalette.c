@@ -177,8 +177,8 @@ static unsigned long cycles(void)
 /* Small, deliberately irregular view records exercise the production offsets. */
 byte offsetOfFlags = 3, offsetOfXPos = 0, offsetOfYPos = 1, offsetOfXSize = 2;
 byte offsetOfPriority = 5, sizeOfViewTab = 7, offsetOfCurrentView = 6, water;
-byte viewtab[6*7] = {140,130,8,1,0,10};
-byte patterns[448];
+byte viewtab[20*32] = {140,130,8,1,0,10};
+byte patterns[512];
 byte ground = 0x44;
 
 static void checkAutomatic(void)
@@ -204,6 +204,24 @@ static void checkAutomatic(void)
     memset(bitmap, 0x99, 160 * 48);
     bFAfterOverlay();
     assert(vram[2] == base[2] && vram[3] == base[3] + 1);
+    /* Same histogram, cyan above the horizon only. Don't turn sky into sea. */
+    bFBeforeOverlay();
+    memset(bitmap, 0x33, sizeof bitmap);
+    memset(bitmap + 160*112, 0x99, 160*56);
+    bFAfterOverlay();
+    assert(!memcmp(vram, base, sizeof ega));
+    bFBeforeOverlay();
+    memset(bitmap, 0x33, sizeof bitmap);
+    memset(bitmap, 0x99, 160*48);
+    bFAfterOverlay();
+    for (i = 0; i < 32; ++i) bFFrame();
+    assert(!attrs[14] && !attrs[22]); /* cyan surface without water priority */
+    bFBeforeOverlay();
+    ground = 0x33;
+    bFAfterOverlay();
+    for (i = 0; i < 32; ++i) bFFrame();
+    assert(attrs[14] == 8 && attrs[8] == 0x76);
+    ground = 0x44;
     memset(bitmap, 0, sizeof bitmap);
     bitmap[160] = 0x22;
     bitmap[161] = 0xAA;
@@ -216,6 +234,17 @@ static void checkAutomatic(void)
     bitmap[490] = bitmap[491] = 0xCC;
     memset(bitmap+480, 0x22, 3);
     memset(bitmap+483, 0x33, 5);
+    /* Reverse slope, a single bright inset, vertical pinstripes. */
+    memset(bitmap+352, 0x22, 3);
+    memset(bitmap+355, 0x33, 6);
+    memset(bitmap+512, 0x22, 4);
+    memset(bitmap+516, 0x33, 5);
+    memset(bitmap+365, 0x22, 6);
+    bitmap[370] = 0x33;
+    memset(bitmap+525, 0x22, 4);
+    bitmap[529] = 0x33;
+    for (i = 52; i < 60; ++i)
+        bitmap[320+i] = bitmap[480+i] = i & 1 ? 0xAA : 0x22;
     for (i = 0; i < 160; ++i) {
         bitmap[640+i] = i & 1 ? 0x22 : 0xAA;
         bitmap[800+i] = i & 1 ? 0xAA : 0x22;
@@ -223,6 +252,10 @@ static void checkAutomatic(void)
     bFScene(81);
     for (i = 0; i < 160; ++i)
         assert(bitmap[800+i] == (i & 1 ? 0xAA : 0x22));
+    assert(bitmap[516] == 0x23);
+    assert(bitmap[529] == 0x33);
+    for (i = 52; i < 60; ++i)
+        assert(bitmap[480+i] == (i & 1 ? 0xAA : 0x22));
     assert(bitmap[490] == 0xCC);
     assert(bitmap[483] == 0x33); /* straight ledge, not a one-pixel step */
     assert(bitmap[161] == 0xAA); /* single-pixel highlight */
@@ -279,12 +312,70 @@ static void checkAutomatic(void)
     viewtab[22] = 167;
     bFFrame();
     assert(attrs[12] == 116 && attrs[20] == 56);
-    memset(viewtab + 7, 0, 21);
+    memset(viewtab + 7, 0, sizeof viewtab - 7);
+    sizeOfViewTab = 32;
+    viewtab[19*32] = 75;
+    viewtab[19*32+1] = 109;
+    viewtab[19*32+2] = 8;
+    viewtab[19*32+3] = 1;
+    bFFrame();
+    assert(attrs[14] == 8 && attrs[12] == 145 && !attrs[22]);
+    assert(attrs[8] == 0x7E && attrs[15] == 16);
+    assert(patterns[448] == 0 && patterns[450] == 8 && patterns[511] == 0);
+    memset(viewtab+7, 0, sizeof viewtab-7);
+    sizeOfViewTab = 7;
+    assert(bFGetPalette(0, &result) == 5 && result == Allocated);
+    assert(bFGetPalette(0, &result) == 5 && result == AlreadyAllocated);
+    bFScene(1);
+    for (i = 0; i < 16; ++i) bFFrame();
+    assert(vram[1] != base[1] && !memcmp(vram+80, base, sizeof ega));
     bFMode(0);
     assert(!memcmp(vram, ega, sizeof ega));
     for (i = 0; i < 3; ++i) assert(!attrs[6+i*8]);
     for (j = 0; j < sizeof bitmap; ++j)
         assert((bitmap[j] & 15) == (bitmap[j] >> 4));
+}
+
+static void checkCoastAndMine(void)
+{
+    unsigned i, j, k;
+    memset(bitmap, 0x44, sizeof bitmap);
+    bFInitPaletteManager();
+    bFSetGamePalette("KQ2");
+    bFMode(2);
+    for (i = 1; i <= 43; i += 7) {
+        bFScene(i);
+        for (j = 0; j < 16; ++j) bFFrame();
+        assert(vram[1] == 0x127 && vram[3] == 0x0BC);
+        for (j = 1; j < 16; ++j)
+            for (k = 0; k < j; ++k) assert(separation(vram[j], vram[k]) >= 25);
+    }
+    for (i = 97; i <= 98; ++i) {
+        viewtab[6] = i;
+        bFFrame();
+        assert(!attrs[6]);
+    }
+    viewtab[6] = 104;
+    bFFrame();
+    assert(!attrs[6]);
+    viewtab[6] = 0;
+    bFFrame();
+    assert(attrs[6] == 8);
+    bFScene(2);
+    assert(vram[1] == 0x127 && vram[15] == 0xFFF);
+    for (i = 0; i < 12; ++i) {
+        bFFrame();
+        assert(vram[15] == 0xFFF && vram[0] == 0);
+        assert(vram[1] == 0x127 || vram[1] == 0x128);
+    }
+    assert(!memcmp(vram, gamePaletteForId("KQ2"), sizeof ega));
+    bFSetGamePalette("GR");
+    bFScene(193);
+    for (i = 0; i < 16; ++i) bFFrame();
+    assert(vram[6] == 0xC82 && vram[14] == 0xFE7);
+    for (j = 1; j < 16; ++j)
+        for (k = 0; k < j; ++k) assert(separation(vram[j], vram[k]) >= 25);
+    bFMode(0);
 }
 
 static void checkDaventry(void)
@@ -355,6 +446,8 @@ static void checkScenes(void)
     assert(edgeMask(0x0110) == 0x0F); /* opaque first run has no inset */
     assert(edgeMask(0x100F) == 0xFF); /* previous opaque row */
     assert(edgeMask(0x0403) == 0x0F);
+    assert(edgeMask(0x0503) == 0x0F); /* two-pixel diagonal step */
+    assert(edgeMask(0x0603) == 0xFF); /* abrupt silhouette change */
     assert(edgeMask(0x0303) == 0xFF);
     assert(edgeMask(0x0803) == 0xFF);
     assert(bitmap[162] == 0 && bitmap[26879] == 0xFF);
@@ -391,14 +484,36 @@ static void checkScenes(void)
     bFScene(20);
     for (i = 0; i < 18; ++i) bFFrame();
     assert(attrs[14] == 0 && attrs[22] == 0);
+    /* The dark moat reaches the last sampled row. */
+    memset(bitmap + 160*160 + 80, 0x11, 20);
+    ground = 0x33;
+    bFScene(20);
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(attrs[14] == 8 && attrs[12] == 196);
+    ground = 0x44;
+    bFScene(20);
+    for (i = 0; i < 18; ++i) bFFrame();
+    assert(!attrs[14]);
+    memset(bitmap + 160*160 + 80, 0, 20);
+    viewtab[7] = 44;
+    viewtab[8] = 122;
+    viewtab[9] = 8;
+    viewtab[10] = 1;
+    bFFrame();
+    assert(attrs[14] == 8 && attrs[12] == 158 && !attrs[22]);
     memset(bitmap + 120*160 + 40, 0x33, 24);
     bFScene(20);
     for (i = 0; i < 18; ++i) bFFrame();
     assert(attrs[14] == 8 && attrs[12] == 156);
     assert(attrs[8] == 0x76 && attrs[15] == 1);
+    assert(attrs[22] == 8 && attrs[20] == 158);
+    memset(viewtab+7, 0, 7);
     warm = vram[20];
     for (i = 0; i < 8; ++i) bFFrame();
     assert(attrs[8] == 0x7D && vram[20] != warm);
+    warm = attrs[10];
+    for (i = 0; i < 24; ++i) bFFrame();
+    assert(attrs[10] > warm && attrs[10] <= 84 && !attrs[22]);
     assert(vram[17] == 0x123 && vram[18] == 0xFEC && vram[19] == 0xA42);
     bFBeforeOverlay();
     memset(bitmap + 120*160 + 40, 0, 24);
@@ -635,6 +750,7 @@ int main(int argc, char** argv)
     checkUploads();
     checkScenes();
     checkAutomatic();
+    checkCoastAndMine();
     checkDaventry();
     compareGames();
     puts("Game palette tests passed");

@@ -65,6 +65,17 @@ findAnchors:
     beq @match
     cmp targetB-2,x
     beq @match
+    cpx #4
+    bne @break
+    cmp #1
+    beq @blue
+    cmp #9
+    bne @break
+@blue:
+    lda scanRow
+    cmp #144
+    bcs @match
+@break:
     stz runLength
     bra @next
 @match:
@@ -72,6 +83,17 @@ findAnchors:
     lda runLength
     cmp #6
     bne @next
+    cpx #4
+    bne @place
+    lda scanRow
+    cmp #144
+    bcs @verify
+    lda automatic
+    beq @place
+@verify:
+    jsr isWater
+    bne @advance
+@place:
     tya
     sec
     sbc #5
@@ -98,8 +120,50 @@ findAnchors:
     clc
     adc #8
     sta scanRow
-    cmp #160
+    cmp #168
     bcs @done
     jmp @line
 @done:
+    rts
+
+isWater:
+    ; The row is a multiple of eight, so y*80 = (y/8)*$280.
+    ; Dark or automatic water needs corroborating AGI control color 3.
+    lda scanRow
+    lsr
+    lsr
+    sta left
+    lsr
+    lsr
+    clc
+    adc left
+    adc #$96
+    sta VERA_addr_high
+    tya
+    sec
+    sbc #3
+    lsr
+    pha
+    lda scanRow
+    and #8
+    beq :+
+    pla
+    ora #$80
+    bra :++
+:   pla
+:
+    stz VERA_addr_bank
+    sta VERA_addr_low
+.ifdef PALETTE_TEST
+    lda _ground
+.else
+    lda VERA_data0
+.endif
+    bcs :+
+    lsr
+    lsr
+    lsr
+    lsr
+:   and #15
+    cmp #3
     rts

@@ -1,5 +1,6 @@
 ; Generic Enhanced+ scenes sample a 20 x 8 grid at picture load.
 histogram: .res 16
+upperCyan: .byte 0
 automatic: .byte 0
 targetGrade: .res 32
 analyse:
@@ -57,6 +58,13 @@ analyse:
     cpy #160
     bne @pixel
     ply
+    cpy #3
+    bne :+
+    lda histogram+3
+    clc
+    adc histogram+11
+    sta upperCyan
+:
 .ifdef PALETTE_TEST
     lda ptr2+1
 .else

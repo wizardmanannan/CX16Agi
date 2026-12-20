@@ -1,5 +1,8 @@
 ; The gap after the priority buffer and FX scratch ends at $D000.
 ; Slots 121..123 follow the 20*6 view slots and precede show.obj.
+.ifndef PALETTE_TEST
+.segment "BANKRAM0E"
+.endif
 patterns:
     ; Short and wide stippled contact shadows, 8x8 and 16x8.
     .byte 8,24
@@ -45,6 +48,10 @@ patterns:
     .byte 7,25
     .byte $40,0,$04,0,$04,$54,$40
 
+    ; A 12-pixel contact patch centered in one 16 x 8 hardware sprite.
+    .byte 16,48
+    .byte 0,0,$08,$08,$08,$08,0,0
+    .byte 0,$80,$80,$80,$80,$80,$80,0
 patternsEnd:
 .assert patternsEnd-patterns < 256, error, "packed sprites must fit X"
 
@@ -93,6 +100,9 @@ installSprites:
     cpx #(patternsEnd-patterns)
     bne @record
     rts
+.ifndef PALETTE_TEST
+.segment "BANKRAM0F"
+.endif
 .macro spriteByte
 .ifdef PALETTE_TEST
     jsr recordSprite

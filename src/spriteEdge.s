@@ -15,8 +15,11 @@ _edgeMask:
     lda #0
 :   inc
     sta comparison
-    cpx comparison
-    bne @square
+    txa
+    sec
+    sbc comparison
+    cmp #2                  ; accept one- and two-pixel inset steps
+    bcs @square
     lda #$0F
     rts
 @square:

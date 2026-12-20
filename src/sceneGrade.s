@@ -32,7 +32,18 @@ chooseAccent:
     rts
 @match:
     lda treatments+2,x
-    sta effect
+    cmp #4
+    bne :+
+    ; Require cyan across at least half the two lowest sample rows.
+    lda histogram+3
+    clc
+    adc histogram+11
+    sec
+    sbc upperCyan
+    cmp #20
+    bcc @next
+    lda #4
+:   sta effect
     lda #3
     sta changes
 @patch:

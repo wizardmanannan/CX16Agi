@@ -20,25 +20,38 @@ waterFlag = _water
 sampleActor = readActor
 .endif
 
-; Inspect ego, then at most five other views in table order. Each
-; record must fit within one of six slots in the first 256 bytes.
-nextActor: .byte 0
+; Preserve the interrupted program's zero-page pointer. A full view table
+; crosses multiple pages. Cache only the two best candidates per frame.
+savedPointer: .word 0
 remaining: .byte 0
 .macro field offset
-    lda nextActor
-    clc
-    adc offset
-    tay
-    lda _viewtab,y
+    ldy offset
+    lda (ptr1),y
 .endmacro
-nearActor: .byte 0
-farActor: .byte 0
+nearActor: .word 0
+farActor: .word 0
 nearY: .byte 0
 farY: .byte 0
 readActor:
+    ldx ptr1
+    stx savedPointer
+    ldx ptr1+1
+    stx savedPointer+1
+    ldx #<_viewtab
+    stx ptr1
+    ldx #>_viewtab
+    stx ptr1+1
+    jsr selectActor
+    pha
+    lda savedPointer
+    sta ptr1
+    lda savedPointer+1
+    sta ptr1+1
+    pla
+    rts
+selectActor:
     cmp #0
     bne @others
-    stz nextActor
     lda waterFlag
     bne @hidden
     jsr checkFlight
@@ -52,26 +65,24 @@ readActor:
 @others:
     cmp #8
     beq @rank
+    lda farY
+    beq @hidden
     lda farActor
+    ldx farActor+1
     bra @chosen
 @rank:
-    ; One bounded scan serves both free slots. Prefer the closest
-    ; baselines, retaining table order on ties.
-    stz nearActor
-    stz farActor
     stz nearY
     stz farY
-    lda _sizeOfViewTab
-    cmp #43
-    bcs @hidden
-    lda #5
+    lda #19                 ; VIEW_TABLE_SIZE minus ego
     sta remaining
 @next:
-    lda nextActor
+    lda ptr1
     clc
     adc _sizeOfViewTab
-    sta nextActor
-    jsr eligible
+    sta ptr1
+    bcc :+
+    inc ptr1+1
+:   jsr eligible
     cmp farY
     bcc @skip
     beq @skip
@@ -80,23 +91,32 @@ readActor:
     beq @second
     ldx nearActor
     stx farActor
+    ldx nearActor+1
+    stx farActor+1
     ldx nearY
     stx farY
     sta nearY
-    lda nextActor
-    sta nearActor
+    ldx ptr1
+    stx nearActor
+    ldx ptr1+1
+    stx nearActor+1
     bra @skip
 @second:
     sta farY
-    lda nextActor
-    sta farActor
+    ldx ptr1
+    stx farActor
+    ldx ptr1+1
+    stx farActor+1
 @skip:
     dec remaining
     bne @next
-    lda nearActor
-@chosen:
+    lda nearY
     beq @hidden
-    sta nextActor
+    lda nearActor
+    ldx nearActor+1
+@chosen:
+    sta ptr1
+    stx ptr1+1
 @return:
     field _offsetOfXSize
     tax
@@ -113,11 +133,11 @@ eligible:
     and #1                      ; DRAWN
     beq @skip
     iny
-    lda _viewtab,y
+    lda (ptr1),y
     and #1                      ; ONWATER
     bne @skip
     dey
-    lda _viewtab,y
+    lda (ptr1),y
     and #4                      ; FIXEDPRIORITY 15 bypasses ground checks
     beq @position
     field _offsetOfPriority
@@ -155,13 +175,23 @@ checkFlight:
     ldy _offsetOfCurrentView
     cmp #1
     bne @spell
-    lda _viewtab,y
+    lda (ptr1),y
     cmp #89
     beq @done
     cmp #91
     rts
 @spell:
-    lda _viewtab,y
+    cmp #2
+    bne @llewdor
+    lda (ptr1),y
+    cmp #97                     ; KQ2 swimmer, carpet and drowning
+    beq @done
+    cmp #98
+    beq @done
+    cmp #104
+    rts
+@llewdor:
+    lda (ptr1),y
     cmp #25
     beq @done
     cmp #26

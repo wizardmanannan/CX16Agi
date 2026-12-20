@@ -51,6 +51,10 @@ night: .word $000,$117,$183,$089,$A11,$819,$A61,$99C,$545,$56C,$6B6,$6CF,$F76,$D
 dawn:  .word $000,$227,$184,$189,$B12,$929,$A62,$CBB,$655,$78E,$9D5,$8EF,$F86,$F6D,$FE6,$FFF
 storm: .word $000,$117,$183,$089,$A11,$819,$A61,$9AB,$545,$47C,$7C6,$6DE,$E76,$D7E,$ED6,$FFF
 
+; Coastal shallows in Kolyma and warm lamplight in the final gold mine.
+coast: .word $000,$127,$194,$0BC,$B12,$A19,$A62,$BBA,$555,$49F,$6E6,$7FF,$F86,$F7E,$FE6,$FFF
+mine:  .word $000,$127,$182,$18A,$B21,$918,$C82,$BAB,$555,$67C,$9D4,$7DE,$F76,$F6C,$FE7,$FFF
+beaches: .byte 1,8,15,22,29,36,43
 flightGame: .byte 0
 selectGrade:
     stz flightGame
@@ -61,10 +65,47 @@ selectGrade:
     ldx #>ega
     rts
 :   cmp #2
-    bne @base
+    beq :+
+    jmp @base
+:
     lda #9 ; generic detail and contact shadow
     sta effect
     lda game
+    cmp #<kq2
+    bne @gold
+    ldx game+1
+    cpx #>kq2
+    bne @gold
+    lda #2
+    sta flightGame
+    lda currentPic
+    ldx #6
+:   cmp beaches,x
+    beq @coast
+    dex
+    bpl :-
+    jmp @base
+@coast:
+    lda #4
+    sta effect
+    lda #<coast
+    ldx #>coast
+    rts
+@gold:
+    cmp #<gr
+    bne @daventry
+    ldx game+1
+    cpx #>gr
+    bne @daventry
+    ldx currentPic
+    cpx #193
+    bne @base
+    lda #1
+    sta effect
+    lda #<mine
+    ldx #>mine
+    rts
+@daventry:
     cmp #<kq1
     bne @checkKQ3
     lda game+1

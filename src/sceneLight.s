@@ -39,7 +39,10 @@ light:
     ldy #0
     lda fade
     beq @full
-    lda #12
+    ldx blend
+    beq :+
+    jmp crossfade
+:   lda #12
     sec
     sbc fade
     asl

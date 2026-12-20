@@ -9,7 +9,13 @@ drawParticles:
     stz which
     lda phase
     jsr particle
-    inc which
+    lda materialSlot
+    beq :+
+    lda needed
+    cmp #1
+    bne :+
+    rts
+:   inc which
     lda phase
     clc
     adc #$68
@@ -44,8 +50,13 @@ particle:
     bcc @free
     cpx #5
     bcs @free
-    lda drift,y
-    ldy which
+    cpx #4
+    bne :+
+    ; Move only downstream. Reset during the hidden part of the cycle.
+    lda flow,y
+    bra :++
+:   lda drift,y
+:   ldy which
     clc
     adc anchorX,y
     spriteByte
@@ -106,6 +117,7 @@ rise: .byte 0
 which: .byte 0
 particleY: .byte 0
 time: .byte 0
+flow: .byte 0,0,0,1,2,3,4,4
 drift: .byte 0,1,3,4,4,3,1,0
 originX: .byte 0,108,96,83,132,46,101,65,118
 originY: .byte 0,93,107,60,145,51,42,55,97

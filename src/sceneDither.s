@@ -1,8 +1,18 @@
-; Stagger only repeated vertical runs of a dark/light pair.
+; Stagger a repeated boundary between broad dark/light runs. A one-pixel
+; vertical stripe or isolated highlight keeps both physical pixels.
+.macro ditherFilter above, currentLine
 dither:
     cmp #2
     bne @keep
-    cpy original
+    cpx #2
+    bcc @keep
+    lda previous
+    cmp currentLine-2,x
+    bne @keep
+    cmp above-2,x
+    bne @keep
+    lda original
+    cmp above+1,x
     bne @keep
     lda rows
     and #1
@@ -10,3 +20,4 @@ dither:
 @keep:
     lda #0
     rts
+.endmacro

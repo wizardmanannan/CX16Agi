@@ -184,11 +184,7 @@ _bFGetPalette:
 findSlot:
     sta owner
     stx owner+1
-    ora owner+1
-    bne @search
-    lda #1                  ; AlreadyAllocated, base palette
-    bra @base
-@search:
+    ; Transparent index zero also needs a stable palette during fades.
     ldx #0
 @loop:
     cpx used
@@ -206,7 +202,12 @@ findSlot:
 @new:
     cpx #24
     bcc @allocate
-    lda #2                  ; FailToAllocate
+    lda owner
+    ora owner+1
+    bne :+
+    lda #1                  ; Existing base colors if all twelve slots are busy
+    bra @base
+:   lda #2                  ; FailToAllocate
 @base:
     sta (ptr1)
     lda #0

@@ -1,5 +1,9 @@
 ; Redraw the two quote glyphs with distinct tails and replace the solid
 ; underscore cursor with a thin rule. Cache the actual ROM for Classic.
+.ifndef PALETTE_TEST
+.segment "BANKRAM0E"
+.endif
+typeMode: .byte 0
 typeSaved: .byte 0
 glyphs: .res 48
 fineType:
@@ -12,7 +16,8 @@ fineType:
 glyphLo: .byte $20,$70,$F0
 glyphHi: .byte $D2,$D2,$D5
 typography:
-    lda mode
+    sty typeMode
+    tya
     ora typeSaved
     beq @done
     ldx #0
@@ -40,7 +45,7 @@ typography:
     lda glyphLo,x
     sta VERA_addr_low
 @copy:
-    lda mode
+    lda typeMode
     beq @classic
     lda fineType,y
     bra @write
@@ -60,6 +65,9 @@ typography:
 @done:
     rts
 
+.ifndef PALETTE_TEST
+.segment "BANKRAM0F"
+.endif
 ; Textbox ink, paper, and rule. Slot 1 is reserved for message boxes.
 paper: .word $000,$FFF,$A00, $123,$FEC,$A42, $113,$EEF,$469
 panel:

@@ -10,6 +10,45 @@ rampLevels:
         .endif
     .endrepeat
 .endrepeat
+priorGrade: .res 32
+blend: .byte 0
+source: .byte 0
+; Four equal intervals. Average red, green and blue independently by
+; dropping the low bit of each XOR nibble before shifting. No carry leaks.
+crossfade:
+    lda priorGrade,y
+    ldx fade
+    cpx #10
+    bcs @write
+    sta source
+    lda targetGrade,y
+    jsr midpointColor
+    cpx #7
+    bcs @quarter
+    cpx #4
+    bcs @write
+    sta source
+    lda targetGrade,y
+@quarter:
+    jsr midpointColor
+@write:
+    emit
+    iny
+    cpy #32
+    bne crossfade
+    rts
+midpointColor:
+    pha
+    eor source
+    and #$EE
+    lsr
+    sta halfDifference
+    pla
+    and source
+    clc
+    adc halfDifference
+    rts
+halfDifference: .byte 0
 rampRow: .byte 0
 lead: .byte 0
 scale:

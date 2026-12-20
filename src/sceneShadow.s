@@ -1,6 +1,7 @@
 shadowSlot: .byte 0
 shadowX: .word 0
 size: .byte 0
+shadowPattern: .byte 0
 animate:
     stz shadowSlot
     lda automatic
@@ -17,7 +18,15 @@ animate:
 @shadow:
     ldy flightGame
     lda shadowSlot
-    jsr sampleActor
+    ; With one material sprite the last slot takes the nearest actor.
+    cmp #16
+    bne :+
+    ldx materialSlot
+    beq :+
+    ldx needed
+    beq :+
+    lda #8
+:   jsr sampleActor
     cpy #1
     bcc :+
     cpy #167
@@ -35,10 +44,17 @@ animate:
     sta shadowX
     bcc :+
     inc shadowX+1
-:   cpx #8
+:   lda #$70
+    sta shadowPattern
+    cpx #8
     bcc @small
     cpy #100
     bcc @small
+    lda #$7E
+    cpy #124
+    bcc :+
+    lda #$71
+:   sta shadowPattern
     ldx #8
     lda #$10
     bra @size
@@ -60,10 +76,7 @@ animate:
     clc
     adc #$C8
     sta VERA_addr_low
-    lda size
-    beq :+
-    lda #1
-:   ora #$70
+    lda shadowPattern
     spriteByte
     lda #6
     spriteByte
@@ -92,16 +105,30 @@ animate:
     lda #0
     spriteByte
 @advance:
+    lda shadowSlot
+    cmp #16
+    beq @done
     lda effect
     cmp #9
-    bne @particles
+    beq @next
+    lda materialSlot
+    beq @particles
+    lda needed
+    beq @next
+    jsr drawParticles
+    lda needed
+    cmp #1
+    bne @done
+    lda #16
+    bra @assign
+@next:
     lda shadowSlot
     clc
     adc #8
+@assign:
     sta shadowSlot
-    cmp #24
-    bcs :+
     jmp @shadow
-:   rts
+@done:
+    rts
 @particles:
     jmp drawParticles
