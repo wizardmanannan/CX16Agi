@@ -31,32 +31,84 @@ remaining: .byte 0
     tay
     lda _viewtab,y
 .endmacro
+nearActor: .byte 0
+farActor: .byte 0
+nearY: .byte 0
+farY: .byte 0
 readActor:
     cmp #0
-    bne @next
+    bne @others
     stz nextActor
-    lda _sizeOfViewTab
-    cmp #43
-    bcc :+
-    lda #0
-    bra @limit
-:   lda #5
-@limit:
-    sta remaining
     lda waterFlag
     bne @hidden
     jsr checkFlight
     beq @hidden
-    bra @inspect
-@next:
-    lda remaining
+    jsr eligible
     beq @hidden
-    dec remaining
+    jmp @return
+@hidden:
+    ldy #0
+    rts
+@others:
+    cmp #8
+    beq @rank
+    lda farActor
+    bra @chosen
+@rank:
+    ; One bounded scan serves both free slots. Prefer the closest
+    ; baselines, retaining table order on ties.
+    stz nearActor
+    stz farActor
+    stz nearY
+    stz farY
+    lda _sizeOfViewTab
+    cmp #43
+    bcs @hidden
+    lda #5
+    sta remaining
+@next:
     lda nextActor
     clc
     adc _sizeOfViewTab
     sta nextActor
-@inspect:
+    jsr eligible
+    cmp farY
+    bcc @skip
+    beq @skip
+    cmp nearY
+    bcc @second
+    beq @second
+    ldx nearActor
+    stx farActor
+    ldx nearY
+    stx farY
+    sta nearY
+    lda nextActor
+    sta nearActor
+    bra @skip
+@second:
+    sta farY
+    lda nextActor
+    sta farActor
+@skip:
+    dec remaining
+    bne @next
+    lda nearActor
+@chosen:
+    beq @hidden
+    sta nextActor
+@return:
+    field _offsetOfXSize
+    tax
+    field _offsetOfXPos
+    pha
+    field _offsetOfYPos
+    tay
+    pla
+    rts
+
+; Return baseline or zero. Only inspect terrain for drawn candidates.
+eligible:
     field _offsetOfFlags
     and #1                      ; DRAWN
     beq @skip
@@ -72,23 +124,26 @@ readActor:
     cmp #15
     beq @skip
 @position:
+    field _offsetOfYPos
+    beq @skip
+    cmp #167
+    bcs @skip
+    sta baseline
     field _offsetOfXSize
     beq @skip
-    tax
+    lsr
+    sta midpoint
     field _offsetOfXPos
+    clc
+    adc midpoint
+    bcs @skip
     cmp #160
     bcs @skip
-    pha
-    field _offsetOfYPos
-    tay
-    pla
-    rts
+    jmp groundAtFeet
 @skip:
-    lda nextActor
-    bne @next
-@hidden:
-    ldy #0
+    lda #0
     rts
+.include "sceneGround.s"
 ; Y carries the game across the bank switch. Only ego uses these views.
 ; Return Z set for KQ1 bird/witch rides and KQ3 fly/eagle forms.
 checkFlight:

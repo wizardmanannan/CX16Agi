@@ -27,6 +27,9 @@
     <None Include="src\sceneDither.s" />
     <None Include="src\sceneDepth.s" />
     <None Include="src\sceneDaventry.s" />
+    <None Include="src\sceneEdge.s" />
+    <None Include="src\sceneRamp.s" />
+    <None Include="src\sceneGround.s" />
     <None Include="src\sceneStyles.s" />
     <None Include="src\scenePorts.s" />
     <None Include="src\sceneText.s" />

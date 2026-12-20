@@ -35,13 +35,18 @@ animate:
     sta shadowX
     bcc :+
     inc shadowX+1
-:   ldx #4
-    lda #0
+:   cpx #8
+    bcc @small
     cpy #100
-    bcc :+
+    bcc @small
     ldx #8
     lda #$10
-:   sta size
+    bra @size
+@small:
+    ldx #4
+    lda #0
+@size:
+    sta size
     txa
     sta left
     lda shadowX

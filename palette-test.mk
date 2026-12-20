@@ -5,7 +5,7 @@ SIM65 := $(if $(CC65_HOME),$(CC65_HOME)/bin/)sim65
 
 .PHONY: palette-test
 palette-test: $(PALETTE_TEST_BIN)
-	$(SIM65) -c -x 150000000 $<
+	$(SIM65) -c -x 450000000 $<
 ifeq ($(REPLAY),1)
 	$(PALETTE_TEST_DIR)/Replay $(SIM65) $< KQ1 12 docs/images/KingsQuest1Montage.gif --check
 	$(PALETTE_TEST_DIR)/Replay $(SIM65) $< KQ3 45 docs/images/KingsQuestIIIIntroWith3dEffect.gif --check

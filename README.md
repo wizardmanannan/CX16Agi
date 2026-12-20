@@ -155,8 +155,8 @@ returns to Enhanced. Cached sprite edges change when the cel is uploaded again.
 | Enhanced | Per-game palette | Twelve-VSYNC reveal, revised quotes, cursor and dialogue colors |
 | Enhanced+ | Enhanced with 320 × 168 detail | Selective sprite edge smoothing, stippled contact shadow and picture-specific effects |
 
-In Enhanced+, [sceneDaventry.s](src/sceneDaventry.s) selects six KQ1
-palettes across 36 pictures. Try the castle moat (1), birches (3), lake (4),
+In Enhanced+, [sceneDaventry.s](src/sceneDaventry.s) selects seven KQ1
+palettes across 37 pictures. Try the moat (1), birches (3), lake (4), well (12),
 dragon cave (51), lamplit hall (54) and clouds (60). A single byte per
 picture holds both the palette offset and the animation number.
 
@@ -168,8 +168,8 @@ A picture change can occur without a room change.
 For other pictures in all 14 supported games, [sceneAnalyse.s](src/sceneAnalyse.s)
 samples 160 background pixels. A dark/light pair must cover a majority of
 samples, including at least 24 of its primary color. Near-solid images keep
-the original game grade. [sceneGrade.s](src/sceneGrade.s) shifts a single
-RGB444 channel by one step for foliage, water, sand, stone, twilight,
+the original game grade. [sceneGrade.s](src/sceneGrade.s) adjusts three background colors
+by one RGB444 step each for foliage, water, sand, stone, twilight,
 violet shadows or dark metal. These are color heuristics. A large cyan wall
 can resemble water. Hand-tuned pictures take precedence. Unsupported IDs
 keep EGA. No additional files are needed on the SD card.
@@ -178,14 +178,18 @@ Managed sprites and text keep their game palette. Sprites that share
 palette zero still follow the background. Animated highlights use entries
 4 and 5 of the dialogue palette, separate from ink, paper and borders.
 When particles leave both sprite slots free, the renderer can show the
-player shadow and two more shadows from the first five other view entries.
+player shadow and the two nearest eligible actors among the next five views.
+A single priority byte at each foot position excludes control lines and
+foreground occlusion. Actors narrower than eight logical pixels or above
+row 100 use the smaller shadow.
 The player's water flag, water-only views and fixed priority 15 suppress
 shadows. The game-specific checks also follow the player's current view
 during KQ1 bird and witch rides (89 and 91) and KQ3 fly and eagle spells
 (25 and 26). Other scripted flight can still need its own exception.
 
-The detail pass adjusts the left half of diagonal steps and staggers
-dark/light boundaries. Its right half retains the original color for
+The detail pass uses a 256-byte table to protect ink, white, reds and brown.
+It adjusts the left half of diagonal steps and staggers repeated dark/light
+boundaries while preserving checkerboards. Its right half retains the original color for
 restoration before overlay fills. Once the overlay is drawn, the interpreter
 checks the new surface colors and reapplies detail without restarting the fade.
 The cel filter skips split sprites, single-pixel runs and add.to.pic.
@@ -201,9 +205,10 @@ They do not predict hardware frame rates. Check the same room in each
 mode on an X16 or emulator to assess timing, layering and readability.
 
 On Linux with libgif development headers, `make palette-test REPLAY=1`
-also samples the first frames of the two repository recordings, maps them
-to nearest EGA colors and checks the three modes. These approximations use
-the generic KQ1 treatment and KQ3 picture 45 as test inputs. Picture IDs
+composites transparent frames, samples the central 360 × 192 viewport at
+frame 0 of KQ1 and frame 570 of KQ3, and rejects near-empty samples.
+It maps the results to nearest EGA colors and checks the three modes.
+These approximations use KQ1 picture 12 and KQ3 picture 45 as test inputs. Picture IDs
 are supplied by the test. The recordings contain no game state.
 
 For a side-by-side 960 × 168 PPM, run either command below after building
@@ -211,7 +216,9 @@ the replay test. The second accepts an X16 emulator video-only dump
 (`-dump V`) captured in Classic mode, with VRAM at offset zero. Use the
 game ID and picture number that match the dump. The tool reads the bitmap
 at $1680, checks each preserved logical pixel and reports simulated setup
-and frame cycles on stderr. The panels show Classic, Enhanced and Enhanced+
+and frame cycles on stderr, including the peak over the first 16 frames.
+Pass `--indexed` for three RGB444 palette lines followed by 168 rows of
+320 hex indices. The odd columns retain the original logical pixels. The panels show Classic, Enhanced and Enhanced+
 backgrounds. A dump replay excludes the hardware sprite and text layers.
 
 ```sh
@@ -220,14 +227,20 @@ sim65 obj/palette-test/TestGamePalette KQ3 45 dump.bin > obj/palette-test/kq3.pp
 ```
 
 * Network and disk traffic during scene selection are zero. The tables
-  live in bank 15. The ID lookup tests at most five candidates.
+  for grading and lighting live in bank 15. Bank 14 holds the raster pass,
+  edge table and row buffer. Bank 9 ranks actors with up to six priority
+  reads per frame. The ID lookup tests at most five candidates.
 * A changed grade writes up to 416 palette bytes including managed copies.
-  A reveal writes 32 bitmap palette bytes at each of four brightness levels.
+  A 192-byte light table drives the reveal from black to full brightness
+  over 12 VSYNCs, writing 32 bytes initially and 32 per tick.
 * Enhanced+ streams 26,880 bytes each way through VERA per detail pass.
   A 160-byte row buffer replaces a second bitmap. Every four rows the
   pass lets pending IRQs run if the caller allowed interrupts. An overlay
   takes two passes. On the sparse picture 7 workload, skipping edge checks
-  inside flat runs cut setup from 1,444,677 to about 994,000 sim65 cycles.
+  inside flat runs cut setup from 1,444,677 to about 995,000 sim65 cycles.
+  With mock ports, the KQ1 and KQ3 replay setups take about 1.23 and 1.37
+  million cycles in Enhanced+. Their peak frame calls during the first 16
+  frames cost about 7,100 and 6,500 cycles respectively.
 * Packed sprites expand from 129 bytes to 448 bytes at $CE00–$CFBF.
   Effects occupy sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are

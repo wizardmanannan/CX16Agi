@@ -56,14 +56,40 @@ _bFAfterOverlay:
     plp
     rts
 
+detail:
+    inc busy
+    lda hasDetail
+    ldy masked
+    jsr runDetail
+    stz busy
+    rts
+
+; Switch once per streamed bitmap. IRQs restore the bank on return.
+.ifndef PALETTE_TEST
+.segment "CODE"
+runDetail:
+    ldx #14
+    stx RAM_BANK
+    jsr raster
+    ldx #15
+    stx RAM_BANK
+    rts
+.segment "BANKRAM0E"
+.else
+runDetail = raster
+.endif
+.include "sceneEdge.s"
+.include "sceneDither.s"
+applyDetail: .byte 0
+irqMasked: .byte 0
 original: .byte 0
 above: .res 160
-left: .byte 0
+previous: .byte 0
 rows: .byte 0
-detail:
+raster:
+    sta applyDetail
+    sty irqMasked
 .ifdef PALETTE_TEST
-    .import _bitmap
-    .importzp ptr2
     lda #<_bitmap
     sta ptr2
     lda #>_bitmap
@@ -80,37 +106,36 @@ detail:
     address $1680
     stz VERA_ctrl
     address $1680
-    inc busy
     lda #168
     sta rows
 @row:
     ldx #0
-    lda hasDetail
+    lda applyDetail
     bne @apply
 @undo:
     readPixel
     and #15
-    sta left
+    sta previous
     asl
     asl
     asl
     asl
-    ora left
+    ora previous
     writePixel
     bne @undo
     jmp @nextRow
 @apply:
-    stz left
+    stz previous
 @pixel:
     readPixel
-    cmp left
+    cmp previous
     bne @boundary
     sta above,x
     writePixel
     bne @pixel
     jmp @nextRow
 @boundary:
-    ldy left
+    ldy previous
     beq @plain
     cmp #0
     beq @plain
@@ -118,19 +143,7 @@ detail:
     cpy #168
     beq @plain
     sta original
-    ldy above,x
-    cpy left
-    bne @ramp
-    ; A long overhang is a horizontal edge, not a diagonal.
-    cpx #159
-    beq @reload
-    cmp above+1,x
-    beq @extend
-    ldy above+1,x
-    beq @extend
-    bra @reload
-@ramp:
-    jsr dither
+    jsr edgeDecision
     beq @reload
     lda original
     bra @extend
@@ -138,20 +151,20 @@ detail:
     lda original
     bra @plain
 @extend:
-    ; Extend the upper-left color by a physical half pixel.
+    ; Extend the previous color by a physical half pixel.
     sta above,x
     tay
-    lda left
+    lda previous
     and #$F0
-    sta left
+    sta previous
     tya
     and #15
-    ora left
-    sty left
+    ora previous
+    sty previous
     bra @out
 @plain:
     sta above,x
-    sta left
+    sta previous
 @out:
     writePixel
     beq @nextRow
@@ -162,7 +175,7 @@ detail:
     lda rows
     and #3
     bne @continue
-    lda masked
+    lda irqMasked
     bne @continue
     ; Give pending sound/input IRQs a window every four rows. Both
     ; channels advance one byte per pixel, so resume at the same address.
@@ -190,7 +203,6 @@ detail:
 @continue:
     jmp @row
 @finish:
-    stz busy
     lda #1
     sta VERA_ctrl
     pla
@@ -201,3 +213,6 @@ detail:
     sta VERA_addr_bank
     stz VERA_ctrl
     rts
+.ifndef PALETTE_TEST
+.segment "BANKRAM0F"
+.endif

@@ -44,7 +44,6 @@ refreshScene:
     stz phase
     stz fade
     stz automatic
-    stz accent
     jsr selectGrade
     jsr applyGrade
     stz edgeEnabled
@@ -66,8 +65,8 @@ refreshScene:
     cmp game+1
     bne :+
     inc automatic
-    jsr analyse
-:   jsr panel
+:   jsr analyse
+    jsr panel
     jsr typography
     jsr hideSprites
     lda effect
@@ -96,11 +95,16 @@ refreshScene:
 .include "sceneStyles.s"
 .include "scenePorts.s"
 .include "sceneText.s"
+.ifdef PALETTE_TEST
+.importzp ptr2
+.import _bitmap
+.endif
+left: .byte 0
 .include "sceneAnalyse.s"
 .include "sceneGrade.s"
 .include "sceneMotion.s"
+.include "sceneRamp.s"
 .include "sceneLight.s"
-.include "sceneDither.s"
 .include "sceneDetail.s"
 .include "sceneSprites.s"
 .include "sceneAnchors.s"

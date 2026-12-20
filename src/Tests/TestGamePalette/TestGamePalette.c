@@ -148,6 +148,7 @@ byte offsetOfFlags = 3, offsetOfXPos = 0, offsetOfYPos = 1, offsetOfXSize = 2;
 byte offsetOfPriority = 5, sizeOfViewTab = 7, offsetOfCurrentView = 6, water;
 byte viewtab[6*7] = {140,130,8,1,0,10};
 byte patterns[448];
+byte ground = 0x44;
 
 static void checkAutomatic(void)
 {
@@ -161,10 +162,11 @@ static void checkAutomatic(void)
     base = gamePaletteForId("KQ1");
     memset(bitmap, 0x22, sizeof bitmap);
     memset(bitmap, 0x99, 160 * 48);
-    bFScene(12);
+    bFScene(81);
     for (i = 0; i < 18; ++i) bFFrame();
     assert(vram[2] == base[2] + 0x10);
     assert(vram[66] == base[2]);
+    assert(vram[10] != base[10] && vram[8] != base[8]);
     assert(attrs[14] == 8 && attrs[8] == 0x75);
     bFBeforeOverlay();
     memset(bitmap, 0x33, sizeof bitmap);
@@ -176,9 +178,21 @@ static void checkAutomatic(void)
     bitmap[161] = 0xAA;
     bitmap[162] = 0x22;
     memset(bitmap+320, 0x22, 8);
+    /* A red detail against green is a protected edge, even on a step. */
+    bitmap[330] = 0x22;
+    bitmap[331] = 0xCC;
+    bitmap[489] = 0x22;
+    bitmap[490] = bitmap[491] = 0xCC;
     memset(bitmap+480, 0x22, 3);
     memset(bitmap+483, 0x33, 5);
-    bFScene(12);
+    for (i = 0; i < 160; ++i) {
+        bitmap[640+i] = i & 1 ? 0x22 : 0xAA;
+        bitmap[800+i] = i & 1 ? 0xAA : 0x22;
+    }
+    bFScene(81);
+    for (i = 0; i < 160; ++i)
+        assert(bitmap[800+i] == (i & 1 ? 0xAA : 0x22));
+    assert(bitmap[490] == 0xCC);
     assert(bitmap[483] == 0x33); /* straight ledge, not a one-pixel step */
     assert(bitmap[161] == 0xAA); /* single-pixel highlight */
     for (i = 0; i < 18; ++i) bFFrame();
@@ -186,6 +200,21 @@ static void checkAutomatic(void)
     assert(attrs[14] == 0);
     assert(patterns[0] == 8 && patterns[31] == 0 && patterns[33] == 8);
     assert(patterns[416] == 0x40 && patterns[447] == 0);
+    viewtab[2] = 3;
+    bFFrame();
+    assert(attrs[6] == 8 && attrs[7] == 0);
+    viewtab[2] = 8;
+    ground = 0x34; /* At x=144 the high priority nibble is water. */
+    bFFrame();
+    assert(!attrs[6]);
+    viewtab[0] = 141;
+    bFFrame();
+    assert(attrs[6] == 8);
+    viewtab[0] = 140;
+    ground = 0xF4;
+    bFFrame();
+    assert(!attrs[6]);
+    ground = 0x44;
     water = 1;
     viewtab[14] = 40;
     viewtab[15] = 80;
@@ -210,7 +239,16 @@ static void checkAutomatic(void)
     bFFrame();
     assert(attrs[14] == 0);
     viewtab[6] = 0;
-    memset(viewtab + 14, 0, 7);
+    /* A foreground actor should win the two free slots over a distant one. */
+    viewtab[18] = 0;
+    viewtab[7] = 10; viewtab[8] = 20; viewtab[9] = 6; viewtab[10] = 1;
+    viewtab[21] = 60; viewtab[22] = 140; viewtab[23] = 8; viewtab[24] = 1;
+    bFFrame();
+    assert(attrs[12] == 176 && attrs[20] == 116);
+    viewtab[22] = 167;
+    bFFrame();
+    assert(attrs[12] == 116 && attrs[20] == 56);
+    memset(viewtab + 7, 0, 21);
     bFMode(0);
     assert(!memcmp(vram, ega, sizeof ega));
     for (i = 0; i < 3; ++i) assert(!attrs[6+i*8]);
@@ -222,9 +260,9 @@ static void checkDaventry(void)
 {
     static const byte scenes[][14] = {
         {1,2}, {3,14,24,30,34,38}, {4,5,7,8,17,18,20,23,26,32,33,42,43},
-        {50,51,66,67,68,69,74}, {54,55}, {56,57,60,61,64,80}, {81}
+        {50,51,66,67,68,69,74}, {54,55}, {56,57,60,61,64,80}, {12}, {81}
     };
-    static const unsigned blue[] = {0x137, 0x126, 0x138, 0x116, 0x227, 0x249, 0x126};
+    static const unsigned blue[] = {0x137, 0x126, 0x138, 0x116, 0x227, 0x249, 0x137, 0x126};
     byte i, n, pic, tick, a, b;
     bFInitPaletteManager();
     bFSetGamePalette("KQ1");
@@ -243,6 +281,7 @@ static void checkDaventry(void)
                     assert(separation(vram[a], vram[b]) >= 25);
             if (i == 1) assert(vram[3] == 0x098 && attrs[14] == 8 && attrs[8] == 0x75);
             if (i == 5) assert(vram[2] == 0x195 && !attrs[14]);
+            if (pic == 12) assert(vram[10] == 0x8D5 && vram[7] == 0xCCB);
             if (pic == 81) assert(vram[2] == 0x1A3);
         }
     }
@@ -268,7 +307,12 @@ static void checkScenes(void)
     bFScene(7);
     enhanced = cycles() - start;
     assert(vram[15] == 0);
-    for (i = 0; i < 12; ++i) bFFrame();
+    for (i = 0; i < 12; ++i) {
+        warm = vram[15];
+        bFFrame();
+        assert(vram[15] > warm);
+        assert(vram[0] == 0);
+    }
     assert(!memcmp(vram, gamePaletteForId("KQ3"), sizeof ega));
     bitmap[0] = bitmap[1] = bitmap[160] = 0x22;
     bitmap[161] = 0xAA;
@@ -309,7 +353,7 @@ static void checkScenes(void)
     bFScene(9);
     assert(vram[64+6] == gamePaletteForId("KQ3")[6]);
     for (i = 0; i < 8; ++i) bFFrame();
-    assert(vram[15] == 0x77F);
+    assert(vram[15] == 0x88F);
     for (i = 8; i < 16; ++i) bFFrame();
     assert(vram[6] != warm);
     /* A ripple needs actual water at its anchor, even in a coastal room. */
@@ -364,7 +408,7 @@ static void checkScenes(void)
     assert(vram[1] == 0x117);
     bFScene(46);
     for (i = 0; i < 8; ++i) bFFrame();
-    assert(vram[15] == 0xF77); /* red arrives before the other channels */
+    assert(vram[15] == 0xF88); /* red arrives before the other channels */
     for (i = 8; i < 16; ++i) bFFrame();
     assert(vram[1] == 0x227);
     bFScene(47);
@@ -379,7 +423,7 @@ static void checkScenes(void)
     /* Picture numbers are local to the game. SQ1 has no KQ3 sunrise. */
     bFScene(46);
     for (i = 0; i < 8; ++i) bFFrame();
-    assert(vram[15] == 0x777);
+    assert(vram[15] == 0x888);
     bFNextMode();
     assert(edgeMask(0x0403) == 0xFF);
     assert(attrs[6] == 0 && attrs[14] == 0 && attrs[22] == 0);
@@ -395,7 +439,7 @@ static void checkScenes(void)
  * X16 -dump V begins with VRAM. No files are created by the test. */
 static unsigned colors[3][16];
 static byte row[320*3];
-static unsigned long setup[3], frame[3];
+static unsigned long setup[3], frame[3], peak[3];
 
 static void capture(byte pic)
 {
@@ -406,7 +450,13 @@ static void capture(byte pic)
         if (!mode) bFScene(pic);
         else bFNextMode();
         setup[mode] = cycles() - start;
-        for (i = 0; i < 16; ++i) bFFrame();
+        peak[mode] = 0;
+        for (i = 0; i < 16; ++i) {
+            start = cycles();
+            bFFrame();
+            start = cycles() - start;
+            if (start > peak[mode]) peak[mode] = start;
+        }
         start = cycles();
         bFFrame();
         frame[mode] = cycles() - start;
@@ -418,25 +468,34 @@ static void capture(byte pic)
 static void compareGames(void)
 {
     static const byte fill[] = {2,3,6,7,1,5,0};
-    static const byte delta[] = {16,1,16,1,1,1,1};
-    unsigned i, j, index, c;
+    static const signed char delta[] = {16,1,16,1,1,1,-1};
+    unsigned i, j, index, c, k;
     for (i = 0; i < COUNT(games); ++i) {
         bFMode(0);
         bFSetGamePalette(games[i]);
-        index = i % COUNT(fill);
-        c = fill[index];
-        memset(bitmap, c*17, sizeof bitmap);
-        memset(bitmap, 0x88, 160*48);
-        capture(12);
-        assert(!memcmp(colors[1], gamePaletteForId(games[i]), sizeof ega));
-        if (!c) c = 8;
-        for (j = 0; j < 16; ++j)
-            assert(colors[2][j] == colors[1][j] + (j == c ? delta[index] : 0));
-        assert(frame[2] < 4000UL);
+        for (index = 0; index < COUNT(fill); ++index) {
+            c = fill[index];
+            memset(bitmap, c*17, sizeof bitmap);
+            memset(bitmap, 0x88, 160*48);
+            capture(81);
+            assert(!memcmp(colors[1], gamePaletteForId(games[i]), sizeof ega));
+            if (!c) c = 8;
+            assert(colors[2][c] == colors[1][c] + delta[index]);
+            assert(!colors[2][0] && colors[2][15] == 0xFFF);
+            c = 0;
+            for (j = 1; j < 15; ++j)
+                if (colors[2][j] != colors[1][j]) ++c;
+            assert(c >= 3);
+            assert(frame[2] < 4000UL && peak[2] < 9000UL);
+            for (j = 1; j < 16; ++j)
+                for (k = 0; k < j; ++k)
+                    assert(separation(colors[2][j], colors[2][k]) >= 25);
+            if (index+1 < COUNT(fill)) bFMode(0);
+        }
     }
 }
 
-static int compareDump(const char* gameId, const char* picture, const char* path, byte checkOnly)
+static int compareDump(const char* gameId, const char* picture, const char* path, byte outputMode)
 {
     unsigned x, y, m, n, offset, color;
     byte pair;
@@ -477,12 +536,31 @@ static int compareDump(const char* gameId, const char* picture, const char* path
     }
     fclose(f);
     for (m = 0; m < 3; ++m) {
-        fprintf(stderr, "mode %u setup %lu frame %lu cycles\n", m, setup[m], frame[m]);
+        fprintf(stderr, "mode %u setup %lu frame %lu peak %lu cycles\n", m, setup[m], frame[m], peak[m]);
         assert(colors[m][0] == 0 && colors[m][15] == 0xFFF);
         for (x = 1; x < 16; ++x)
             for (y = 0; y < x; ++y) assert(colors[m][x] != colors[m][y]);
     }
-    if (checkOnly) return 0;
+    if (outputMode == 1) return 0;
+    if (outputMode == 2) {
+        /* Text transport for viewers. The low nibble holds the original
+         * index so the three panels share one packed framebuffer. */
+        static const char hex[] = "0123456789ABCDEF";
+        for (m = 0; m < 3; ++m) {
+            for (x = 0; x < 16; ++x) printf("%03X", colors[m][x]);
+            putchar('\n');
+        }
+        for (n = 0; n < sizeof bitmap; n += 160) {
+            for (x = 0; x < 160; ++x) {
+                pair = bitmap[n+x];
+                row[2*x] = hex[pair >> 4];
+                row[2*x+1] = hex[pair & 15];
+            }
+            if (fwrite(row, 1, 320, stdout) != 320) return 1;
+            putchar('\n');
+        }
+        return 0;
+    }
     printf("P6\n960 168\n255\n");
     for (y = 0; y < 168; ++y) {
         for (m = 0; m < 3; ++m) {
@@ -504,6 +582,7 @@ int main(int argc, char** argv)
 {
     if (argc == 4) return compareDump(argv[1], argv[2], argv[3], 0);
     if (argc == 5 && !strcmp(argv[4], "--check")) return compareDump(argv[1], argv[2], argv[3], 1);
+    if (argc == 5 && !strcmp(argv[4], "--indexed")) return compareDump(argv[1], argv[2], argv[3], 2);
     if (argc != 1) return 1;
     assert((unsigned)bitmap + sizeof bitmap <= (unsigned)ports || (unsigned)bitmap >= (unsigned)ports + sizeof ports);
     checkGrades();

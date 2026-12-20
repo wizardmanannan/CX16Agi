@@ -15,6 +15,8 @@ daventry:
         .byte 5*32 + 1 ; lamplit halls
     .elseif (pic = 56) || (pic = 57) || (pic = 60) || (pic = 61) || (pic = 64) || (pic = 80)
         .byte 6*32 + 9 ; clouds
+    .elseif pic = 12
+        .byte 7*32 + 9 ; well
     .elseif pic = 51
         .byte 4*32 + 2 ; dragon cave
     .else
@@ -31,4 +33,5 @@ daventryGrades:
     .word $000,$116,$074,$079,$B11,$819,$A61,$99B,$545,$46D,$7C5,$6DE,$F75,$E7D,$FD5,$FFF
     .word $000,$227,$183,$189,$B12,$918,$B72,$DCB,$655,$78E,$AD4,$8EF,$F86,$F7D,$FE5,$FFF
     .word $000,$249,$195,$1AB,$C12,$929,$A63,$BBC,$666,$7AF,$AE6,$8FF,$F87,$F8E,$FE6,$FFF
-.assert * - daventryGrades = 6*32, error, "KQ1 palette stride"
+    .word $000,$137,$184,$09A,$C12,$919,$A62,$CCB,$655,$6AF,$8D5,$6FF,$F76,$F7D,$FE5,$FFF
+.assert * - daventryGrades = 7*32, error, "KQ1 palette stride"

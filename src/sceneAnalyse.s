@@ -1,16 +1,24 @@
 ; Generic Enhanced+ scenes sample a 20 x 8 grid at picture load.
-; Reuse the detail line buffer until the first raster row replaces it.
+histogram: .res 16
 automatic: .byte 0
-accent: .byte 0
-step: .byte 0
+targetGrade: .res 32
 analyse:
+    ; Always start from the original grade, including after overlays.
+    lda active
+    sta ptr1
+    lda active+1
+    sta ptr1+1
+    ldy #31
+:   lda (ptr1),y
+    sta targetGrade,y
+    dey
+    bpl :-
     lda automatic
     beq @done
     lda #9
     sta effect
-    stz accent
     ldx #15
-:   stz above,x
+:   stz histogram,x
     dex
     bpl :-
 .ifdef PALETTE_TEST
@@ -41,7 +49,7 @@ analyse:
 .endif
     and #15
     tax
-    inc above,x
+    inc histogram,x
     tya
     clc
     adc #8
@@ -63,7 +71,7 @@ analyse:
     bne @row
     ; Reject flat screens and avoid classifying isolated accents.
     ldx #15
-:   lda above,x
+:   lda histogram,x
     cmp #144
     bcs @done
     dex

@@ -14,9 +14,6 @@ _bFFrame:
     lda fade
     beq :+
     dec fade
-    lda fade
-    and #3
-    bne :+
     jsr light
 :   lda hasDetail
     beq :+
@@ -37,69 +34,71 @@ _bFFrame:
     rts
 
 shade: .byte 0
-; Short nonblocking reveal. Scale each nibble independently.
 light:
-    lda ptr1
-    pha
-    lda ptr1+1
-    pha
-    lda active
-    sta ptr1
-    lda active+1
-    sta ptr1+1
     address $1FA00
     ldy #0
-@loop:
-    lda (ptr1),y
-    ldx fade
+    lda fade
     beq @full
-    and #$EE
-    lsr
-    cpx #5
-    bcc @tint
-    and #$EE
-    lsr
-    cpx #9
-    bcc @write
-    lda #0
-    bra @write
-@tint:
-    ; Warm sunrise and cool underground reveals lead with one channel.
-    tax
-    tya
-    and #1
-    beq @cool
-    lda effect
-    cmp #5
-    bne @plain
-    lda currentPic
-    cmp #46
-    bne @plain
-    lda (ptr1),y
-    bra @write
-@cool:
+    lda #12
+    sec
+    sbc fade
+    asl
+    asl
+    asl
+    asl
+    sta rampRow
+    ; Dawn leads with red, underground magic with blue.
+    stz lead
     lda effect
     cmp #8
-    bne @plain
-    txa
-    and #$F0
+    beq @blue
+    cmp #5
+    bne @fade
+    lda currentPic
+    cmp #46
+    bne @fade
+    inc lead
+    bra @fade
+@blue:
+    dec lead
+@fade:
+    lda targetGrade,y
+    lsr
+    lsr
+    lsr
+    lsr
+    jsr scale
+    asl
+    asl
+    asl
+    asl
     sta shade
-    lda (ptr1),y
+    lda targetGrade,y
     and #15
+    ldx lead
+    bpl :+
+    jsr early
+    bra @pack
+:   jsr scale
+@pack:
     ora shade
-    bra @write
-@plain:
-    txa
-    bra @write
+    emit
+    iny
+    lda targetGrade,y
+    ldx lead
+    cpx #1
+    bne :+
+    jsr early
+    bra @red
+:   jsr scale
+@red:
+    emit
+    iny
+    cpy #32
+    bne @fade
+    rts
 @full:
-    cpy accent
-    bne @weather
-    cpy #0
-    beq @write
-    clc
-    adc step
-    bra @write
-@weather:
+    lda targetGrade,y
     ldx effect
     cpx #6
     bne @write
@@ -116,9 +115,24 @@ light:
     emit
     iny
     cpy #32
-    bne @loop
-    pla
-    sta ptr1+1
-    pla
-    sta ptr1
+    bne @full
     rts
+
+early:
+    ldx rampRow
+    cpx #$80
+    bcs @done
+    pha
+    txa
+    lsr
+    and #$70
+    clc
+    adc rampRow
+    sta shadeLead
+    pla
+    ora shadeLead
+    tax
+    lda rampLevels,x
+@done:
+    rts
+shadeLead: .byte 0
