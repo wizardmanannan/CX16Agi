@@ -1,7 +1,8 @@
-/* Optional Linux replay of the repository's 692x388 recordings. Feed the
+/* Optional Linux replay of GIF recordings and EGA screenshots. Feed the
  * guest an anonymous Classic bitmap, never a file in a game directory. */
 #define _GNU_SOURCE
 #include <gif_lib.h>
+#include <png.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,6 +77,35 @@ static int sampleFrame(GifFileType *gif, unsigned char *bitmap, unsigned frame)
     return 0;
 }
 
+/* AGILE has a one-pixel frame around a 960x600 client below the title.
+ * ScummVM scales the 320x200 display to 640x480. Skip the status row. */
+static int screenshot(const char *path, unsigned char *bitmap)
+{
+    png_image image = { .version = PNG_IMAGE_VERSION };
+    if (!png_image_begin_read_from_file(&image, path)) return 0;
+    int agile = image.width == 962 && image.height == 632;
+    if (!agile && (image.width != 640 || image.height != 480)) {
+        png_image_free(&image);
+        return 0;
+    }
+    image.format = PNG_FORMAT_RGB;
+    unsigned char *rgb = malloc(PNG_IMAGE_SIZE(image));
+    int ok = rgb && png_image_finish_read(&image, NULL, rgb, 0, NULL);
+    if (ok) {
+        for (int y = 0; y < 168; ++y) {
+            int row = agile ? 56 + 3*y : (2*(y+8)+1)*6/5;
+            for (int x = 0; x < 160; ++x) {
+                int col = agile ? 4 + 6*x : 2 + 4*x;
+                unsigned char *p = rgb + 3*(row*image.width + col);
+                bitmap[y*160+x] = nearest((GifColorType){p[0],p[1],p[2]}) * 17;
+            }
+        }
+    }
+    free(rgb);
+    png_image_free(&image);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     unsigned char bitmap[168*160];
@@ -83,15 +113,21 @@ int main(int argc, char **argv)
     int err;
     if (argc != 6 && argc != 7) return 1;
     GifFileType *gif = DGifOpenFileName(argv[5], &err);
-    if (!gif) return 1;
-    int ok = sampleFrame(gif, bitmap, strcmp(argv[3], "KQ3") == 0 ? 570 : 0);
-    if (DGifCloseFile(gif, &err) != GIF_OK || !ok) return 1;
+    unsigned minimum = sizeof bitmap / 4;
+    if (gif) {
+        minimum = sizeof bitmap / 2;
+        int ok = sampleFrame(gif, bitmap, strcmp(argv[3], "KQ3") == 0 ? 570 : 0);
+        if (DGifCloseFile(gif, &err) != GIF_OK || !ok) return 1;
+    } else if (!screenshot(argv[5], bitmap)) {
+        fprintf(stderr, "Unsupported recording: %s\n", argv[5]);
+        return 1;
+    }
     /* Reject blank title frames and desktop chrome masquerading as a
      * successful replay. Both samples contain substantial scenery. */
     unsigned visible = 0;
     for (unsigned i = 0; i < sizeof bitmap; ++i)
         if (bitmap[i]) ++visible;
-    if (visible < sizeof bitmap / 2) {
+    if (visible < minimum) {
         fprintf(stderr, "Insufficient scene coverage: %u of %zu pixels\n", visible, sizeof bitmap);
         return 1;
     }

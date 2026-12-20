@@ -204,12 +204,31 @@ picture 7. These numbers include simulated I/O and exclude game decoding.
 They do not predict hardware frame rates. Check the same room in each
 mode on an X16 or emulator to assess timing, layering and readability.
 
-On Linux with libgif development headers, `make palette-test REPLAY=1`
+On Linux with libgif and libpng development headers, `make palette-test REPLAY=1`
 composites transparent frames, samples the central 360 × 192 viewport at
 frame 0 of KQ1 and frame 570 of KQ3, and rejects near-empty samples.
 It maps the results to nearest EGA colors and checks the three modes.
 These approximations use KQ1 picture 12 and KQ3 picture 45 as test inputs. Picture IDs
 are supplied by the test. The recordings contain no game state.
+
+For the optional 14-game screenshot check, point `AGILE_IMAGES` at the
+[AGILE gallery](https://github.com/lanceewing/agile/tree/master/img)
+and `LSL_IMAGE` at the second [ScummVM DOS screenshot](https://www.scummvm.org/data/screenshots/agi/lsl1/lsl1_dos_en_1_2_full.png).
+Either input works independently. The suite reads these files locally.
+
+```sh
+make palette-test REPLAY=1 AGILE_IMAGES=/path/to/agile/img LSL_IMAGE=/path/to/lsl1_dos_en_1_2_full.png
+```
+
+For 962 × 632 AGILE and 640 × 480 ScummVM captures the adapter removes
+window chrome and the status row. Picture 255 selects automatic grading.
+For every adjacent pair at least four brightness levels apart in Classic,
+both enhanced modes must preserve the direction and at least 60% of that
+difference. The suite weights RGB444 channels 3:6:1. This is a readability
+heuristic. The default suite also checks the 18 color pairs that prompted
+palette adjustments without needing external assets. Screenshots flatten
+actors into the background, so these checks cannot verify live sprite colors,
+occlusion or frame timing.
 
 For a side-by-side 960 × 168 PPM, run either command below after building
 the replay test. The second accepts an X16 emulator video-only dump
@@ -238,9 +257,9 @@ sim65 obj/palette-test/TestGamePalette KQ3 45 dump.bin > obj/palette-test/kq3.pp
   pass lets pending IRQs run if the caller allowed interrupts. An overlay
   takes two passes. On the sparse picture 7 workload, skipping edge checks
   inside flat runs cut setup from 1,444,677 to about 995,000 sim65 cycles.
-  With mock ports, the KQ1 and KQ3 replay setups take about 1.23 and 1.37
+  With mock ports, the KQ1 and KQ3 replay setups take about 1.24 and 1.37
   million cycles in Enhanced+. Their peak frame calls during the first 16
-  frames cost about 7,100 and 6,500 cycles respectively.
+  frames cost about 7,200 and 6,600 cycles respectively.
 * Packed sprites expand from 129 bytes to 448 bytes at $CE00–$CFBF.
   Effects occupy sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are

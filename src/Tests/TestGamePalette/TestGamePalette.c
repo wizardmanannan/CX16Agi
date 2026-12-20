@@ -36,6 +36,37 @@ static unsigned separation(unsigned a, unsigned b)
     return r*r + g*g + blue*blue;
 }
 
+/* Preserve at least 60% of strong EGA light/dark boundaries. The weights
+ * approximate luma in tenths of one RGB444 level, without floating point. */
+static int brightness(unsigned color)
+{
+    return 3*(color >> 8) + 6*((color >> 4) & 15) + (color & 15);
+}
+
+static void checkBoundary(const unsigned* palette, byte a, byte b)
+{
+    int original = brightness(ega[a]) - brightness(ega[b]);
+    int graded = brightness(palette[a]) - brightness(palette[b]);
+    if (original >= 40) assert(graded * 5 >= original * 3);
+    if (original <= -40) assert(graded * 5 <= original * 3);
+}
+
+/* Adjacent color pairs from the reference scenes. Retain the cases even
+ * on hosts without the external screenshots. */
+static void checkReadability(void)
+{
+    static const struct { const char* id; byte pair; } edges[] = {
+        {"KQ1",0x34}, {"KQ2",0x18}, {"KQ3",0x34}, {"KQ3",0x79},
+        {"KQ3",0xCE}, {"KQ4",0x9A}, {"BC",0x34}, {"BC",0x7E},
+        {"GR",0x18}, {"GR",0x9E}, {"GR",0xCE}, {"GR",0x7E},
+        {"MH1",0x7E}, {"MH2",0x9A}, {"MG",0x18}, {"MG",0x34},
+        {"MG",0x79}, {"MG",0x9E}
+    };
+    byte i;
+    for (i = 0; i < COUNT(edges); ++i)
+        checkBoundary(gamePaletteForId(edges[i].id), edges[i].pair >> 4, edges[i].pair & 15);
+}
+
 static void checkGrades(void)
 {
     unsigned i, j, k;
@@ -535,6 +566,20 @@ static int compareDump(const char* gameId, const char* picture, const char* path
         }
     }
     fclose(f);
+    if (pic == 255) {
+        /* Check each distinct horizontal and vertical boundary once.
+         * Reuse the scanline scratch space as a 16 x 16 presence table. */
+        memset(row, 0, 256);
+        for (n = 0; n < sizeof bitmap; ++n) {
+            offset = (bitmap[n] & 15) << 4;
+            if (n % 160) row[offset | (bitmap[n-1] & 15)] = 1;
+            if (n >= 160) row[offset | (bitmap[n-160] & 15)] = 1;
+        }
+        for (n = 0; n < 256; ++n)
+            if (row[n])
+                for (m = 1; m < 3; ++m)
+                    checkBoundary(colors[m], n >> 4, n & 15);
+    }
     for (m = 0; m < 3; ++m) {
         fprintf(stderr, "mode %u setup %lu frame %lu peak %lu cycles\n", m, setup[m], frame[m], peak[m]);
         assert(colors[m][0] == 0 && colors[m][15] == 0xFFF);
@@ -586,6 +631,7 @@ int main(int argc, char** argv)
     if (argc != 1) return 1;
     assert((unsigned)bitmap + sizeof bitmap <= (unsigned)ports || (unsigned)bitmap >= (unsigned)ports + sizeof ports);
     checkGrades();
+    checkReadability();
     checkUploads();
     checkScenes();
     checkAutomatic();
