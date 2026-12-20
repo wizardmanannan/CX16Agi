@@ -141,7 +141,9 @@ owners: .res 12*2
 used: .byte 0
 
 sharedBase: .byte 0
+patternsReady: .byte 0
 _bFInitPaletteManager:
+    stz patternsReady
     stz sharedBase
     stz used
     rts

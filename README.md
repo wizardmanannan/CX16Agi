@@ -319,14 +319,28 @@ reapplication, and the replay checks every logical pixel.
   A 192-byte light table drives the reveal from black to full brightness
   over 12 VSYNCs, writing 32 bytes initially and 32 per tick.
 * Enhanced+ streams 26,880 bytes each way through VERA per detail pass.
-  Two 160-byte line buffers preserve the previous row for both slopes. Every four rows the
-  pass lets pending IRQs run if the caller allowed interrupts. An overlay
-  takes two passes. On the sparse picture 7 workload, skipping edge checks
-  inside flat runs cut setup from 1,444,677 to about 1,000,000 sim65 cycles.
-  With mock ports, the KQ1 and KQ3 replay setups take about 1.28 and 1.41
-  million cycles in Enhanced+. Their peak frame calls during the first 16
-  frames cost about 8,200 and 6,600 cycles respectively.
+  Two 160-byte line buffers preserve the previous row for both slopes.
+  Four-pixel batches amortize loop control on flat runs. After the anchor
+  scan, the inner loop reuses both bytes of zero-page ptr1. Neither byte
+  needs to survive the IRQ window every four rows. Picture decoding owns
+  the Golden RAM work area during overlays.
+* Before an overlay, the renderer restores only rows marked since the last
+  restore. Each marked row costs 160 VERA reads and 160 writes in batches
+  of eight. A 256-byte table expands the low nibble into both halves.
+  Regrading can leave an old half pixel visible, so marks accumulate until
+  restoration. A replacement picture may cause harmless extra row restores.
+  The composite still gets a full detail pass.
+* With sim65 mock ports, sparse picture 7 setup fell from 998,426 to about
+  889,000 cycles and restore from 1,164,920 to about 17,400. Dense scenes
+  can require all 168 rows. Enhanced+ KQ1 and KQ3 recording setups take
+  about 1.19 and 1.34 million cycles. Peak frame calls over the first 16
+  frames cost about 8,100 and 6,500 cycles respectively.
 * Packed sprites expand from 159 bytes to 512 bytes at $CE00–$CFFF.
+  The first scene needing effects uploads them once per palette manager
+  initialization. Both graphics banks also contain core interpreter or sprite
+  code, so startup still loads both. Bank 14 omits 664 bytes from disk
+  by placing row buffers, row flags and saved glyphs in SCENE_BSS, cleared
+  with the bank before loading. The linked payload is 7,398 bytes.
   Effects occupy sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are
   written per VSYNC. A pulse writes four palette bytes every eight frames.
@@ -335,7 +349,7 @@ reapplication, and the replay checks every logical pixel.
   on entry or after overlays. A candidate adds one packed terrain read
   when confirmation is required. The scan stops after two anchors and
   adds no per-frame material reads. Color detection is approximate.
-* The linked build leaves 737 bytes in bank 14 and 60 bytes in bank 15.
+* The linked build leaves 130 bytes in bank 14 and 48 bytes in bank 15.
   Moving the screen-shake handler into bank 4 leaves 85 resident bytes
   free, with BSS ending at $4FAA. Keep
   further rendering work in banked memory.

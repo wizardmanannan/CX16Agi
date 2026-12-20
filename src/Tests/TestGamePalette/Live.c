@@ -42,6 +42,12 @@ static void copyFile(const char *src, const char *name)
         perror(src);
         exit(1);
     }
+    /* 8 KiB minus two scanlines, dirty flags and saved ROM tiles.
+       The old linked bank shipped 8062 bytes including blank scratch. */
+    if (!strcmp(src, "agi.cx16.0E") && info.st_size > 8192 - 2*160 - 168 - 11*16) {
+        fprintf(stderr, "Bank 14 loads %ld bytes, expected at most 7528\n", (long)info.st_size);
+        exit(1);
+    }
     char file[128];
     if (strlen(name) >= sizeof file)
         exit(1);
@@ -125,8 +131,8 @@ static int checkScene(int game)
                     lost += c != 0;
                 }
             }
-        fprintf(stderr, "mode %d wall %u timber %u skin %u cloth %u ink changed %u/%u\n",
-                (m + 1) % 3, stone, wood, skin, cloth, lost, ink);
+        fprintf(stderr, "mode %d wall %u timber %u skin %u cloth %u ink changed %u/%u sparkle %u\n",
+                (m + 1) % 3, stone, wood, skin, cloth, lost, ink, sparkle);
         if (sparkle > 32 || stone < 9000 || wood < 5000 || skin < 30 || cloth < 36 || ink < 4000 || lost > ink / 20)
             return 1;
     }
@@ -186,7 +192,7 @@ static int capture(FILE *stream, int game)
     unsigned crossing = 0, crossingMin = UINT_MAX, crossingMax = 0;
     uint64_t crossingCycles = 0;
     /* KQ3's wizard starts materializing just after the Classic sample. */
-    const unsigned offsets[] = {0, game == 1 ? 10000000 : 7500000, game == 1 ? 20000000 : 12000000};
+    const unsigned offsets[] = {0, game == 1 ? 10000000 : 7500000, game == 1 ? 20000000 : 10500000};
     uint64_t last = 0, priorFrame = 0;
     const unsigned start = game == 1 ? 209000000 : 159000000;
     while (fread(&h, 1, sizeof h, stream) == sizeof h) {

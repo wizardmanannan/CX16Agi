@@ -5,7 +5,14 @@
 .endif
 typeMode: .byte 0
 typeSaved: .byte 0
+.ifndef PALETTE_TEST
+.pushseg
+.segment "SCENE_BSS"
+.endif
 glyphs: .res 16*11
+.ifndef PALETTE_TEST
+.popseg
+.endif
 fineType:
     .byte $99,$AA,$99,$AA,$66,$AA,$AA,$AA
     .res 8,$AA

@@ -5,7 +5,7 @@
     lda VERA_data0
 .endif
 .endmacro
-.macro writePixel
+.macro storePixel
 .ifdef PALETTE_TEST
     sta (ptr2)
     inc ptr2
@@ -15,6 +15,9 @@
 .else
     sta VERA_data1
 .endif
+.endmacro
+.macro writePixel
+    storePixel
     inx
     cpx #160
 .endmacro
@@ -81,12 +84,28 @@ runDetail = raster
 .include "sceneDither.s"
 applyDetail: .byte 0
 irqMasked: .byte 0
-original: .byte 0
+; The anchor result has been consumed. Reuse cc65's caller-clobbered
+; pointer only within a row, never across an interrupt window.
+previous = ptr1
+original = ptr1+1
+pairIndex: .byte 0
+; Restore both halves from the source nibble in one indexed load.
+restorePair:
+.repeat 256, pair
+    .byte (pair & 15) * 17
+.endrepeat
+rows: .byte 0
+; Regrading can retain an earlier half pixel. Accumulate until restored.
+.ifndef PALETTE_TEST
+.pushseg
+.segment "SCENE_BSS"       ; bInitBankedRamInit clears the bank before loading code
+.endif
+dirtyRows: .res 168
 lineA: .res 160
 lineB: .res 160
-pairIndex: .byte 0
-previous: .byte 0
-rows: .byte 0
+.ifndef PALETTE_TEST
+.popseg
+.endif
 raster:
     cmp #2
     bcc :+
@@ -127,19 +146,44 @@ raster:
     lda #168
     sta rows
 @row:
-    ldx #0
+    ldx rows
     lda applyDetail
-    bne @apply
+    beq @restore
+    ldx #0
+    jmp @apply
+@restore:
+    lda dirtyRows-1,x
+    bne @changed
+    ; Skip both VERA streams without reading or writing clean pixels.
+    clc
+.ifdef PALETTE_TEST
+    lda ptr2
+    adc #160
+    sta ptr2
+    bcc :+
+    inc ptr2+1
+:
+.else
+    lda VERA_addr_low
+    adc #160
+    tax
+    lda VERA_addr_high
+    adc #0
+    tay
+    jsr @position
+.endif
+    jmp @nextRow
+@changed:
+    stz dirtyRows-1,x
+    ldx #20
 @undo:
-    readPixel
-    and #15
-    sta previous
-    asl
-    asl
-    asl
-    asl
-    ora previous
-    writePixel
+    .repeat 8
+        readPixel
+        tay
+        lda restorePair,y
+        storePixel
+    .endrepeat
+    dex
     bne @undo
     jmp @nextRow
 @apply:
@@ -171,6 +215,10 @@ raster:
     tay
     pla
     tax
+    jsr @position
+@continue:
+    jmp @row
+@position:
     lda #1
     sta VERA_ctrl
     lda #$10
@@ -181,8 +229,7 @@ raster:
     sta VERA_addr_bank
     sty VERA_addr_high
     stx VERA_addr_low
-@continue:
-    jmp @row
+    rts
 @finish:
     lda #1
     sta VERA_ctrl
@@ -201,12 +248,27 @@ raster:
 @apply:
     stz previous
 @pixel:
+    ; Any boundary can restart a batch. Never prefetch past column 159.
+    cpx #157
+    bcs @tail
+    .repeat 4
+        readPixel
+        cmp previous
+        bne @boundary
+        sta currentLine,x
+        storePixel
+        inx
+    .endrepeat
+    cpx #160
+    bne @pixel
+    rts
+@tail:
     readPixel
     cmp previous
     bne @boundary
     sta currentLine,x
     writePixel
-    bne @pixel
+    bne @tail
     rts
 @boundary:
     ldy previous
@@ -227,6 +289,8 @@ raster:
 @extend:
     ; Extend the previous color by a physical half pixel.
     sta currentLine,x
+    ldy rows
+    sta dirtyRows-1,y       ; @boundary excluded zero
     tay
     lda previous
     and #$F0
@@ -241,8 +305,9 @@ raster:
     sta previous
 @out:
     writePixel
-    bne @pixel
-    rts
+    beq :+
+    jmp @pixel
+:   rts
 
     edgeFilter above, currentLine
     ditherFilter above, currentLine

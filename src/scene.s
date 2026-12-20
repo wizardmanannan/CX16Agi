@@ -88,9 +88,13 @@ refreshScene:
     lda effect
     beq @reveal
     jsr findAnchors
+    ; The reserved VERA pattern range survives picture and mode changes.
+    lda patternsReady
+    bne :+
     lda #3
     jsr runDetail
-    inc hasDetail
+    inc patternsReady
+:   inc hasDetail
     jsr detail
 @reveal:
     lda currentPic

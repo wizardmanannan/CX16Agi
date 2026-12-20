@@ -422,6 +422,7 @@ static void checkScenes(void)
     unsigned long start, baseline, enhanced, plus;
     PaletteGetResult result;
     assert(KEY_F11 == 0x16); /* CX16 CH_F11 */
+    patterns[511] = 0xA5; /* stale VRAM before a palette manager reset */
     bFInitPaletteManager();
     bFSetGamePalette("KQ3");
     assert(bFGetPalette(4, &result) == 4);
@@ -446,8 +447,10 @@ static void checkScenes(void)
     bitmap[161] = 0xAA;
     bitmap[162] = 0;
     bitmap[26879] = 0xFF;
+    assert(patterns[511] == 0xA5); /* no effects uploaded yet */
     bFNextMode();
     assert(bitmap[161] == 0x2A);
+    assert(patterns[511] == 0);
     /* Previous row starts one pixel farther right than this one. */
     assert(edgeMask(0x0110) == 0x0F); /* opaque first run has no inset */
     assert(edgeMask(0x100F) == 0xFF); /* previous opaque row */
@@ -457,6 +460,8 @@ static void checkScenes(void)
     assert(edgeMask(0x0303) == 0xFF);
     assert(edgeMask(0x0803) == 0xFF);
     assert(bitmap[162] == 0 && bitmap[26879] == 0xFF);
+    /* Mark one padding byte to detect redundant VERA uploads. */
+    patterns[511] = 0x5A;
     start = cycles();
     bFScene(7);
     plus = cycles() - start;
@@ -476,8 +481,16 @@ static void checkScenes(void)
     viewtab[6] = 0;
     bFFrame();
     assert(attrs[6] == 8);
+    start = cycles();
     bFBeforeOverlay();
-    assert(bitmap[161] == 0xAA);
+    start = cycles() - start;
+    printf("sim65 picture 7 restore %lu cycles\n", start);
+    assert(bitmap[161] == 0xAA && bitmap[26879] == 0xFF);
+    assert(patterns[511] == 0x5A);
+    patterns[511] = 0;
+    /* Sparse restore was 1,164,920 cycles, then 674,528 with bulk writes.
+       Only the row with the reconstructed tip needs a VERA pass. */
+    assert(start < 40000UL);
     warm = vram[6];
     assert(warm != gamePaletteForId("KQ3")[6]);
     bFScene(9);
@@ -544,8 +557,7 @@ static void checkScenes(void)
     for (i = 0; i < 8; ++i) bFFrame();
     assert(attrs[8] == 0x7C);
     assert(attrs[10] != warm);
-    /* Original simulated setup cost on this sparse picture. */
-    assert(plus < 1444677UL);
+    assert(plus < 910000UL); /* 998,426 before batching flat runs */
     bFScene(70);
     for (i = 0; i < 16; ++i) bFFrame();
     assert(attrs[8] == 0x78);
