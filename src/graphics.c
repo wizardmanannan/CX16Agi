@@ -1,4 +1,5 @@
 #include "graphics.h"
+#include "loadingScreen.h"
 
 int screenMode;
 boolean inputLineDisplayed = FALSE;
@@ -42,13 +43,13 @@ void b6SetBackgroundColour(unsigned int paletteEntry)
 	b6SetAndWaitForIrqStateAsm(SET_BACKGROUND);
 }
 
-void b6TextMode()
+void b6TextMode(boolean modal)
 {
 	screenMode = AGI_TEXT;
 	/* Do something else here */
 	inputLineDisplayed = FALSE;
 	statusLineDisplayed = FALSE;
-	b6SetAndWaitForIrqState(TEXT_ONLY);
+	b6SetAndWaitForIrqState(loadingScreenInputBlocked && !modal ? PREPARE_TEXT : TEXT_ONLY);
 
 	return;
 }
@@ -59,7 +60,7 @@ void b6GraphicsMode()
 	/* Do something else here */
 	inputLineDisplayed = TRUE;
 	statusLineDisplayed = TRUE;
-	b6SetAndWaitForIrqState(DISPLAY_GRAPHICS);
+	b6SetAndWaitForIrqState(loadingScreenInputBlocked ? PREPARE_GRAPHICS : DISPLAY_GRAPHICS);
 }
 
 void b6BlankScreen()
