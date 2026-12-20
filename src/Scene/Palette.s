@@ -4,7 +4,7 @@
 .else
 .include "../x16.inc"
 .endif
-.importzp ptr1
+.importzp ptr1, ptr3, ptr4
 .import popax
 .export _bFTextPalette
 .export _bFInitPaletteManager, _bFRemoveLastPalette, _bFGetPalette

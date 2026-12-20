@@ -54,19 +54,25 @@ findAnchors:
     jmp setMaterial
 
 .ifndef PALETTE_TEST
-.segment "BANKRAM0E"
+.segment "BANKRAM01"
 .endif
 strict: .byte 0
+; IRQ-masked setup only. ptr1 holds the result and ptr2 the sim65 bitmap.
+target = ptr3
+runLength = ptr3+1
+scanRow = ptr4
+colorMask = ptr4+1
 scanLeft: .byte 0
-runLength: .byte 0
-scanRow: .byte 0
-targetA: .byte 4,2,3
-targetB: .byte 12,10,11
+materials: .byte 4,2,3
 scanMaterial:
     sty strict
     dec
     dec
     tax
+    lda materials-2,x
+    sta target
+    lda #7                 ; bit 3 selects the bright version of a color
+    sta colorMask
     stz ptr1+1
     stz ptr1
     lda #16
@@ -103,7 +109,18 @@ scanMaterial:
     lda #$10
     sta VERA_addr_bank
 .endif
-    ldy #0
+    ; Only the last three water rows admit both blue and cyan.
+    ; Ignore bit 1 there, so 1/3/9/11 all match the same target.
+    cpx #4
+    bne :+
+    lda scanRow
+    cmp #144
+    bcc :+
+    lda #5
+    sta colorMask
+    lda #1
+    sta target
+:   ldy #0
     stz runLength
 @sample:
 .ifdef PALETTE_TEST
@@ -111,24 +128,16 @@ scanMaterial:
 .else
     lda VERA_data0
 .endif
-    and #15
-    cmp targetA-2,x
+    and colorMask
+    cmp target
     beq @match
-    cmp targetB-2,x
-    beq @match
-    cpx #4
-    bne @break
-    cmp #1
-    beq @blue
-    cmp #9
-    bne @break
-@blue:
-    lda scanRow
-    cmp #144
-    bcs @match
 @break:
     stz runLength
-    bra @next
+@next:
+    iny
+    cpy #160
+    bne @sample
+    jmp @advance
 @match:
     inc runLength
     lda runLength
@@ -201,12 +210,7 @@ scanMaterial:
     lda #$10
     sta VERA_addr_bank
 .endif
-    stz runLength
-@next:
-    iny
-    cpy #160
-    beq @advance
-    jmp @sample
+    jmp @break
 @advance:
     lda scanRow
     clc

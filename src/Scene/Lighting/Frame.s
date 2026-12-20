@@ -9,6 +9,11 @@ _bFFrame:
     rts
 :   php
     sei
+    ; Save interrupted state once for lighting and all three actor slots.
+    lda ptr1
+    pha
+    lda ptr1+1
+    pha
     jsr savePort
     inc phase
     lda fade
@@ -44,10 +49,14 @@ _bFFrame:
     jsr light
 :
     jsr restorePort
+    pla
+    sta ptr1+1
+    pla
+    sta ptr1
     plp
     rts
 
-shade: .byte 0
+shade = ptr1+1
 light:
     address $1FA00
     ldy #0
@@ -55,22 +64,13 @@ light:
     beq @normal
     lda mode
     beq @normal
-    ; Preserve the interrupted caller's pointer and keep fallback actors
-    ; on their game palette even when a reveal is already under way.
-    lda ptr1
-    pha
-    lda ptr1+1
-    pha
+    ; Fallback actors keep their game palette during reveals.
     jsr managedGrade
 :   lda (ptr1),y
     emit
     iny
     cpy #32
     bne :-
-    pla
-    sta ptr1+1
-    pla
-    sta ptr1
     rts
 @normal:
     lda fade
@@ -116,7 +116,7 @@ light:
     lsr
     lsr
     lsr
-    jsr scale
+    scale
     asl
     asl
     asl
@@ -128,7 +128,7 @@ light:
     bpl :+
     jsr early
     bra @pack
-:   jsr scale
+:   scale
 @pack:
     ora shade
     emit
@@ -139,7 +139,7 @@ light:
     bne :+
     jsr early
     bra @red
-:   jsr scale
+:   scale
 @red:
     emit
     iny

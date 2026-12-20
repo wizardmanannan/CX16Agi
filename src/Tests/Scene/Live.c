@@ -43,9 +43,9 @@ static void copyFile(const char *src, const char *name)
         exit(1);
     }
     /* 8 KiB minus two scanlines, dirty flags and saved ROM tiles.
-       The old linked bank shipped 8062 bytes including blank scratch. */
-    if (!strcmp(src, "agi.cx16.0E") && info.st_size > 8192 - 2*160 - 168 - 11*16) {
-        fprintf(stderr, "Bank 14 loads %ld bytes, expected at most 7528\n", (long)info.st_size);
+       Bank 1 also has a two-byte load address on disk. */
+    if (!strcmp(src, "agi.cx16.01") && info.st_size > 2 + 8192 - 2*160 - 168 - 11*16) {
+        fprintf(stderr, "Bank 1 file has %ld bytes, expected at most 7530\n", (long)info.st_size);
         exit(1);
     }
     char file[128];
@@ -178,9 +178,9 @@ static int profile(void)
             pc >= lo[bank] && pc < hi[bank])
             cycles[bank] += cost;
     fclose(csv);
-    fprintf(stderr, "Banked graphics cycles: 9=%llu 14=%llu 15=%llu\n", cycles[9], cycles[14],
+    fprintf(stderr, "Banked graphics cycles: 1=%llu 9=%llu 15=%llu\n", cycles[1], cycles[9],
             cycles[15]);
-    return !cycles[9] || !cycles[14] || !cycles[15];
+    return !cycles[9] || !cycles[1] || !cycles[15];
 }
 
 static int capture(FILE *stream, int game)

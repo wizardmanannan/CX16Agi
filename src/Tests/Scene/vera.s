@@ -44,3 +44,27 @@ advance:
 bad:
     brk
 value: .byte 0
+
+; Simulate an interrupted caller with live pointer bytes.
+.importzp ptr1, ptr2, ptr3, ptr4
+.import _bFFrame
+.export _guardFrame
+_guardFrame:
+    ldx #7
+:   txa
+    clc
+    adc #$91
+    sta ptr1,x
+    dex
+    bpl :-
+    jsr _bFFrame
+    ldx #7
+:   txa
+    clc
+    adc #$91
+    cmp ptr1,x
+    bne bad
+    dex
+    bpl :-
+    rts
+.assert ptr2 = ptr1+2 && ptr3 = ptr1+4 && ptr4 = ptr1+6, lderror, "sim65 pointer layout"

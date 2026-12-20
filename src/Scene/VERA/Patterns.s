@@ -1,7 +1,7 @@
 ; The gap after the priority buffer and FX scratch ends at $D000.
 ; Slots 121..123 follow the 20*6 view slots and precede show.obj.
 .ifndef PALETTE_TEST
-.segment "BANKRAM0E"
+.segment "BANKRAM01"
 .endif
 patterns:
     ; Short and wide stippled contact shadows, 8x8 and 16x8.

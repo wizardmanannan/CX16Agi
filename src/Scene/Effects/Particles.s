@@ -1,3 +1,7 @@
+; Actor coordinates have already been emitted. No actor read occurs
+; between the two particle writes, so both bytes are free until return.
+time = ptr1
+which = ptr1+1
 drawParticles:
     lda effect
     cmp #10
@@ -124,11 +128,11 @@ particle:
     clc
     adc originY,x
 @position:
-    sta particleY
+    tay
     spriteByte
     lda #0
     spriteByte
-    lda particleY
+    tya
     beq :+
     lda time
     and #$30
@@ -139,16 +143,13 @@ particle:
     spriteByte
     rts
 rise: .byte 0
-which: .byte 0
-particleY: .byte 0
-time: .byte 0
 flow: .byte 0,0,0,1,2,3,4,4
 drift: .byte 0,1,3,4,4,3,1,0
 originX: .byte 0,108,96,83,132,46,101,65,118
 originY: .byte 0,93,107,60,145,51,42,55,97
 
 .ifndef PALETTE_TEST
-.segment "BANKRAM0E"
+.segment "BANKRAM01"
 mirrorPhase = $0400+220
 .else
 .import _mirrorPhase

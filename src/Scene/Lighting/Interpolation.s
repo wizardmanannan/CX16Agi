@@ -12,7 +12,9 @@ rampLevels:
 .endrepeat
 priorGrade: .res 32
 blend: .byte 0
-source: .byte 0
+; Mutually exclusive with ramp scaling and the subsequent actor pass.
+source = ptr1
+halfDifference = ptr1+1
 ; Four equal intervals. Average red, green and blue independently by
 ; dropping the low bit of each XOR nibble before shifting. No carry leaks.
 crossfade:
@@ -51,11 +53,10 @@ midpointColor:
     clc
     adc halfDifference
     rts
-halfDifference: .byte 0
-rampRow: .byte 0
+rampRow = ptr1
 lead: .byte 0
-scale:
+.macro scale
     ora rampRow
     tax
     lda rampLevels,x
-    rts
+.endmacro

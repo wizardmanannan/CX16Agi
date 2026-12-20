@@ -20,9 +20,8 @@ waterFlag = _water
 sampleActor = readActor
 .endif
 
-; Preserve the interrupted program's zero-page pointer. A full view table
+; The IRQ saves ptr1 once for the whole frame. A full view table
 ; crosses multiple pages. Cache only the two best candidates per frame.
-savedPointer: .word 0
 remaining: .byte 0
 .macro field offset
     ldy offset
@@ -33,23 +32,10 @@ farActor: .word 0
 nearY: .byte 0
 farY: .byte 0
 readActor:
-    ldx ptr1
-    stx savedPointer
-    ldx ptr1+1
-    stx savedPointer+1
     ldx #<_viewtab
     stx ptr1
     ldx #>_viewtab
     stx ptr1+1
-    jsr selectActor
-    pha
-    lda savedPointer
-    sta ptr1
-    lda savedPointer+1
-    sta ptr1+1
-    pla
-    rts
-selectActor:
     cmp #0
     bne @others
     lda waterFlag
@@ -75,6 +61,7 @@ selectActor:
     stz farY
     lda #19                 ; VIEW_TABLE_SIZE minus ego
     sta remaining
+    ldy _offsetOfFlags
 @next:
     lda ptr1
     clc
@@ -82,7 +69,11 @@ selectActor:
     sta ptr1
     bcc :+
     inc ptr1+1
-:   jsr eligible
+:   lda (ptr1),y
+    lsr                     ; DRAWN. Empty slots retain the flags offset.
+    bcc @skip
+    jsr drawnActor
+    ldy _offsetOfFlags
     cmp farY
     bcc @skip
     beq @skip
@@ -131,7 +122,9 @@ selectActor:
 eligible:
     field _offsetOfFlags
     and #1                      ; DRAWN
-    beq @skip
+    bne drawnActor
+    rts
+drawnActor:
     iny
     lda (ptr1),y
     and #1                      ; ONWATER

@@ -70,13 +70,13 @@ detail:
 .ifndef PALETTE_TEST
 .segment "CODE"
 runDetail:
-    ldx #14
+    ldx #1
     stx RAM_BANK
     jsr raster
     ldx #15
     stx RAM_BANK
     rts
-.segment "BANKRAM0E"
+.segment "BANKRAM01"
 .else
 runDetail = raster
 .endif
@@ -88,7 +88,7 @@ irqMasked: .byte 0
 ; pointer only within a row, never across an interrupt window.
 previous = ptr1
 original = ptr1+1
-pairIndex: .byte 0
+pairIndex = ptr3
 ; Restore both halves from the source nibble in one indexed load.
 restorePair:
 .repeat 256, pair
@@ -248,10 +248,8 @@ raster:
 @apply:
     stz previous
 @pixel:
-    ; Any boundary can restart a batch. Never prefetch past column 159.
-    cpx #157
-    bcs @tail
-    .repeat 4
+    ; Five pixels per batch keep both branches in relative range.
+    .repeat 5
         readPixel
         cmp previous
         bne @boundary
@@ -259,9 +257,11 @@ raster:
         storePixel
         inx
     .endrepeat
+@resume:
+    cpx #156
+    bcc @pixel
     cpx #160
-    bne @pixel
-    rts
+    beq @done
 @tail:
     readPixel
     cmp previous
@@ -269,6 +269,7 @@ raster:
     sta currentLine,x
     writePixel
     bne @tail
+@done:
     rts
 @boundary:
     ldy previous
@@ -304,10 +305,9 @@ raster:
     sta currentLine,x
     sta previous
 @out:
-    writePixel
-    beq :+
-    jmp @pixel
-:   rts
+    storePixel
+    inx
+    jmp @resume
 
     edgeFilter above, currentLine
     ditherFilter above, currentLine

@@ -1,5 +1,6 @@
 shadowSlot: .byte 0
-shadowX: .word 0
+; The actor pointer expires when sampleActor returns.
+shadowX = ptr1
 size: .byte 0
 shadowPattern: .byte 0
 animate:

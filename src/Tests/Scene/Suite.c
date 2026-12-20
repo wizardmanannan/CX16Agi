@@ -168,6 +168,7 @@ extern void bFNextMode(void);
 extern void bFScene(byte picture);
 extern void bFMode(byte mode);
 extern void bFFrame(void);
+extern void guardFrame(void);
 
 extern byte edgeMask(unsigned runs);
 extern unsigned scanContour(byte start);
@@ -449,7 +450,7 @@ static void checkScenes(void)
     assert(vram[15] == 0);
     for (i = 0; i < 12; ++i) {
         warm = vram[15];
-        bFFrame();
+        guardFrame();
         assert(vram[15] > warm);
         assert(vram[0] == 0);
     }
@@ -478,7 +479,7 @@ static void checkScenes(void)
     plus = cycles() - start;
     printf("sim65 picture 7 setup cycles (mock ports) classic %lu enhanced %lu plus %lu\n",
            baseline, enhanced, plus);
-    for (i = 0; i < 16; ++i) bFFrame();
+    for (i = 0; i < 16; ++i) guardFrame();
     assert(attrs[2] == 24 && attrs[3] == 1 && attrs[4] == 166);
     assert(attrs[6] == 8 && attrs[7] == 16);
     assert(attrs[8] == 0x73 && attrs[16] == 0x73);
@@ -511,8 +512,17 @@ static void checkScenes(void)
     for (i = 8; i < 16; ++i) bFFrame();
     assert(vram[6] != warm);
     /* A ripple needs actual water at its anchor, even in a coastal room. */
+    start = cycles();
     bFScene(20);
-    for (i = 0; i < 18; ++i) bFFrame();
+    baseline = cycles() - start;
+    for (i = 0; i < 16; ++i) guardFrame();
+    start = cycles();
+    bFFrame();
+    enhanced = cycles() - start;
+    bFFrame();
+    printf("empty coast setup %lu steady IRQ %lu cycles\n", baseline, enhanced);
+    /* Baseline 982195 setup, 2824 steady. Allow for branch page crossings. */
+    assert(baseline < 920000UL && enhanced < 2300UL);
     assert(attrs[14] == 0 && attrs[22] == 0);
     /* The dark moat reaches the last sampled row. */
     memset(bitmap + 160*160 + 80, 0x11, 20);

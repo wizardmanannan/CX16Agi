@@ -89,7 +89,7 @@ artDirection:
     rts
 
 .ifndef PALETTE_TEST
-.segment "BANKRAM0E"
+.segment "BANKRAM01"
 .endif
 ; Game pointer, matching treatment, RGB444 byte offset and delta.
 .macro accent id, treatment, index, delta

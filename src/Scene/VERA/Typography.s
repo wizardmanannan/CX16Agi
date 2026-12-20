@@ -1,7 +1,7 @@
 ; Redraw the two quote glyphs with distinct tails and replace the solid
 ; underscore cursor with a thin rule. Cache the actual ROM for Classic.
 .ifndef PALETTE_TEST
-.segment "BANKRAM0E"
+.segment "BANKRAM01"
 .endif
 typeMode: .byte 0
 typeSaved: .byte 0
