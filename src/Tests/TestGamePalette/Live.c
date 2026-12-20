@@ -83,12 +83,13 @@ static void prepare(const char *games, int game)
     FILE *script = fdopen(openat(stage, "input.tas", O_CREAT | O_WRONLY, 0600), "w");
     if (!script)
         exit(1);
-    fprintf(
-        script,
-        "0:Return\n55000000:Return\n55000000:Return\n30000000:Return\n%u:\\K16\n%u:"
-        "\\K16\n%u:\\K16\n8000000:look\n35000000:Return\n8000000:look\n20000000:__EXIT__\n",
-        game == 1 ? 65000000 : 15000000, game == 1 ? 10000000 : 7000000,
-        game == 1 ? 10000000 : 13000000);
+    fprintf(script,
+            "0:Return\n55000000:Return\n55000000:Return\n30000000:Return\n%u:\\K16\n%u:"
+            "\\K16\n%u:\\K16\n8000000:look\n35000000:Return\n8000000:look\n%s",
+            game == 1 ? 65000000 : 15000000, game == 1 ? 10000000 : 7000000,
+            game == 1 ? 10000000 : 13000000,
+            game == 1 ? "20000000:Return\n5000000:\\K16\n8000000:\\K1D\n85000000:__EXIT__\n"
+                      : "20000000:__EXIT__\n");
     if (fclose(script))
         exit(1);
 }
@@ -179,8 +180,11 @@ static int profile(void)
 static int capture(FILE *stream, int game)
 {
     TasCaptureHeader h;
+    unsigned rules = 0, travel = 0, lakeFrames = 0, title = 0;
     unsigned sampled = 0, count = 0, shortest = UINT_MAX, longest = 0;
-    unsigned moving = 0, panel = 0, transitions = 0, position = 0, shifts = 0;
+    unsigned moving = 0, transitions = 0, position = 0, shifts = 0;
+    unsigned crossing = 0, crossingMin = UINT_MAX, crossingMax = 0;
+    uint64_t crossingCycles = 0;
     /* KQ3's wizard starts materializing just after the Classic sample. */
     const unsigned offsets[] = {0, game == 1 ? 10000000 : 7500000, game == 1 ? 20000000 : 12000000};
     uint64_t last = 0, priorFrame = 0;
@@ -196,14 +200,39 @@ static int capture(FILE *stream, int game)
             memcmp(h.pixel_format, "BGRA8888", 8))
             return 1;
         uint64_t now = h.cycle_start;
+        /* Sample KQ3's illustrated opening before the first playable hall. */
+        if (game == 3 && now > 100000000 && now < 130000000 && count % 4 == 0) {
+            unsigned gold = 0, coral = 0;
+            for (unsigned n = 0; n < sizeof payload; n += 8) {
+                unsigned c =
+                    256 * (payload[n + 2] >> 4) + 16 * (payload[n + 1] >> 4) + (payload[n] >> 4);
+                gold += c == 0xfd6;
+                coral += c == 0xf76;
+            }
+            if (gold > 4000 && coral > 2500)
+                ++title;
+        }
         if (now >= start && last >= start) {
             if (h.frame_number != priorFrame + 1 || now <= last)
                 return 1;
-            unsigned delta = now - last;
-            if (delta < shortest)
-                shortest = delta;
-            if (delta > longest)
-                longest = delta;
+            uint64_t delta = now - last;
+            if (delta > UINT_MAX)
+                return 1;
+            /* Keep the original steady-state bound. Report the new lake
+             * load separately, including bursts during filesystem reads. */
+            if (game == 1 && now > 340000000 && now < 380000000) {
+                ++crossing;
+                crossingCycles += delta;
+                if (delta < crossingMin)
+                    crossingMin = delta;
+                if (delta > crossingMax)
+                    crossingMax = delta;
+            } else {
+                if (delta < shortest)
+                    shortest = delta;
+                if (delta > longest)
+                    longest = delta;
+            }
         }
         if (sampled < 3 && now >= start + offsets[sampled]) {
             for (int y = 0; y < 168; ++y)
@@ -242,18 +271,57 @@ static int capture(FILE *stream, int game)
             for (unsigned n = 0; n < sizeof payload; n += 16)
                 if (payload[n] == 0xcc && payload[n + 1] == 0xee && payload[n + 2] == 0xff)
                     ++paper;
-            if (paper > 1000)
-                ++panel;
+            if (game == 3 && paper > 1000 && !rules) {
+                /* Inset double rules occupy two lines two pixels apart. */
+                for (int y = 0; y < 236; ++y) {
+                    unsigned matched = 0;
+                    for (int x = 0; x < 320; ++x) {
+                        uint8_t *p = payload + 8 * (y * 640 + x);
+                        if (p[2] == 0xaa && p[1] == 0x44 && p[0] == 0x22 &&
+                            p[8 * 640 * 2 + 2] == 0xaa && p[8 * 640 * 2 + 1] == 0x44 &&
+                            p[8 * 640 * 2] == 0x22)
+                            ++matched;
+                    }
+                    if (matched > 70) {
+                        ++rules;
+                        break;
+                    }
+                }
+            }
+            if (game == 1 && now > 320000000 && count % 8 == 0) {
+                unsigned lake = 0, hero = 0;
+                for (int y = 0; y < 168; ++y)
+                    for (int x = 0; x < 320; ++x) {
+                        uint8_t *p = payload + 8 * ((y + 36) * 640 + x);
+                        unsigned c = 256 * (p[2] >> 4) + 16 * (p[1] >> 4) + (p[0] >> 4);
+                        lake += c == 0x138;
+                        hero += c == 0xf76 && x > 240;
+                    }
+                if (hero > 25)
+                    ++travel;
+                if (travel && lake > 4000)
+                    ++lakeFrames;
+            }
         }
         ++count;
         priorFrame = h.frame_number;
         last = now;
     }
-    fprintf(stderr,
-            "KQ%d frames %u, cycles/VSYNC %u..%u, fade %u, effects %u (%u moves), dialogue %u\n",
-            game, count, shortest, longest, transitions, moving, shifts, panel);
-    return sampled != 3 || checkScene(game) || shortest < 134380 || longest > 134420 ||
-           transitions < 3 || !shifts || !panel;
+    fprintf(stderr, "KQ%d frames %u, steady cycles/VSYNC %u..%u, fade %u, effects %u (%u moves)\n",
+            game, count, shortest, longest, transitions, moving, shifts);
+    fprintf(stderr, "KQ%d double rules %u walk %u lake %u title %u\n", game, rules, travel,
+            lakeFrames, title);
+    if (game == 1) {
+        if (!crossing)
+            return 1;
+        unsigned mean = crossingCycles / crossing;
+        fprintf(stderr, "Lake crossing %u frames, %u..%u cycles, mean %u\n", crossing, crossingMin,
+                crossingMax, mean);
+        if (mean < 134380 || mean > 134420 || crossingMax > 4 * 134400)
+            return 1;
+    }
+    return (game == 3 ? (!rules || !title) : lakeFrames < 3) || sampled != 3 || checkScene(game) ||
+           shortest < 134380 || longest > 134420 || transitions < 3 || !shifts;
 }
 
 int main(int argc, char **argv)

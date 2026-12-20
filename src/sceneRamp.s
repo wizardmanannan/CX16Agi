@@ -17,6 +17,8 @@ source: .byte 0
 ; dropping the low bit of each XOR nibble before shifting. No carry leaks.
 crossfade:
     lda priorGrade,y
+    cmp targetGrade,y
+    beq @write             ; both endpoints already agree
     ldx fade
     cpx #10
     bcs @write

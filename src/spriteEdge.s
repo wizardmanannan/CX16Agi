@@ -8,6 +8,22 @@ _edgeMask:
     beq @square
     ; prepareEdge returns 1..15 for transparent runs or a nonzero
     ; high nibble for opaque runs. Only the former contribute an inset.
+    ; X bit 7 requests the reflected mask for the trailing run.
+    cpx #$80
+    bcc @leading
+    phx
+    pha
+    txa
+    and #$7F
+    tax
+    pla
+    jsr @leading
+    plx
+    cmp #$0F
+    bne @square
+    lda #$F0
+    rts
+@leading:
     cpx #0
     beq @square
     cpx #16
@@ -30,3 +46,6 @@ _edgeMask:
     lda #$FF
     rts
 comparison: .byte 0
+.ifdef PALETTE_TEST
+.include "spriteContour.s"
+.endif

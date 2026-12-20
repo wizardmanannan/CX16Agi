@@ -5,7 +5,7 @@
 .endif
 typeMode: .byte 0
 typeSaved: .byte 0
-glyphs: .res 48
+glyphs: .res 16*11
 fineType:
     .byte $99,$AA,$99,$AA,$66,$AA,$AA,$AA
     .res 8,$AA
@@ -13,13 +13,33 @@ fineType:
     .res 8,$AA
     .res 12,$AA
     .byte $95,$56,$AA,$AA
-glyphLo: .byte $20,$70,$F0
-glyphHi: .byte $D2,$D2,$D5
+    ; Punctuation in two-bit tiles, ink 1 on paper 2.
+    .byte $A9,$6A,$A9,$6A,$A9,$6A,$A9,$6A,$AA,$AA,$A9,$6A,$AA,$AA,$AA,$AA
+    .byte $A5,$5A,$96,$A5,$AA,$A5,$AA,$5A,$A9,$6A,$AA,$AA,$A9,$6A,$AA,$AA
+    .res 8,$AA
+    .byte $A9,$6A,$A9,$6A,$A5,$AA,$AA,$AA
+    .res 10,$AA
+    .byte $A9,$6A,$A9,$6A,$AA,$AA
+    ; Inset double rules and a narrow highlight inside the vertical rails.
+    .res 10,0
+    .byte $FF,$FF,$AA,$AA,$FF,$FF
+    .byte $FF,$FF,$AA,$AA,$FF,$FF
+    .res 10,0
+    .repeat 8
+        .byte $EE,$AA
+    .endrepeat
+    .repeat 8
+        .byte $AA,$BB
+    .endrepeat
+glyphLo: .byte $20,$70,$F0,$10,$F0,$C0,$E0,$E0,$D0,$F0,$C0
+glyphHi: .byte $D2,$D2,$D5,$D2,$D3,$D2,$D2,$D9,$D9,$D9,$D9
 typography:
-    sty typeMode
     tya
-    ora typeSaved
+    beq :+
+    lda #1
+:   cmp typeMode
     beq @done
+    sta typeMode
     ldx #0
     ldy #0
 @tile:
@@ -58,7 +78,7 @@ typography:
     and #15
     bne @copy
     inx
-    cpx #3
+    cpx #11
     bne @tile
     lda #1
     sta typeSaved

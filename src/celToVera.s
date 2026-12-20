@@ -568,6 +568,7 @@ newIncrementBackwards: .byte %1000, %1000, %1000, %1000, %1000, %1000, %1000, %1
 ;NEXT_DATA_INDEX: Index into the BMP_DATA, starts are zero, and incremented after each read. BMP_DATA is incremented by 255 when this resets
 _celToVera:
 stz previousInset
+stz previousTail
 stz NEXT_DATA_INDEX
 
 lda RAM_BANK
@@ -802,6 +803,14 @@ cpy #2
 bcc :+
 and #$0F
 :
+tailOn = * + 1
+cpy #0                  ; 1 only on rows with a supported trailing contour
+bne :+
+ldx NEXT_DATA_INDEX
+cpx tailIndex
+bne :+
+and #$F0
+:
 sta VERA_data0
 
 celToVeraLowRam_decrementColorCounter:
@@ -841,36 +850,6 @@ pla
 sta RAM_BANK
 rts
 
-; Only hardware sprite uploads may use transparency in a half pixel.
-; add.to.pic writes to the bitmap (stride 160), where zero means black.
-.import _edgeMask, edgeEnabled
-previousInset: .byte 0
-prepareEdge:
-    stz edgePending
-    lda edgeEnabled
-    beq @done
-    lda VERA_BYTES_PER_ROW
-    cmp #160
-    beq @done
-    lda NO_SPLIT_SEGMENTS
-    cmp #1
-    bne @done
-    ldy NEXT_DATA_INDEX
-    lda (BMP_DATA),y
-    tax
-    eor CEL_TRANS
-    and #$F0
-    bne @opaque
-    txa
-    and #15
-@opaque:
-    ldx previousInset
-    sta previousInset
-    jsr _edgeMask
-    cmp #$0F
-    bne @done
-    inc edgePending
-@done:
-    rts
+.include "spriteContour.s"
 
 .endif

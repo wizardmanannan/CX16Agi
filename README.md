@@ -152,7 +152,7 @@ returns to Enhanced. Cached sprite edges change when the cel is uploaded again.
 | Mode | Picture | Presentation |
 | --- | --- | --- |
 | Classic | Original EGA | ROM punctuation and original dialogue colors |
-| Enhanced | Per-game palette | Twelve-VSYNC reveal, revised quotes, cursor and dialogue colors |
+| Enhanced | Per-game palette | Twelve-VSYNC reveal, revised punctuation, cursor and double-rule dialogue boxes |
 | Enhanced+ | Enhanced with 320 × 168 detail | Selective sprite edge smoothing, stippled contact shadow and picture-specific effects |
 
 In Enhanced+, [sceneDaventry.s](src/sceneDaventry.s) selects seven KQ1
@@ -160,9 +160,13 @@ palettes across 37 pictures. Try the moat (1), birches (3), lake (4), well (12),
 dragon cave (51), lamplit hall (54) and clouds (60). A single byte per
 picture holds both the palette offset and the animation number.
 
-[sceneStyles.s](src/sceneStyles.s) pairs 32 KQ3 picture numbers with RGB444
+[sceneStyles.s](src/sceneStyles.s) pairs 33 KQ3 picture numbers with RGB444
 palettes and effects. The opening uses pictures 45–47. Try the hall (7),
 kitchen (6), steps (9), beach (20), mountain (55) and storm (70).
+The mirror in KQ3 picture 74 glints when the script starts its clearing
+animation (variable 220, step 16). KQ1 picture 52 uses a blue-first reveal
+for the dive below the well. Automatically recognized night scenes start
+with amber and violet highlights that fade into moonlight.
 A picture change can occur without a room change. Coastal KQ2 pictures
 1, 8, 15, 22, 29, 36 and 43 and the Gold Rush! mine (193) also have
 authored treatments. Settled Enhanced+ pictures blend their RGB444 palettes
@@ -184,7 +188,10 @@ a search for six red pixels followed by a yellow core.
 Space Quest I brightens blue instruments in dark metal rooms. Space Quest II
 adds chartreuse to forest highlights. At night, Leisure Suit Larry lifts pink
 neon and King’s Quest IV cools violet shadows. These adjustments affect
-background colors only. Hand-tuned pictures take precedence. Unsupported
+background colors only. Police Quest cools urban stone, both Manhunters
+lift instrument blues, Black Cauldron brightens woodland greens, Mother
+Goose warms ochre and Donald Duck’s Playground brightens water.
+Hand-tuned pictures take precedence. Unsupported
 IDs keep EGA. No additional files are needed on the SD card.
 
 Managed sprites keep their game colors during lighting changes, including
@@ -205,13 +212,15 @@ during KQ1 bird and witch rides (89 and 91), KQ2 swimming and carpet
 views (97, 98 and 104) and KQ3 fly and eagle spells (25 and 26). Other scripted flight can still need its own exception.
 
 The detail pass uses a 256-byte table to protect ink, white, reds and brown.
-It recognizes one- and two-pixel steps in both directions and adjusts the
-left half of each boundary pixel. It staggers repeated dark/light edges
-while preserving checkerboards. The right half retains the original color for
+It recognizes supported steps up to three pixels wide in either direction.
+It adjusts the left half of a boundary pixel. Repeated stone, timber,
+vegetation and water edges have different four-row shading patterns.
+Single-pixel stripes and checkerboards keep their original pixels. The right half retains the original color for
 restoration before overlay fills. Once the overlay is drawn, the interpreter
 checks the new surface colors and reapplies detail without restarting the fade.
-The cel filter follows both increasing and decreasing leading insets. It
-skips split sprites, single-pixel runs and add.to.pic.
+The cel filter checks both ends of each encoded row. Changes of one or
+two pixels can trim a half pixel from an opaque run. Split sprites,
+single-pixel runs and add.to.pic keep their original outlines.
 The priority and control planes retain AGI coordinates.
 
 ### Native graphics tests
@@ -289,8 +298,9 @@ Leave out `COMPARE=1` to skip saving `obj/palette-test/kq1.png` and
 
 The tests send F11 through the keyboard, check wall, timber, face, tunic
 and outline pixels, and follow highlights, fades and dialogue across
-successive frames. The input timings and color samples target the moat and
-hall openings. Other game releases can require different timings.
+successive frames. KQ1 walks east from the moat to the lake. The suite measures the room
+load separately from steady play. KQ3 checks the opening illustration,
+entrance hall and a dialogue box with two visible border rules. Other game releases can require different timings.
 Reported VSYNC intervals count emulated CPU cycles. The profile totals
 cover the banked graphics routines over the entire script, including
 startup. The native suite separately checks overlay restoration and
@@ -302,9 +312,8 @@ reapplication, and the replay checks every logical pixel.
   measured 134,395–134,405 cycles per VSYNC give about 16.8 ms.
   The per-picture bitmap pass dominates setup. During play, actor reads
   and sprite writes recur every VSYNC while palette pulses run every eighth.
-  The tables
-  for grading and lighting live in bank 15. Bank 14 holds the raster pass,
-  material scan, edge table, glyphs, patterns and row buffers. Bank 9 ranks actors with up to 20 priority
+  Bank 15 holds the base palettes and light ramps. Bank 14 holds the raster pass,
+  material scan, accent table, edge table, glyphs, patterns and row buffers. Bank 9 ranks actors with up to 20 priority
   reads per frame. The ID lookup tests at most five candidates.
 * A changed grade writes up to 416 palette bytes including managed copies.
   A 192-byte light table drives the reveal from black to full brightness
@@ -314,10 +323,10 @@ reapplication, and the replay checks every logical pixel.
   pass lets pending IRQs run if the caller allowed interrupts. An overlay
   takes two passes. On the sparse picture 7 workload, skipping edge checks
   inside flat runs cut setup from 1,444,677 to about 1,000,000 sim65 cycles.
-  With mock ports, the KQ1 and KQ3 replay setups take about 1.27 and 1.41
+  With mock ports, the KQ1 and KQ3 replay setups take about 1.28 and 1.41
   million cycles in Enhanced+. Their peak frame calls during the first 16
-  frames cost about 8,100 and 6,500 cycles respectively.
-* Packed sprites expand from 147 bytes to 512 bytes at $CE00–$CFFF.
+  frames cost about 8,200 and 6,600 cycles respectively.
+* Packed sprites expand from 159 bytes to 512 bytes at $CE00–$CFFF.
   Effects occupy sprite slots 121–123, between
   the 120 view slots and show.obj. At most 24 sprite attribute bytes are
   written per VSYNC. A pulse writes four palette bytes every eight frames.
@@ -326,11 +335,15 @@ reapplication, and the replay checks every logical pixel.
   on entry or after overlays. A candidate adds one packed terrain read
   when confirmation is required. The scan stops after two anchors and
   adds no per-frame material reads. Color detection is approximate.
-* The linked build leaves 1,533 bytes in bank 14 and 94 bytes in bank 15.
-  Resident BSS ends at $4FFD, two bytes below the $5000 limit. Keep
+* The linked build leaves 737 bytes in bank 14 and 60 bytes in bank 15.
+  Moving the screen-shake handler into bank 4 leaves 85 resident bytes
+  free, with BSS ending at $4FAA. Keep
   further rendering work in banked memory.
-* The sprite upload loop checks a two-byte immediate flag and branch per
-  visible logical pixel. This adds five cycles on the ordinary path.
+* The sprite upload loop checks two immediate operands and branches per
+  visible logical pixel, ten cycles on the ordinary path. Enhanced+
+  scans each eligible RLE row once before upload, reading one byte per
+  run and its terminator. The 11 revised glyphs and border tiles occupy
+  176 bytes. They are uploaded only when switching styles.
   The frame handler skips idle scenes. It does no disk reads or C calls.
 
 ## Instructions For Building In Windows:

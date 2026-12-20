@@ -5,7 +5,7 @@
 .segment "ZEROPAGE"
 shakeFrames: .res 1 ; written before first read; linker-owned, not IRQ scratch
 .assert shakeFrames < $7E, lderror, "Shake frame counter overlaps KERNAL scratch"
-.segment "CODE"
+.segment "BANKRAM04"
 shakePhases: .byte 0
 shakeWindow: .res 4
 shakeShiftedWindow: .res 4

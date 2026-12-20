@@ -9,6 +9,8 @@ animate:
     lda effect
     cmp #9
     beq @shadow
+    cmp #10
+    beq @shadow
     lda currentPic
     cmp #45
     bcc @shadow

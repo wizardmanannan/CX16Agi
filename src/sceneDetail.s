@@ -93,6 +93,13 @@ raster:
     beq @type
     cmp #3
     beq @sprites
+    cmp #7
+    bcc @scan
+    beq @accent
+    jmp mirrorLight
+@accent:
+    jmp lookupAccent
+@scan:
     jmp scanMaterial
 @sprites:
     jmp installSprites

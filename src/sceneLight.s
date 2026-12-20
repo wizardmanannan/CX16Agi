@@ -60,8 +60,9 @@ light:
     rts
 @normal:
     lda fade
-    beq @full
-    ldx blend
+    bne :+
+    jmp @full
+:   ldx blend
     beq :+
     jmp crossfade
 :   lda #12
@@ -75,7 +76,16 @@ light:
     ; Dawn leads with red, underground magic with blue.
     stz lead
     lda effect
-    cmp #8
+    cmp #9
+    bne :+
+    ldx flightGame
+    cpx #1
+    bne @fade
+    ldx currentPic
+    cpx #52
+    beq @blue
+    bra @fade
+:   cmp #8
     beq @blue
     cmp #5
     bne @fade

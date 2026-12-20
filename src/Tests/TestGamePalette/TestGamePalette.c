@@ -170,6 +170,7 @@ extern void bFMode(byte mode);
 extern void bFFrame(void);
 
 extern byte edgeMask(unsigned runs);
+extern unsigned scanContour(byte start);
 
 static unsigned long cycles(void)
 {
@@ -183,7 +184,7 @@ byte offsetOfFlags = 3, offsetOfXPos = 0, offsetOfYPos = 1, offsetOfXSize = 2;
 byte offsetOfPriority = 5, sizeOfViewTab = 7, offsetOfCurrentView = 6, water;
 byte viewtab[20*32] = {140,130,8,1,0,10};
 byte patterns[512];
-byte ground = 0x44;
+byte ground = 0x44, mirrorPhase;
 
 static void checkAutomatic(void)
 {
@@ -639,12 +640,20 @@ static void compareGames(void)
                 assert(colors[2][5]==0x92A);
             }
             if (!c) c = 8;
-            assert(colors[2][c] == colors[1][c] + delta[index]);
+            if (index==6 && !strcmp(games[i],"MH1")) assert(colors[2][9]==0x47D);
+            if (index==6 && !strcmp(games[i],"MH2")) assert(colors[2][9]==0x48E);
+            if (index==0 && !strcmp(games[i],"BC")) assert(colors[2][10]==0x8E3);
+            if (index==3 && !strcmp(games[i],"PQ")) assert(colors[2][7]==0xBCC);
+            else if (index==2 && !strcmp(games[i],"MG")) assert(colors[2][6]==0xB82);
+            else if (index==1 && !strcmp(games[i],"DD")) assert(colors[2][3]==0x0AB);
+            else assert(colors[2][c] == colors[1][c] + delta[index]);
             assert(!colors[2][0] && colors[2][15] == 0xFFF);
             c = 0;
             for (j = 1; j < 15; ++j)
                 if (colors[2][j] != colors[1][j]) ++c;
             assert(c >= 3);
+            if(frame[2]>=4000UL || peak[2]>=9000UL)
+                printf("%s treatment %u frame %lu peak %lu\n",games[i],index,frame[2],peak[2]);
             assert(frame[2] < 4000UL && peak[2] < 9000UL);
             for (j = 1; j < 16; ++j)
                 for (k = 0; k < j; ++k)
@@ -751,6 +760,77 @@ static int compareDump(const char* gameId, const char* picture, const char* path
     return 0;
 }
 
+static void checkPresentation(void)
+{
+    unsigned i;
+    byte failures = 0;
+    static const byte dark[] = {7,6,2,3};
+    static const byte lit[] = {8,14,10,11};
+    bFInitPaletteManager();
+    bFSetGamePalette("KQ1");
+    bFMode(2);
+    memset(bitmap, 0, sizeof bitmap);
+    for (i=0; i<4; ++i) {
+        unsigned y;
+        for (y=0; y<5; ++y) {
+            memset(bitmap+y*160+i*16, dark[i]*17, 6);
+            memset(bitmap+y*160+i*16+6, lit[i]*17, 6);
+        }
+    }
+    memset(bitmap+80, 0x22, 8);
+    memset(bitmap+88, 0x33, 6);
+    memset(bitmap+240, 0x22, 5);
+    memset(bitmap+245, 0x33, 9);
+    memset(bitmap+120*160+40,0x22,14);
+    bFScene(3);
+    if (edgeMask(0x8304)!=0xF0 || edgeMask(0x8307)!=0xFF) {
+        puts("missing trailing mask"); ++failures;
+    }
+    /* Each row encodes nine logical pixels. Both edges move by one.
+     * The second row wraps NEXT_DATA_INDEX while inspecting the tail. */
+    memcpy(bitmap+250, "\xF2\x25\xF2\x00\xF1\x27\xF1\x00\xF2\x24\x31\xF2\x00", 13);
+    assert((scanContour(250)&3)==0);
+    assert(scanContour(254)==3); /* final opaque run ends at wrapped index 0 */
+    memcpy(bitmap+12, bitmap+258, 5);
+    assert((scanContour(12)&3)==1); /* one-pixel tail stays solid */
+    if (bitmap[245]!=0x23) { puts("missing curved shoulder"); ++failures; }
+    if (bitmap[326]!=0x78 || bitmap[342]!=0x6E || bitmap[358]!=0xAA ||
+        bitmap[374]!=0x3B || bitmap[166]!=0x88) {
+        puts("flat material edges"); ++failures;
+    }
+    for(i=0;i<16;++i) bFFrame();
+    if (attrs[10]!=80 || attrs[12]!=156 || !(attrs[14]&8)) {
+        puts("missing rooted grass"); ++failures;
+    }
+    memset(bitmap,0,sizeof bitmap);
+    bFScene(52);
+    for(i=0;i<8;++i) bFFrame();
+    if(vram[15]!=0x88F) { puts("missing dive reveal"); ++failures; }
+    bFSetGamePalette("KQ3");
+    bFScene(74);
+    bFFrame();
+    assert(!attrs[14] && !attrs[22]);
+    mirrorPhase=16;
+    for(i=1;i<16;++i) bFFrame();
+    if(attrs[10]<126 || attrs[10]>150 || attrs[12]>90 || !attrs[14]) {
+        puts("missing mirror light"); ++failures;
+    }
+    memset(bitmap,0x11,sizeof bitmap);
+    memset(bitmap,0x88,48*160);
+    bFScene(81);
+    for(i=0;i<6;++i) bFFrame();
+    if ((vram[7]>>8) <= (vram[7]&15)) { puts("missing sunset"); ++failures; }
+    bFSetGamePalette("PQ");
+    memset(bitmap,0x77,sizeof bitmap);
+    memset(bitmap,0x88,48*160);
+    bFScene(81);
+    for(i=0;i<16;++i) bFFrame();
+    if (vram[7]!=0xBCC) { puts("missing urban steel accent"); ++failures; }
+    bFMode(0);
+    memset(bitmap,0,sizeof bitmap);
+    assert(!failures);
+}
+
 static void checkMaterials(void)
 {
     byte i, failures = 0;
@@ -831,6 +911,7 @@ int main(int argc, char** argv)
     checkGrades();
     checkReadability();
     checkUploads();
+    checkPresentation();
     checkMaterials();
     checkScenes();
     checkAutomatic();

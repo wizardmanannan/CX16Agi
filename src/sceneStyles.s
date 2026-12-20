@@ -37,6 +37,7 @@ styles:
     scene 59,7,tower
     scene 66,2,hearth
     scene 70,6,storm
+    scene 74,10,hall
     .byte 0
 ; RGB444 in AGI order. Keep skin and outline indices stable.
 tower: .word $000,$218,$183,$19A,$B12,$819,$962,$ABC,$555,$68F,$9D5,$6FF,$F76,$F7D,$FD5,$FFF
@@ -54,32 +55,87 @@ storm: .word $000,$117,$183,$089,$A11,$819,$A61,$9AB,$545,$47C,$7C6,$6DE,$E76,$D
 ; Coastal shallows in Kolyma and warm lamplight in the final gold mine.
 coast: .word $000,$127,$194,$0BC,$B12,$A19,$A62,$BBA,$555,$49F,$6E6,$7FF,$F86,$F7E,$FE6,$FFF
 mine:  .word $000,$127,$182,$18A,$B21,$918,$C82,$BAB,$555,$67C,$9D4,$7DE,$F76,$F6C,$FE7,$FFF
-; Extra background accents only after a matching spatial classification.
-; Compare both bytes of the game pointer. X is the treatment table offset.
 artDirection:
-.macro accent id, treatment, index, delta
-.local skip
-    cpx #9*treatment
-    bne skip
-    lda game
-    cmp #<id
-    bne skip
-    lda game+1
-    cmp #>id
-    bne skip
-    lda targetGrade+2*index
+    ; Automatic pictures still have their game pointer in ptr1.
+    phx
+    txa
+    tay
+    lda #7
+    jsr runDetail
+    plx
     clc
-    adc #delta
-    sta targetGrade+2*index
+    adc targetGrade,y
+    sta targetGrade,y
+    cpx #4*9
+    bne @done
+    ; Enter moonlight through amber stone and a violet sky. Only the
+    ; background changes. Preserve the prior grade for all other scenes.
+    ldy #31
+:   lda targetGrade,y
+    sta priorGrade,y
+    dey
+    bpl :-
+    lda #$87
+    sta priorGrade+14
+    lda #$0D
+    sta priorGrade+15
+    lda #$5B
+    sta priorGrade+18
+    lda #$0B
+    sta priorGrade+19
+    lda #1
+    sta blend
+@done:
     rts
-skip:
+
+.ifndef PALETTE_TEST
+.segment "BANKRAM0E"
+.endif
+; Game pointer, matching treatment, RGB444 byte offset and delta.
+.macro accent id, treatment, index, delta
+    .addr id
+    .byte treatment*9,2*index,delta
 .endmacro
+accents:
     accent sq2,0,10,$10     ; chartreuse jungle canopy
     accent sq1,6,9,$10      ; electric blue instrumentation
     accent lsl,4,13,$10     ; brighter pink neon at night
     accent kq4,4,5,1        ; cooler violet shadows
+    accent pq,3,7,$10       ; cool urban steel
+    accent mh1,6,9,1        ; blue monitor glow
+    accent mh2,6,9,1        ; Pacific haze
+    accent bc,0,10,$10      ; luminous forest
+    accent mg,2,6,$FF       ; warm illustrated ochre
+    accent dd,1,3,$10       ; bright turquoise
+accentsEnd:
+lookupAccent:
+    ldx #0
+@next:
+    tya
+    cmp accents+2,x
+    bne @skip
+    lda ptr1
+    cmp accents,x
+    bne @skip
+    lda ptr1+1
+    cmp accents+1,x
+    bne @skip
+    ldy accents+3,x
+    lda accents+4,x
     rts
-
+@skip:
+    txa
+    clc
+    adc #5
+    tax
+    cpx #(accentsEnd-accents)
+    bcc @next
+    lda #0
+    tay
+    rts
+.ifndef PALETTE_TEST
+.segment "BANKRAM0F"
+.endif
 beaches: .byte 1,8,15,22,29,36,43
 flightGame: .byte 0
 selectGrade:
@@ -139,7 +195,13 @@ selectGrade:
     bne @base
     inc flightGame
     ldx currentPic
-    cpx #daventryCount
+    cpx #52               ; KQ1 dive below the well
+    bne :+
+    stz blend
+    lda #<sea
+    ldx #>sea
+    rts
+:   cpx #daventryCount
     bcs @base
     lda daventry,x
     beq @base
