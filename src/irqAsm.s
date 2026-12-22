@@ -17,7 +17,7 @@ sta sendIrqCommand
 lda _vSyncCounter
 ldx _vSyncCounter + 1
 sta vSyncToCheck
-REENABLE_INTERRUPTS
+REENABLE_INTERRUPTS 
 .endmacro
 
 .macro WAIT_FOR_NEXT_IRQ vSyncToCheck
