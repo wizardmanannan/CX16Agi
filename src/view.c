@@ -1578,6 +1578,7 @@ saveMetadata:
 splitLoop:
 	splitCounter = *((byte*)SPLIT_COUNTER);
 	*((byte*)CEL_WIDTH) = localCel.width;
+	RAM_BANK = SPRITE_METADATA_BANK;
 	bECalculateCelSegment();
 	RAM_BANK = localMetadata.viewTableMetadataBank;
 
