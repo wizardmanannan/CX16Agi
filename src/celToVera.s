@@ -507,7 +507,7 @@ jmp @loop
 rts
 
 
-.segment "CODE"
+.segment "BANKRAM0E"
 
 ; A split piece covers at most 32 AGI pixels by 64 rows. Keep the pointer
 ; table in source order, left to right within each row of pieces. The width
@@ -552,6 +552,8 @@ foundColumn:
     sta SPLIT_Y_OFFSET
     rts
 .endproc
+
+.segment "CODE"
 
 .macro READ_NEXT_BYTE
 .local @increment
@@ -646,6 +648,9 @@ bra celToVeraLowRam_start
 
 celToVeraLowRam_split:
 
+; Cel fields are now in zero page. Select bank E until we need the split bitmap.
+lda #SPRITE_METADATA_BANK
+sta RAM_BANK
 jsr _bECalculateCelSegment
 
 ; Each stream contains only this piece's rows. Drawing the whole cel height
