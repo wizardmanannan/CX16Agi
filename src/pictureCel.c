@@ -4,13 +4,14 @@
 ** remapping and sprite-sized split buffers do not apply to this operation.
 ** Read the original, unsplit RLE data so large cels follow the same path.
 **
-** The painter and its helpers live in the existing sprite-metadata bank.
+** Keep the whole file in bank $0E, matching PICTURE_CEL_CODE_BANK in
+** the wrapped declaration. This includes helpers added after the painter.
 ** Like picture.c, read banked resource data through BufferStatus and the
 ** shared Golden RAM work buffer. Refills switch banks in the existing copy
 ** helper, then return here with this code bank selected again.
 ** The caller supplies an unbanked Cel structure so metadata stays accessible.
 */
-#pragma code-name (push, "BANKRAM0E")
+#pragma code-name ("BANKRAM0E")
 
 #define PICTURE_VERA_BYTE(address) (*(volatile byte*)(address))
 #define PICTURE_CTRL PICTURE_VERA_BYTE(VERA_ctrl)
@@ -273,5 +274,3 @@ void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     PICTURE_CTRL = 0;
     endPictureUpdate(previousInterruptState);
 }
-
-#pragma code-name (pop)
