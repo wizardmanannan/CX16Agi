@@ -445,6 +445,36 @@ class FullSpriteIrqTests(unittest.TestCase):
                             self.assertEqual(back, occupied[2:4])
                     self.assert_sound(memory, total, False, True)
 
+    def test_growing_back_buffer_frees_only_old_allocation_size(self):
+        memory = self.load()
+        front = self.allocate(memory, 2)
+        old = []
+        # Two 8x8 back buffer allocations followed by an unrelated neighbor.
+        for _ in range(3):
+            self.run_code(memory, "pusha", bank=13, a=8)
+            cpu, _ = self.run_code(memory, "_bDFindFreeVramBlock", bank=13, a=8)
+            address = cpu.a | cpu.x << 8 | memory[self.labels["sreg"]] << 16
+            self.assertNotEqual(address, 0)
+            old.append(address)
+        pixels = [[6 for _ in range(34)] for _ in range(38)]
+        self.setup(memory, pixels, False, front + old[:2], False, True)
+        self.priority(memory)
+        memory[0] = 14
+        metadata = self.labels["_viewTableMetadata"] + ENTRY * 10
+        self.field(memory, metadata, "_offsetOfBackBufferSize", 16)
+        before_free = word(memory, self.labels["_spriteFreeBlocks"])
+        self.run_code(memory, "pusha", bank=9, a=ENTRY)
+        cpu, _ = self.run_code(memory, "_agiBlit", bank=9, a=1, p=0x20)
+        self.assertEqual(cpu.a, 1)
+        self.assertTrue(all(self.read_group(memory, 0xA180)))
+        self.assertEqual(word(memory, self.labels["_spriteFreeBlocks"]), before_free - 128)
+        self.run_code(memory, "_bDRunSpriteGarbageCollector", bank=13)
+        self.assertEqual(word(memory, self.labels["_spriteFreeBlocks"]), before_free - 128 + 2)
+        table = self.labels["_bDSpriteAllocTable"]
+        for address in old[:2]:
+            self.assertEqual(memory[table + (address - 0xEA00) // 32], 0)
+        self.assertNotEqual(memory[table + (old[2] - 0xEA00) // 32], 0)
+
     def test_cached_split_front_redraws_existing_back(self):
         self.check_blit("cached")
 
