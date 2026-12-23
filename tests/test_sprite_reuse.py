@@ -546,6 +546,33 @@ class SpriteReuseTests(unittest.TestCase):
         self.assertEqual(self.free(), 513)
         self.assertEqual(self.m[self.labels["_spriteMemoryLow"]], 0)
 
+    def test_delete_every_block_count_preserves_neighbors(self):
+        # Check small deletes and every unrolled entry point.
+        for width, height in ((8, 8), (8, 16), (8, 32), (8, 64),
+                              (16, 64), (32, 64), (64, 64)):
+            with self.subTest(width=width, height=height):
+                blocks = width * height // 64
+                before = self.free()
+                addresses = self.allocate(3, width, height)
+                address = addresses[1]
+                self.m[0] = 13
+                self.m[self.labels["BLOCKS_TO_FIND"]] = blocks
+                table = self.labels["_bDSpriteAllocTable"]
+                first = table + (address - POOL_START) // 32
+                self.assertEqual(self.free(), before - blocks * 3)
+                self.m[2] = address >> 16
+                self.call("bDDeleteAllocationAsmCall", address & 255, address >> 8 & 255)
+                self.assertEqual(self.free(), before - blocks * 2)
+                self.assertTrue(all(self.m[first + i] == 0 for i in range(blocks)))
+                self.assertTrue(self.m[first - 1] and self.m[first + blocks])
+                # An already-cleared allocation must not count twice.
+                self.m[2] = address >> 16
+                self.call("bDDeleteAllocationAsmCall", address & 255, address >> 8 & 255)
+                self.assertEqual(self.free(), before - blocks * 2)
+                allocated = sum(bool(self.m[table + i]) for i in range(FREE_BLOCKS))
+                self.assertEqual(self.free(), FREE_BLOCKS - allocated)
+                self.m[0] = 14
+
     def test_warning_edges_follow_allocation_and_actual_free(self):
         self.allocate(25)
         self.allocate(1, 64, 32)
