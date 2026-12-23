@@ -22,7 +22,7 @@ SPRITE_MEMORY_LOW_BLOCKS = 512 ; Warn at or below 16 KiB free.
 .segment "DATA"
 ; These must be available regardless of the selected RAM bank.
 _spriteFreeBlocks: .word TOTAL_REAL_BLOCKS
-_spriteMemoryLow: .byte TOTAL_REAL_BLOCKS <= SPRITE_MEMORY_LOW_BLOCKS
+_spriteMemoryLow: .byte $00
 
 .segment "ZEROPAGE"                        ; Zero-page variables for speed
 LAST_BLOCK_CHECKED: .byte $0    ; Index of last block checked
