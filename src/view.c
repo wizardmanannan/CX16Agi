@@ -50,6 +50,8 @@ byte priorityBase = DEFAULT_PRIORITY_BASE;
 #define BYTES_PER_SPRITE_UPDATE 7
 #define SPRITE_UPDATED_BUFFER_SIZE  VIEW_TABLE_SIZE * BYTES_PER_SPRITE_UPDATE * 2
 extern byte bESpritesUpdatedBuffer[SPRITE_UPDATED_BUFFER_SIZE];
+extern const byte bEBackBufferSizeToWidth[];
+extern const byte bEBackBufferSizeToHeight[];
 
 //These views are believed to have sprite memory allocated. It is possible for the value to be falsely true, but not falsely false. 
 boolean viewsWithSpriteMem[VIEW_TABLE_SIZE];
@@ -1416,8 +1418,14 @@ animatedSprite:
 
 	RAM_BANK = SPRITE_METADATA_BANK;
 
-	if (_assmULong)
+	if (_assmULong &&
+		(localMetadata.backBufferSize < combinedSpriteAllocationSize ||
+		 (localMetadata.backBufferSize > combinedSpriteAllocationSize && loopSet)))
 	{
+		// Use the old buffer's dimensions for deletion or clearing.
+		allocationWidth = bEBackBufferSizeToWidth[localMetadata.backBufferSize];
+		allocationHeight = bEBackBufferSizeToHeight[localMetadata.backBufferSize];
+
 		if (localMetadata.backBufferSize < combinedSpriteAllocationSize)
 		{
 			for (i = 0; i < localView.maxVeraSlots; i++)
@@ -1432,56 +1440,12 @@ animatedSprite:
 				bDMarkForDeletion(allocationWidth, allocationHeight, tempVeraAddress);
 			}
 		}
-		else if (localMetadata.backBufferSize > combinedSpriteAllocationSize && loopSet)
+		else
 		{
 			for (i = 0; i < localView.maxVeraSlots; i++)
 			{
 				RAM_BANK = localMetadata.viewTableMetadataBank;
 				SET_VERA_ADDRESS_ZP(localMetadata.backBuffers[i], VERA_ADDRESS, VERA_ADDRESS_HIGH);
-
-				switch (localMetadata.backBufferSize)
-				{
-				case 16:   // 8 + 8
-					allocationWidth = SPR_SIZE_8;
-					allocationHeight = SPR_SIZE_8;
-					break;
-				case 24:   // 8 + 16
-					allocationWidth = SPR_SIZE_8;
-					allocationHeight = SPR_SIZE_16;
-					break;
-				case 32:   // 16 + 16
-					allocationWidth = SPR_SIZE_16;
-					allocationHeight = SPR_SIZE_16;
-					break;
-				case 40:   // 8 + 32
-					allocationWidth = SPR_SIZE_8;
-					allocationHeight = SPR_SIZE_32;
-					break;
-				case 48:   // 16 + 32
-					allocationWidth = SPR_SIZE_16;
-					allocationHeight = SPR_SIZE_32;
-					break;
-				case 64:   // 32 + 32
-					allocationWidth = SPR_SIZE_32;
-					allocationHeight = SPR_SIZE_32;
-					break;
-				case 72:   // 8 + 64
-					allocationWidth = SPR_SIZE_8;
-					allocationHeight = SPR_SIZE_64;
-					break;
-				case 80:   // 16 + 64
-					allocationWidth = SPR_SIZE_16;
-					allocationHeight = SPR_SIZE_64;
-					break;
-				case 96:   // 32 + 64
-					allocationWidth = SPR_SIZE_32;
-					allocationHeight = SPR_SIZE_64;
-					break;
-				case 128:  // 64 + 64
-					allocationWidth = SPR_SIZE_64;
-					allocationHeight = SPR_SIZE_64;
-					break;
-				}
 
 				bEClearVeraSprite(allocationWidth, allocationHeight);
 				// localMetadata.backBufferSize = combinedSpriteAllocationSize;

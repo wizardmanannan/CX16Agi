@@ -444,8 +444,7 @@ _bDDeleteAllocation:
     tya ;low a                          ; Restore Y
 
 bDDeleteAllocationAsmCall:
-    ; Ignore zero/invalid spans and unaligned addresses. This also makes a
-    ; duplicate deferred delete harmless to the free-block counter.
+    ; Ignore zero/invalid spans and unaligned addresses.
     pha
     lda BLOCKS_TO_FIND
     beq @invalidPop
@@ -523,31 +522,67 @@ bDDeleteAllocationAsmCall:
     adc #>_bDSpriteAllocTable
     sta sreg + 1
 
-    ; Count occupied-to-free transitions, not the requested span size. The
-    ; old unrolled stores could not distinguish duplicate or partial frees.
-    ldx #0
-    ldy BLOCKS_TO_FIND
-    dey
-@freeLoop:
-    lda (sreg),y
-    beq @nextBlock
-    lda #0
-    sta (sreg),y
-    inx
-@nextBlock:
-    dey
-    bpl @freeLoop
-    txa
+    ; A previously cleared allocation is already free. For an owned
+    ; allocation the caller supplies its original size.
+    lda (sreg)
     beq @return
+
+    lda BLOCKS_TO_FIND
+    cmp #16
+    bcc @smallDelete
+
+    ; The valid large sizes are 16, 32 and 64 blocks. Use a compact
+    ; version of the original jump table (block count / 8 as index).
+    lsr
+    lsr
+    lsr
+    tax
+    lda #0
+    jmp (@clearUnrolledInstructions - 2,x)
+
+@clearUnrolledInstructions:
+    .addr @16, @32, 0, @64
+
+@smallDelete:
+    tay
+    dey
+    lda #0
+@smallDeleteLoop:
+    sta (sreg),y
+    dey
+    bpl @smallDeleteLoop
+    bra @updateCounter
+
+@updateCounter:
     clc
+    lda BLOCKS_TO_FIND
     adc _spriteFreeBlocks
     sta _spriteFreeBlocks
     lda _spriteFreeBlocks + 1
     adc #0
     sta _spriteFreeBlocks + 1
-    jsr bDUpdateSpriteMemoryLow
+    jmp bDUpdateSpriteMemoryLow
 @return:
     rts
+
+; Unrolled stores for large deletes. Each entry falls through to the
+; smaller entry points, with exactly one store per allocated block.
+@64:
+    .repeat 32, I
+        ldy #63 - I
+        sta (sreg),y
+    .endrepeat
+@32:
+    .repeat 16, I
+        ldy #31 - I
+        sta (sreg),y
+    .endrepeat
+@16:
+    .repeat 16, I
+        ldy #15 - I
+        sta (sreg),y
+    .endrepeat
+    jmp @updateCounter
 
 
 NO_DELETION_SLOTS = 100

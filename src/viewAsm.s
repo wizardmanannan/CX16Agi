@@ -467,6 +467,8 @@ beq moreBBCheck
 ; Everything below lives in bank E
 
 ; Width lookup table (allocationWidth) — bank E
+.export _bEBackBufferSizeToWidth
+_bEBackBufferSizeToWidth:
 bEBackBufferSizeToWidth:
     .res 16, 0                  ; 0–15
     .byte 8                     ; 16  (8+8)
@@ -491,6 +493,8 @@ bEBackBufferSizeToWidth:
 ; Maps a packed back-buffer size value → pixel width
 
 ; Height lookup table (allocationHeight) — bank E
+.export _bEBackBufferSizeToHeight
+_bEBackBufferSizeToHeight:
 bEBackBufferSizeToHeight:
     .res 16, 0                  ; 0–15
     .byte 8                     ; 16  (8+8)

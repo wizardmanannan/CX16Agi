@@ -91,9 +91,11 @@ and priority mask may be stale.
 
 Successful allocations decrement the free-block counter. Actual frees and
 rollback increment it; marking an allocation for deferred deletion does not.
-Allocator reset restores the full count and warning state. Deletion counts
-occupied-to-free transitions so freeing an already free block does not
-inflate the counter.
+Allocator reset restores the full count and clears the warning. Deletion
+adds the original allocation's block count once after clearing its entries,
+using unrolled stores for 16, 32 and 64 blocks. A single check skips an
+already-cleared allocation. Callers must supply the original allocation size
+and release ownership when scheduling a deletion.
 
 A failed bulk request releases its successful partial allocations and clears
 the result buffer. The cel-allocation wrapper now returns false on failure,
