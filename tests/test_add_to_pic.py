@@ -180,6 +180,7 @@ SEGMENTS {
     compiler = Path(tool("cc65")).resolve()
     library = compiler.parent.parent / "lib" / "cx16.lib"
     subprocess.run([tool("ld65"), "-C", str(config), "-o", str(directory / "fixture.bin"),
+                    "-m", str(directory / "fixture.map"),
                     "-Ln", str(directory / "fixture.lbl"), str(directory / "fixture.o"),
                     str(directory / "pictureCel.o"), str(directory / "force_update.o"),
                     *(str(path) for path in helper_objects),
@@ -271,6 +272,16 @@ class AddToPicTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
+
+    def test_entire_picture_cel_module_stays_in_bank_e(self):
+        # An entry point in bank E alone would miss private helpers in CODE.
+        lines = (self.directory / "fixture.map").read_text().splitlines()
+        segments = []
+        for line in lines[lines.index("pictureCel.o:") + 1:]:
+            if not line.startswith((" ", "\t")):
+                break
+            segments.append(line.split()[0])
+        self.assertEqual(segments, [f"BANKRAM{PAINTER_BANK:02X}"])
 
     def check_case(self, pixels, x=11, baseline=60, value=8, border=15,
                    transparent=1, mirrored=False, priority=None, table=None,
