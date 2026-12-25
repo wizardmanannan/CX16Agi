@@ -7,6 +7,7 @@
     .include "graphicsAsm.s"
     .include "helpersAsm.s"
     .include "splitView.s"
+    .include "pictureCelAsm.s"
     .include "wordsAsm.s"
     .include "debug.s"
     .include "fillAsm.s"

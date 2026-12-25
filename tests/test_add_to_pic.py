@@ -1,4 +1,4 @@
-"""Execute the production add.to.pic painter and cc65 runtime on a 65C02.
+"""Execute the production C and assembly add.to.pic painter on a 65C02.
 
 Requires Python 3, py65, cc65, ca65 and ld65 (set CC65_BIN if not on PATH).
 The fixture models banked RAM and VERA. It compares complete VRAM against an
@@ -94,6 +94,15 @@ void fixtureDrawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     return (path,)
 
 
+def picture_row_source(*, include_trampoline):
+    """Share the production buffered assembly reader with the IRQ fixture."""
+    helpers = (SRC / "helpersAsm.s").read_text()
+    start = helpers.index(".macro REFRESH_BUFFER_ABS")
+    end = helpers.index(".import _debugBank" if include_trampoline else ".macro TRAMPOLINE", start)
+    return ('\n.import popa, popax, _b5RefreshBuffer\n' + helpers[start:end] +
+            '\n.include "pictureCelAsm.s"\n')
+
+
 def build(directory):
     subprocess.run([tool("cc65"), "--cpu", "65c02", "-t", "cx16", "-O",
                     "-I", str(SRC), str(SRC / "pictureCel.c"),
@@ -125,6 +134,9 @@ def build(directory):
     fixture.write_text('''.setcpu "65C02"
 .importzp ptr4, tmp4
 .import callptr4
+.include "global.s"
+.include "globalViews.s"
+.include "globalGraphics.s"
 .export _b9PreComputedPriority, _trampoline
 .segment "BANKRAM09"
 _b9PreComputedPriority: .res 256, 0
@@ -154,7 +166,8 @@ _loadAndIncWinCode:
     ldx #0
     rts
 \n.segment "CODE"
-''' + picture_guard + sprite_invalidation_fixture())
+''' + picture_guard + sprite_invalidation_fixture() +
+                       picture_row_source(include_trampoline=True))
     config = directory / "fixture.cfg"
     config.write_text('''MEMORY {
  ZP: start=$20, size=$60, type=rw;
@@ -176,7 +189,7 @@ SEGMENTS {
  BANKRAM0E: load=BE, type=rw;
 }
 ''')
-    subprocess.run([tool("ca65"), str(fixture), "-o", str(directory / "fixture.o")], check=True)
+    subprocess.run([tool("ca65"), str(fixture), "-I", str(SRC), "-o", str(directory / "fixture.o")], check=True)
     compiler = Path(tool("cc65")).resolve()
     library = compiler.parent.parent / "lib" / "cx16.lib"
     subprocess.run([tool("ld65"), "-C", str(config), "-o", str(directory / "fixture.bin"),
@@ -282,6 +295,7 @@ class AddToPicTests(unittest.TestCase):
                 break
             segments.append(line.split()[0])
         self.assertEqual(segments, [f"BANKRAM{PAINTER_BANK:02X}"])
+        self.assertTrue(0xA000 <= self.labels["_bEDrawPictureRows"] < 0xC000)
 
     def check_case(self, pixels, x=11, baseline=60, value=8, border=15,
                    transparent=1, mirrored=False, priority=None, table=None,
@@ -346,6 +360,7 @@ class AddToPicTests(unittest.TestCase):
             cpu.step()
         else:
             self.fail(f"Painter did not return (PC={cpu.pc:04X})")
+        self.paint_cycles = cpu.processorCycles
         differences = [(i, actual, wanted) for i, (actual, wanted) in
                        enumerate(zip(memory.vram, expected)) if actual != wanted]
         self.assertEqual(differences[:12], [], f"{len(differences)} wrong VRAM bytes")
@@ -464,6 +479,31 @@ class AddToPicTests(unittest.TestCase):
         for x, baseline in ((-2, 1), (158, 169), (-10, 60), (11, -1)):
             with self.subTest(x=x, baseline=baseline):
                 self.check_case(pixels, x=x, baseline=baseline)
+
+    def test_three_bars_fit_in_one_frame_of_cpu_time(self):
+        # Synthetic title lettering. Time only the wrapped painter, including
+        # the initial banked copy. IRQ delivery is tested separately.
+        row = [12] * 8 + [1] * 12 + [12] * 8 + [1] * 12 + [12] * 8
+        self.check_case([row] * 32, x=11, baseline=60)
+        self.assertLess(self.paint_cycles, 8_000_000 // 60)
+
+    def test_runs_crossing_screen_edges_and_priority_bytes(self):
+        # The first and last visible runs can both be partial. In reverse
+        # order a 255-pixel source also tests an origin beyond byte range.
+        row = [2] * 15 + [1] * 15 + [0] * 13 + [15] * 11 + [3] * 9
+        pixels = [(row * 4 + [8] * 3)[offset:] + [7] * offset for offset in range(3)]
+        for x in (-98, -4, 3, 153):
+            for mirrored in (False, True):
+                with self.subTest(x=x, mirrored=mirrored):
+                    self.check_case(pixels, x=x, baseline=1, mirrored=mirrored)
+
+    def test_packed_pair_with_one_control_and_one_display_priority(self):
+        priority = [[4] * WIDTH for _ in range(HEIGHT)]
+        priority[166][10:18] = [0, 4, 4, 1, 2, 4, 4, 0]
+        priority[167][10:18] = [9, 4, 4, 8, 7, 4, 4, 15]
+        self.check_case([[12] * 8], x=10, baseline=166, priority=priority)
+        priority[167][10:18] = [0, 4, 4, 1, 2, 4, 4, 0]
+        self.check_case([[12] * 8], x=10, baseline=167, priority=priority)
 
     def test_long_rle_preserves_irq_state_and_leaves_plain_vera_access(self):
         pixels = [[(x + y) % 16 for x in range(32)] for y in range(20)]
