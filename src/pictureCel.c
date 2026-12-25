@@ -82,7 +82,7 @@ static void picturePutPriority(int x, int y, byte priority)
 ** border, then invalidate sprite masks and restore the interrupt state.
 ** The normal wrapped-call trampoline restores the caller's RAM bank.
 */
-void drawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
+void bEDrawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
 {
     byte previousInterruptState;
     byte* nextByte;
