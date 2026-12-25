@@ -174,7 +174,7 @@ class PictureGraphicsIrqTests(unittest.TestCase):
             opcode = memory[cpu.pc]
             pending_mask = memory.fx == 0x40 and cpu.a != 0 and opcode == 0x8D and \
                 memory[cpu.pc + 1] == 0x23 and memory[cpu.pc + 2] == 0x9F
-            if cpu.pc == self.labels["_drawCelToPicture"] and memory[0] == PAINTER_BANK:
+            if cpu.pc == self.labels["_bEDrawCelToPicture"] and memory[0] == PAINTER_BANK:
                 painter_entries += 1
             if cpu.pc == self.labels["_b5RefreshBuffer"] and memory[0] == 5:
                 refill_calls += 1
@@ -320,7 +320,7 @@ class PictureGraphicsIrqTests(unittest.TestCase):
         if nested:
             outer_token = irq.call(memory, self.labels, "_beginPictureUpdate",
                                    p=0x24 if disabled else 0x20).a
-        self.assertTrue(0xA000 <= self.labels["_drawCelToPicture"] < 0xC000)
+        self.assertTrue(0xA000 <= self.labels["_bEDrawCelToPicture"] < 0xC000)
         self.assertLess(self.labels["_fixtureDrawCelToPicture"], 0xA000)
         cpu, counts = self.run_routine(memory, "_fixtureDrawCelToPicture", a=2,
                                       p=0x24 if disabled else 0x20)

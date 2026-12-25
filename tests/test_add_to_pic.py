@@ -87,7 +87,7 @@ def buffered_painter_sources(directory):
 /* The declaration in view.h must arrange the real bank transition. */
 void fixtureDrawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
 {
-    drawCelToPicture(cel, x, y, priority, border);
+    bEDrawCelToPicture(cel, x, y, priority, border);
 }
 #pragma code-name (pop)
 ''')
@@ -329,7 +329,7 @@ class AddToPicTests(unittest.TestCase):
         memory.ram[stack - len(args):stack] = args
         sp = self.labels["c_sp"]
         memory[sp], memory[sp + 1] = (stack - len(args)) & 255, (stack - len(args)) >> 8
-        self.assertTrue(0xA000 <= self.labels["_drawCelToPicture"] < 0xC000)
+        self.assertTrue(0xA000 <= self.labels["_bEDrawCelToPicture"] < 0xC000)
         self.assertLess(self.labels["_fixtureDrawCelToPicture"], 0xA000)
         cpu = MPU(memory=memory, pc=self.labels["_fixtureDrawCelToPicture"])
         cpu.a, cpu.x = border, 0
@@ -339,7 +339,7 @@ class AddToPicTests(unittest.TestCase):
         for _ in range(2_000_000):
             if cpu.pc == 0x3FFF:
                 break
-            if cpu.pc == self.labels["_drawCelToPicture"] and memory[0] == PAINTER_BANK:
+            if cpu.pc == self.labels["_bEDrawCelToPicture"] and memory[0] == PAINTER_BANK:
                 painter_entries += 1
             if cpu.pc == self.labels["_b5RefreshBuffer"] and memory[0] == 5:
                 refills += 1
