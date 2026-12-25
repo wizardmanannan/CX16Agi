@@ -66,7 +66,7 @@ extern void b9CelToVera(Cel* localCel, byte celBank, long veraAddress, byte bCol
 ** RAM bank; nonempty cels leave VERA CTRL and FX_CTRL at zero.
 */
 #pragma wrapped-call (push, trampoline, PICTURE_CEL_CODE_BANK)
-void drawCelToPicture(Cel* localCel, int x, int y, byte priority, byte border);
+void bEDrawCelToPicture(Cel* localCel, int x, int y, byte priority, byte border);
 #pragma wrapped-call (pop)
 
 #pragma wrapped-call (push, trampoline, VIEW_CODE_BANK_2)

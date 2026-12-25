@@ -21,7 +21,7 @@ The following entry points use `beginPictureUpdate` and `endPictureUpdate`:
 
 - `b11DrawPic`: both `draw.pic` and `overlay.pic`, including clearing the
   picture, decoding lines and fills, and refreshing the picture-data buffer.
-- `drawCelToPicture`: the complete `add.to.pic` visual/priority update.
+- `bEDrawCelToPicture`: the complete `add.to.pic` visual/priority update.
 - `b6ShowPicture`: the tile-map clear performed by a repeated `show.pic`.
 - `b9UpdateObjects`: list preparation, sorting, all animated-object blits,
   and the final sprite-queue terminator. The guard also balances when the
