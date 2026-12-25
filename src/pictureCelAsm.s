@@ -5,6 +5,77 @@
 .segment "BANKRAM0E"
 .export _bEDrawPictureRows
 
+; C-style pseudocode for the assembly below (names are illustrative).
+; The caller has already clipped the horizontal source interval [first, limit),
+; loaded the first RLE buffer and entered the picture IRQ guard.
+; visualRow and priorityRow are the VRAM addresses for column zero.
+; origin is the left edge, or the exclusive right edge if flipped.
+;
+; setIncrement(DATA0, 1);                // One byte per AGI pixel
+; setIncrement(DATA1, 0);                // Read/modify/write packed priority
+; for (int screenY = top; height != 0; --height, ++screenY) {
+;     int rowLimit = (screenY >= 0 && screenY < PICTURE_HEIGHT) ? limit : 0;
+;     int column = 0;
+;     int nextX = 255;                    // No current visual address yet
+;
+;     while ((chunk = getNextRLEByte()) != 0) { // GET_NEXT_ABS refills as needed
+;         int run = chunk & 15;
+;         int color = chunk >> 4;
+;         if (column >= rowLimit || run == 0)
+;             continue;                 // Still consume to the row terminator
+;         int start = max(column, first);
+;         column = min(column + run, rowLimit); // Exclusive end of this run
+;         if (start >= column || color == transparency)
+;             continue;
+;
+;         int count = column - start;
+;         // A run is one color, so paint left to right even if mirrored.
+;         byte x = flipped ? origin - column : origin + start;
+;         if (x != nextX)
+;             setAddress(DATA0, visualRow + x);
+;
+;         while (count > 0) {           // nextPair
+;             setAddress(DATA1, priorityRow + (x >> 1));
+;             byte original = read(DATA1);
+;             byte packed = original;
+;             do {                      // One or two pixels in this byte
+;                 int shift = (x & 1) ? 0 : 4;
+;                 int p = (packed >> shift) & 15;
+;                 bool visible = (p >= 3) ? p <= priority
+;                                         : checkBelow(screenY, x, priority);
+;                 if (visible) {
+;                     if (p >= 3)       // Preserve control values 0..2
+;                         packed = (packed & ~(15 << shift)) | (priority << shift);
+;                     write(DATA0, (color << 4) | color);
+;                 } else {
+;                     read(DATA0);      // Skip pixel while advancing the address
+;                 }
+;                 ++x;
+;                 --count;
+;             } while (count > 0 && (x & 1)); // Finish the low nibble if needed
+;             if (packed != original)
+;                 write(DATA1, packed); // Do not rewrite unchanged priorities
+;         }
+;         nextX = x;                   // Reuse DATA0 for the next adjacent run
+;     }
+;     visualRow += BYTES_PER_ROW;
+;     priorityRow += PRIORITY_WIDTH;
+; }
+;
+; checkBelow(screenY, x, priority):
+;     // For a control pixel, find the first non-control priority beneath it.
+;     // The assembly saves DATA1, scans with increment 80 and restores
+;     // its address and increment before returning to the packed-byte loop.
+;     for (int y = screenY + 1; y < PICTURE_HEIGHT; ++y) {
+;         int p = readPriorityNibble(x, y);
+;         if (p >= 3)
+;             return p <= priority;
+;     }
+;     return true;                     // Only control pixels down to the bottom
+;
+; The C caller draws the optional control border and invalidates the
+; sprite image cache after this routine returns.
+;
 ;void bEDrawPictureRows(BufferStatus* bufferStatus, int top, byte height,
 ;    unsigned int visualRow, unsigned int priorityRow, byte first, byte limit,
 ;    byte origin, byte flipped, byte transparency, byte priority);
