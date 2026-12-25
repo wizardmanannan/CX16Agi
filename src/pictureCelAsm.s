@@ -5,6 +5,9 @@
 .segment "BANKRAM0E"
 .export _bEDrawPictureRows
 
+;void bEDrawPictureRows(BufferStatus* bufferStatus, int top, byte height,
+;    unsigned int visualRow, unsigned int priorityRow, byte first, byte limit,
+;    byte origin, byte flipped, byte transparency, byte priority);
 .proc _bEDrawPictureRows
     stream = ZP_TMP_23              ; Same reader as fillAsm.s
     packed = ZP_TMP_2
