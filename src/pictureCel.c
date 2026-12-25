@@ -18,7 +18,6 @@
 #define PICTURE_ADDR_LOW PICTURE_VERA_BYTE(VERA_addr_low)
 #define PICTURE_ADDR_HIGH PICTURE_VERA_BYTE(VERA_addr_high)
 #define PICTURE_ADDR_BANK PICTURE_VERA_BYTE(VERA_addr_bank)
-#define PICTURE_DATA0 PICTURE_VERA_BYTE(VERA_data0)
 #define PICTURE_DATA1 PICTURE_VERA_BYTE(VERA_data1)
 #define PICTURE_FX_CTRL PICTURE_VERA_BYTE(0x9f29) /* FX_CTRL with DCSEL = 2. */
 /* The priority map packs two AGI pixels per byte. The visual map instead
@@ -27,6 +26,13 @@
 #define PRIORITY_ROW_BYTES (PICTURE_WIDTH / 2)
 
 extern byte b9PreComputedPriority[CHAR_MAX];
+
+/* Same-bank helper in pictureCelAsm.s. The two starting addresses are
+** for column zero of the top row. [first, limit) is in source columns.
+*/
+extern void bEDrawPictureRows(BufferStatus* bufferStatus, int top, byte height,
+    unsigned int visualRow, unsigned int priorityRow, byte first, byte limit,
+    byte origin, byte flipped, byte transparency, byte priority);
 
 /* Port 1 is used for priority reads and writes. ADDR_BANK = 0 selects the
 ** low 64 KiB of VRAM with auto-increment off, so a read leaves the address
@@ -39,12 +45,6 @@ static byte picturePriorityByte(unsigned int address)
     PICTURE_ADDR_HIGH = (byte)(address >> 8);
     PICTURE_ADDR_BANK = 0;
     return PICTURE_DATA1;
-}
-
-static byte picturePriorityNibble(byte packed, byte odd)
-{
-    /* Even x occupies the high nibble; odd x occupies the low nibble. */
-    return odd ? (packed & 15) : (packed >> 4);
 }
 
 /* Write one control-border pixel without changing the neighboring pixel
@@ -85,13 +85,9 @@ static void picturePutPriority(int x, int y, byte priority)
 void bEDrawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
 {
     byte previousInterruptState;
-    byte* nextByte;
-    byte** data = &nextByte;
     BufferStatus localBufferStatus;
-    BufferStatus* bufferStatus = &localBufferStatus;
-    byte row, chunk, run, color, odd, packed, originalPriority, effectivePriority;
-    unsigned int column, priorityAddress, scanAddress, pictureAddress;
-    int screenX, screenY, scanY, boxTop, boxX, boxY, baseline;
+    byte first, limit, origin, leftClip, rightClip;
+    int top, boxTop, boxX, boxY, baseline;
 
     if (cel->width == 0 || cel->height == 0)
         return;
@@ -142,100 +138,41 @@ void bEDrawCelToPicture(Cel* cel, int x, int y, byte priority, byte border)
     }
     priority &= 15; /* The priority map stores four bits per pixel. */
 
-    /* Use the same 500-byte buffered reader as picture.c. The stream stays
-    ** in cel->bitmapBank; GET_NEXT refills the shared work area as needed,
-    ** including when a run or row terminator falls on a buffer boundary.
+    /* Clip just once. Convert the visible interval back to source order
+    ** for mirrored cels. The origin is x for forward runs, or the exclusive
+    ** right edge for mirrored runs. Only the low byte is needed because
+    ** adding/subtracting a clipped column always gives a visible screen x.
+    */
+    first = limit = 0;
+    origin = (byte)x;
+    if (x < PICTURE_WIDTH && x > -(int)cel->width) {
+        leftClip = x < 0 ? -x : 0;
+        rightClip = x + cel->width > PICTURE_WIDTH ? x + cel->width - PICTURE_WIDTH : 0;
+        if (cel->flipped) {
+            origin = (byte)(x + cel->width);
+            first = rightClip;
+            limit = cel->width - leftClip;
+        } else {
+            first = leftClip;
+            limit = cel->width - rightClip;
+        }
+    }
+
+    /* Start at the top of the cel, even when that row is clipped. The
+    ** assembly loop consumes every row in order, advancing both addresses
+    ** by one row stride. It never uses a clipped address to access VRAM.
+    ** GET_NEXT_ABS shares picture.c's 500-byte Golden RAM reader. The
+    ** BufferStatus must remain on the unbanked stack during refills.
     */
     localBufferStatus.bankedData = cel->bmp;
     localBufferStatus.bank = cel->bitmapBank;
     localBufferStatus.bufferCounter = 0;
-    *data = GOLDEN_RAM_WORK_AREA;
-    b5RefreshBuffer(bufferStatus);
-
-    /* RLE rows are stored top-to-bottom, while y names the bottom row. */
-    screenY = y - cel->height + 1;
-    for (row = 0; row < cel->height; row++, screenY++) {
-        column = 0;
-        /* Each nonzero byte is [4-bit color | 4-bit run length]; zero ends
-        ** the row. A row need not describe its full width: an omitted tail
-        ** leaves the existing picture untouched.
-        */
-        while (TRUE) {
-            GET_NEXT(chunk);
-            if (chunk == 0)
-                break;
-            run = chunk & 15;
-            color = chunk >> 4;
-            while (run--) {
-                /* Mirror the destination x, keeping the source stream in
-                ** its original order. x remains the cel's left edge.
-                */
-                screenX = cel->flipped ? x + cel->width - 1 - column : x + column;
-                /* Skip writes for transparent or clipped pixels, but keep
-                ** consuming the run so later pixels and rows stay aligned.
-                */
-                if (column < cel->width && color != cel->transparency &&
-                    screenX >= 0 && screenX < PICTURE_WIDTH &&
-                    screenY >= 0 && screenY < PICTURE_HEIGHT) {
-                    odd = (byte)screenX & 1;
-                    priorityAddress = (unsigned int)PRIORITY_START +
-                        (unsigned int)screenY * PRIORITY_ROW_BYTES + (screenX >> 1);
-                    packed = picturePriorityByte(priorityAddress);
-                    originalPriority = picturePriorityNibble(packed, odd);
-                    effectivePriority = originalPriority;
-
-                    /* Preserve existing control values 0..2 while painting
-                    ** the cel; the optional border is a separate step below.
-                    ** For visibility only, look down this same x column
-                    ** until finding a value above 2. Keep the original
-                    ** value separate from this effective display priority.
-                    ** Value 3 is not part of this scan/preservation rule.
-                    */
-                    scanY = screenY;
-                    scanAddress = priorityAddress;
-                    while (effectivePriority <= 2 && ++scanY < PICTURE_HEIGHT) {
-                        scanAddress += PRIORITY_ROW_BYTES;
-                        effectivePriority = picturePriorityNibble(picturePriorityByte(scanAddress), odd);
-                    }
-
-                    /* Larger priorities are in front; equal priorities
-                    ** allow this new pixel to replace the old one. If the
-                    ** scan reached the bottom with only control values,
-                    ** there is no display priority to block this pixel.
-                    */
-                    if (effectivePriority <= 2 || effectivePriority <= priority) {
-                        if (originalPriority > 2) {
-                            /* Replace just this pixel's priority nibble,
-                            ** preserving its neighbor in the packed byte.
-                            */
-                            if (odd)
-                                packed = (packed & 0xf0) | priority;
-                            else
-                                packed = (packed & 0x0f) | (priority << 4);
-                            PICTURE_CTRL = 1;
-                            PICTURE_ADDR_LOW = (byte)priorityAddress;
-                            PICTURE_ADDR_HIGH = (byte)(priorityAddress >> 8);
-                            PICTURE_ADDR_BANK = 0;
-                            PICTURE_DATA1 = packed;
-                        }
-
-                        /* The visual picture is vertically offset within
-                        ** the bitmap. One AGI pixel covers two 4-bit screen
-                        ** pixels, so both nibbles receive the original cel
-                        ** color, with no sprite transparency remapping.
-                        */
-                        pictureAddress = (unsigned int)(screenY + STARTING_ROW) * BYTES_PER_ROW + screenX;
-                        PICTURE_CTRL = 0;
-                        PICTURE_ADDR_LOW = (byte)pictureAddress;
-                        PICTURE_ADDR_HIGH = (byte)(pictureAddress >> 8);
-                        PICTURE_ADDR_BANK = 0;
-                        PICTURE_DATA0 = (color << 4) | color;
-                    }
-                }
-                column++;
-            }
-        }
-    }
+    b5RefreshBuffer(&localBufferStatus);
+    top = y - cel->height + 1;
+    bEDrawPictureRows(&localBufferStatus, top, cel->height,
+        (unsigned int)(top + STARTING_ROW) * BYTES_PER_ROW,
+        (unsigned int)PRIORITY_START + (unsigned int)top * PRIORITY_ROW_BYTES,
+        first, limit, origin, cel->flipped, cel->transparency, priority);
 
     /* The optional border changes only the priority map, not visible color.
     ** Its top was resolved from the baseline's priority band before the

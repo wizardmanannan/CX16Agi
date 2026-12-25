@@ -10,11 +10,19 @@ priority map. The painter and its local helpers run in bank `$0E`
 (`PICTURE_CEL_CODE_BANK`), entered through the existing wrapped-call
 trampoline. The caller passes a local, unbanked `Cel` structure.
 
-Cel data uses the same `BufferStatus`, `b5RefreshBuffer()` and `GET_NEXT`
-mechanism as `picture.c`. It is copied into the existing 500-byte Golden
-RAM work area, so the painter can execute from its code bank while decoding
-a cel stored in another bank. Every RLE byte, including row terminators,
-goes through that buffered reader. No new buffer or bank is allocated.
+The C entry point clips the horizontal bounds once, computes the initial
+row addresses and calls `bEDrawPictureRows` in `src/pictureCelAsm.s` directly
+in the same bank. The row loop uses the existing `GET_NEXT_ABS` macro,
+`BufferStatus` and `b5RefreshBuffer()` to read RLE bytes from the 500-byte
+Golden RAM work area. It consumes row terminators even on clipped rows.
+
+The loop skips transparent runs and writes each visible run left to right.
+Mirrored runs start at the reflected end of the source run. DATA0 advances
+one byte per pixel, including a read to skip a hidden pixel. DATA1 reads
+one packed priority byte for up to two pixels in the run and writes it back
+only if it changed. Control pixels keep their original priority. For such
+pixels DATA1 temporarily steps down the same column in 80-byte increments
+and returns to the packed byte before any write.
 
 When automatic priority or a control border needs the priority table, the
 painter first copies that table into the same work area and resolves the
@@ -56,8 +64,11 @@ That is separate from preserving the caller's state across the whole
 
 ## Validation
 
-`tests/test_add_to_pic.py` compiles the production C routine and executes it
-with the cc65 runtime on py65's 65C02. The drawing tests compare complete VRAM
+`tests/test_add_to_pic.py` builds the production C and assembly painter
+and runs it with the cc65 runtime on py65's 65C02. A synthetic 48×32 cel
+with three solid bars must fit within one frame of CPU time at 8 MHz and
+60 Hz. The timing includes the initial buffer copy and excludes IRQs.
+The drawing tests compare complete VRAM
 against a separate pixel reference, covering colors and transparency,
 neighboring priority nibbles, priority rejection, control pixels, mirroring,
 baseline priorities, borders, clipping and the VERA exit-state contract.
