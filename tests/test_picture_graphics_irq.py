@@ -14,7 +14,7 @@ import unittest
 from py65.devices.mpu65c02 import MPU
 from test_add_to_pic import (default_priority_table, encode_rows, put_maps, reference,
                              sprite_invalidation_fixture, buffered_painter_sources,
-                             BUFFER_SIZE, PAINTER_BANK, BITMAP_BANK)
+                             BUFFER_SIZE, PAINTER_BANK, BITMAP_BANK, picture_row_source)
 import test_picture_irq as irq
 
 
@@ -82,12 +82,9 @@ class GraphicsMemory(irq.Memory):
 
 
 def graphics_source():
-    helpers = (SRC / "helpersAsm.s").read_text()
-    start = helpers.index(".macro REFRESH_BUFFER_ABS")
-    end = helpers.index(";Assumes args are in a/x and C stack", start)
     # TMP's production definition is in wordsAsm.s; fillStack.s shares it.
-    source = '\n.import popa, popax, pusha, pushax, _b5RefreshBuffer\nTMP = ZP_TMP_6\n'
-    source += helpers[start:end]
+    source = '\n.import pusha, pushax\nTMP = ZP_TMP_6\n'
+    source += picture_row_source(include_trampoline=False)
     for path in ("lineDrawing.s", "fillStack.s", "fillAsm.s"):
         source += irq.without_dependencies(path)
     source += '''
