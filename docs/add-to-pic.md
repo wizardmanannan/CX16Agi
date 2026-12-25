@@ -1,6 +1,6 @@
 # Permanent picture cels and priority
 
-`b9AddToPic` now uses `drawCelToPicture` in `src/pictureCel.c`. This paints
+`b9AddToPic` now uses `bEDrawCelToPicture` in `src/pictureCel.c`. This paints
 the cel's original RLE data into both the visual picture and the packed
 priority map. The painter and its local helpers run in bank `$0E`
 (`PICTURE_CEL_CODE_BANK`), entered through the existing wrapped-call

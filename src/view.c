@@ -2485,7 +2485,7 @@ void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int bCol)
 	getLoadedLoop(&localView, &localLoop, lNum);
 	getLoadedCel(&localLoop, &localCel, cNum);
 
-	drawCelToPicture(&localCel, x, y, (byte)pNum, (byte)bCol);
+	bEDrawCelToPicture(&localCel, x, y, (byte)pNum, (byte)bCol);
 }
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM0A")
