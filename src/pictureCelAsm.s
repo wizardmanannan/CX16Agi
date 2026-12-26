@@ -14,17 +14,17 @@
 ; setIncrement(DATA0, 1);                // One byte per AGI pixel
 ; setIncrement(DATA1, 0);                // Read/modify/write packed priority
 ; for (int screenY = top; height != 0; --height, ++screenY) {
-;     int rowLimit = (screenY >= 0 && screenY < PICTURE_HEIGHT) ? limit : 0;
+;     int columnLimit = (screenY >= 0 && screenY < PICTURE_HEIGHT) ? limit : 0;
 ;     int column = 0;
 ;     int nextX = 255;                    // No current visual address yet
 ;
 ;     while ((chunk = getNextRLEByte()) != 0) { // GET_NEXT_ABS refills as needed
 ;         int run = chunk & 15;
 ;         int color = chunk >> 4;
-;         if (column >= rowLimit || run == 0)
+;         if (column >= columnLimit || run == 0)
 ;             continue;                 // Still consume to the row terminator
 ;         int start = max(column, first);
-;         column = min(column + run, rowLimit); // Exclusive end of this run
+;         column = min(column + run, columnLimit); // Exclusive end of this run
 ;         if (start >= column || color == transparency)
 ;             continue;
 ;
@@ -84,7 +84,7 @@
     packed = ZP_TMP_2
     colour = ZP_TMP_2 + 1
     column = ZP_TMP_3
-    rowLimit = ZP_TMP_3 + 1
+    columnLimit = ZP_TMP_3 + 1
     visualRow = ZP_TMP_4
     priorityRow = ZP_TMP_5
     priority = ZP_TMP_6
@@ -147,14 +147,14 @@
 
 nextRow:
     stz column
-    stz rowLimit
+    stz columnLimit
     lda screenY + 1
     bne nextRun
     lda screenY
     cmp #PICTURE_HEIGHT
     bcs nextRun
     lda limit
-    sta rowLimit
+    sta columnLimit
     lda #$ff
     sta nextX
 
@@ -167,7 +167,7 @@ nextRun:
     ; Consume through the row terminator even for an entirely clipped row.
     ; Clamp the exclusive end before adding another run can wrap the column.
     lda column
-    cmp rowLimit
+    cmp columnLimit
     bcs nextRun
     tay
     txa
@@ -176,10 +176,10 @@ nextRun:
     clc
     adc column
     bcs clampEnd
-    cmp rowLimit
+    cmp columnLimit
     bcc haveEnd
 clampEnd:
-    lda rowLimit
+    lda columnLimit
 haveEnd:
     sta column
     cmp first
