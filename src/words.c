@@ -77,11 +77,20 @@ void b12RecoverWordsTextStart(char* tempWordsTextStart, byte tempWordsTextStartB
     b10BankedDealloc((byte*)tempWordsTextStart, tempWordsTextStartBank);
 }
 
+static void seekWords(long position)
+{
+    if (b6Cx16_fseek(FILE_OPEN_ADDRESS, position)) {
+        cbm_close(SEQUENTIAL_LFN);
+        printf("Failed to seek in WORDS.TOK");
+        exit(EXIT_FAILURE);
+    }
+}
+
 long b12CalculateStartPosition()
 {
     byte data[2];
 
-    b6Cx16_fseek(FILE_OPEN_ADDRESS, 0);
+    seekWords(0);
     if (!cbm_read(SEQUENTIAL_LFN, &data[0], 2))
     {
         printf("Failed to read from file");
@@ -118,7 +127,7 @@ int b12CalcNumWords(long startPos)
     int synMax, synNum, wordCount = 0;
 
     
-    b6Cx16_fseek(FILE_OPEN_ADDRESS, startPos);
+    seekWords(startPos);
 
     while (cbm_read(SEQUENTIAL_LFN, &data, 1)) {
 #ifdef VERBOSE_CALC_WORDS
@@ -373,7 +382,7 @@ void b12LoadWords()
     cbm_close(SEQUENTIAL_LFN);
 
     lfn = b12OpenWords();
-    b6Cx16_fseek(FILE_OPEN_ADDRESS, startPos);
+    seekWords(startPos);
 
 #ifdef VERBOSE_WORDS
     printf("the start pos is %lu\n", startPos);

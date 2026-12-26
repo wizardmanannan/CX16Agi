@@ -161,12 +161,17 @@ void b10InitDynamicMemory()
 //	return _memoryAreas[memoryArea].start - &[ALLOCATION_ARRAY_START_INDEX]
 //}
 
-byte* b10BankedAlloc(int size, byte* bank)
+byte* b10TryBankedAlloc(int size, byte* bank)
 {
 
 	byte i, j;
 	byte* result = 0;
 	byte* allocationByte = 0;
+
+	if (!_memoryAreas || !bank || size <= 0)
+	{
+		return 0;
+	}
 
 	for (i = 0; i < NO_SIZES && !result; i++)
 	{
@@ -204,6 +209,12 @@ byte* b10BankedAlloc(int size, byte* bank)
 			}
 		}
 
+	return result;
+}
+
+byte* b10BankedAlloc(int size, byte* bank)
+{
+	byte* result = b10TryBankedAlloc(size, bank);
 	if (!result)
 	{
 		printf(B10_OUT_DYNAMIC,size);

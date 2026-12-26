@@ -90,6 +90,8 @@ void b5DebugFileRead(char* debugFileName, byte* ptrDebugBank)
 #define NO_READ_SIZES 4
 
 	lfn = b6Cbm_openForSeeking(debugFileName);
+	if (!lfn)
+		return;
 
 	debugBankPtr = b10BankedAlloc(LARGE_SIZE, ptrDebugBank);
 
