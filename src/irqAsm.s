@@ -72,6 +72,12 @@ PW2_MULT_16_CHAIN
 PW2_MULT_16_CHAIN
 PW2_MULT_16_CHAIN
 ;Low Byte Y, High Byte X
+; A zero low byte represents a full 256-entry first pass.
+; Account for that page before entering the existing countdown.
+cpy #0
+bne :+
+dex
+:
 
 lda ZP_PALETTE_BYTE
 @loop:
@@ -110,6 +116,9 @@ bpl @loop
 rts
 
 handleDisplayText:
+; Count actual rendered rows, including explicit newlines.
+lda #1
+sta _b3PaletteRows
 SET_VERA_ADDRESS_ABSOLUTE _displayTextAddressToCopyTo, #$0, #$2
 
 lda _currentTextBuffer
@@ -126,6 +135,10 @@ beq @end ; If we get a zero that means a terminator stop
 cmp #NEW_LINE
 bne @storeToVera
 jsr b3DisplayTextNewLine
+lda _displayTextAddressToCopyTo + 1
+cmp #> (MAP_BASE + TILE_LAYER_HEIGHT * TILE_LAYER_BYTES_PER_ROW)
+bcs @end ; Do not draw beyond the text layer.
+inc _b3PaletteRows
 bra @incrementInnerLoop ; If it is a new line we shouldn't store it to the VERA
 
 @storeToVera:
