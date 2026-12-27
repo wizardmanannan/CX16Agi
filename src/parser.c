@@ -196,80 +196,89 @@ void b7PollKeyboard()
 		sprintf(b7OutputString, "%s%s%c", b7Temp, b7CurrentInputStr, cursorChar);
 	}
 
-	do {
-		GET_IN(ch);
+	/* AGI scripts read v19 once per interpreter cycle. Leave later keys
+	** in the KERNAL queue so each one gets its own logic execution. */
+	GET_IN(ch);
 
-		if (ch) {
+	if (ch) {
+		/* v19 is an AGI character, but controllers and command-line editing
+		** below still need the original PETSCII key. */
+		if (ch >= KEY_CAP_A && ch <= KEY_CAP_Z)
+			var[19] = ch - KEY_CAP_A + AGI_A_ASCII;
+		else if (ch >= KEY_LOWER_A && ch <= KEY_LOWER_Z)
+			var[19] = ch - KEY_LOWER_A + AGI_a_ASCII;
+		else if (ch == KEY_BACKSPACE)
+			var[19] = AGI_BACKSPACE_ASCII;
+		else
 			var[19] = ch;
-			lastKey = ch;  /* Store key value for have.key() cmd */
-			if (ch == 0x1C) ch |= 0x0D; /* Handle keypad ENTER */
-		
-			//if ((ch >> 8) == KEY_F11) saveSnapShot();
+		lastKey = ch;  /* Store key value for have.key() cmd */
+		if (ch == 0x1C) ch |= 0x0D; /* Handle keypad ENTER */
 
-			/* Handle arrow keys */
-			if (controlMode == PLAYER_CONTROL) {
-				switch (ch) {
-				case KEY_UP: b7HandleDirection(1); return;
-				case KEY_PGUP: b7HandleDirection(2); return;
-				case KEY_RIGHT: b7HandleDirection(3); return;
-				case KEY_PGDN: b7HandleDirection(4); return;
-				case KEY_DOWN: b7HandleDirection(5); return;
-				case KEY_END: b7HandleDirection(6); return;
-				case KEY_LEFT: b7HandleDirection(7); return;
-				case KEY_HOME: b7HandleDirection(8); return;
-				}
-			}
-           
-			if (!b1SetControllerByPetscii(ch) && inputLineDisplayed) {
-				switch (ch & 0xff) {
-				case KEY_TAB:  /* Ignore these when building input string */
-				case KEY_ESC:
-					/* closedown(); */
-					break;
-				case KEY_ENTER:
-					if (b5IsDebuggingEnabled() && !strcmp(b7CurrentInputStr, SHOW_PRIORITY))
-					{
-						trampolineDebug(bDbgShowPriority);
-					}
-					b7LookupWords(b7CurrentInputStr);
-					b7CurrentInputStr[0] = 0;
-					strPos = 0;
-					sprintf(b7OutputString, "%s%s%c", b7Temp, b7CurrentInputStr, cursorChar);
-					strcpy(b7LastLine, b7CurrentInputStr);
-					break;
-				case KEY_BACKSPACE:   /* Backspace */
-					if (strPos > 0) {
-						strPos--;
-						b7CurrentInputStr[strPos] = 0;
-						sprintf(b7OutputString, "%s%s%c ", b7Temp, b7CurrentInputStr, cursorChar);
-						//drawBigString(screen, " ", (strPos*16), 448, 7, 0);
-					}
-					else
-						return;
-					break;
-				default:
-					if (strlen(b7CurrentInputStr) < MAX_INPUT_STRING_LENGTH && (ch >= KEY_CAP_A && ch <= KEY_CAP_Z || ch >= KEY_LOWER_A && ch <= KEY_LOWER_Z || ch >= KEY_1 && ch <= KEY_9 || ch == SPACE))
-					{
-						if (ch >= KEY_CAP_A && ch <= KEY_CAP_Z)
-						{
-							ch -= KEY_CAP_A - KEY_LOWER_A;
-							ch += ASCII_DIFF;
-						}
-						else if (ch >= KEY_LOWER_A && ch <= KEY_LOWER_Z)
-						{
-							ch += ASCII_DIFF;
-						}
-						
-						b7CurrentInputStr[strPos] = (ch);
-						strPos++;
-						b7CurrentInputStr[strPos] = 0;
-						sprintf(b7OutputString, "%s%s%c", b7Temp, b7CurrentInputStr, cursorChar);
-					}
-					break;
-				}
+		//if ((ch >> 8) == KEY_F11) saveSnapShot();
+
+		/* Handle arrow keys */
+		if (controlMode == PLAYER_CONTROL) {
+			switch (ch) {
+			case KEY_UP: b7HandleDirection(1); return;
+			case KEY_PGUP: b7HandleDirection(2); return;
+			case KEY_RIGHT: b7HandleDirection(3); return;
+			case KEY_PGDN: b7HandleDirection(4); return;
+			case KEY_DOWN: b7HandleDirection(5); return;
+			case KEY_END: b7HandleDirection(6); return;
+			case KEY_LEFT: b7HandleDirection(7); return;
+			case KEY_HOME: b7HandleDirection(8); return;
 			}
 		}
-	} while (ch);
+
+		if (!b1SetControllerByPetscii(ch) && inputLineDisplayed) {
+			switch (ch & 0xff) {
+			case KEY_TAB:  /* Ignore these when building input string */
+			case KEY_ESC:
+				/* closedown(); */
+				break;
+			case KEY_ENTER:
+				if (b5IsDebuggingEnabled() && !strcmp(b7CurrentInputStr, SHOW_PRIORITY))
+				{
+					trampolineDebug(bDbgShowPriority);
+				}
+				b7LookupWords(b7CurrentInputStr);
+				b7CurrentInputStr[0] = 0;
+				strPos = 0;
+				sprintf(b7OutputString, "%s%s%c", b7Temp, b7CurrentInputStr, cursorChar);
+				strcpy(b7LastLine, b7CurrentInputStr);
+				break;
+			case KEY_BACKSPACE:   /* Backspace */
+				if (strPos > 0) {
+					strPos--;
+					b7CurrentInputStr[strPos] = 0;
+					sprintf(b7OutputString, "%s%s%c ", b7Temp, b7CurrentInputStr, cursorChar);
+					//drawBigString(screen, " ", (strPos*16), 448, 7, 0);
+				}
+				else
+					return;
+				break;
+			default:
+				if (strlen(b7CurrentInputStr) < MAX_INPUT_STRING_LENGTH && (ch >= KEY_CAP_A && ch <= KEY_CAP_Z || ch >= KEY_LOWER_A && ch <= KEY_LOWER_Z || ch >= KEY_1 && ch <= KEY_9 || ch == SPACE))
+				{
+					if (ch >= KEY_CAP_A && ch <= KEY_CAP_Z)
+					{
+						ch -= KEY_CAP_A - KEY_LOWER_A;
+						ch += ASCII_DIFF;
+					}
+					else if (ch >= KEY_LOWER_A && ch <= KEY_LOWER_Z)
+					{
+						ch += ASCII_DIFF;
+					}
+
+					b7CurrentInputStr[strPos] = (ch);
+					strPos++;
+					b7CurrentInputStr[strPos] = 0;
+					sprintf(b7OutputString, "%s%s%c", b7Temp, b7CurrentInputStr, cursorChar);
+				}
+				break;
+			}
+		}
+	}
 }
 
 /***************************************************************************
