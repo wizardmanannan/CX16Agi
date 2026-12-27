@@ -80,7 +80,13 @@ void b6AdjustEgoPosition()
 void b6DiscardResources()
 {
     int i;
-    for (i = 0; i < 256; i++) b6DiscardPictureFile(i);
+    for (i = 0; i < 256; i++) {
+        b6DiscardPictureFile(i);
+        // Objects and sprite metadata have already been reset by new.room.
+        // Variable-selected views are missing from static dependency lists,
+        // so discard every loaded view before loading the next room.
+        b9DiscardView(i);
+    }
 }
 
 /***************************************************************************
