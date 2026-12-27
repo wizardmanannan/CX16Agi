@@ -45,43 +45,27 @@ REENABLE_INTERRUPTS
 ;Handlers
 .segment "BANKRAM03"
 _b3PaletteAddress: .res 4 ;Should be three bytes, but there is no data type in C for handling 3 byte values
-_b3PaletteRows: .byte $0
 _b3PaletteNumber: .byte $0
 _b3TextModeTileByte: .byte TILE_BYTE_2
 _b3TextBackground: .byte $0
-ZP_PALETTE_BYTE = ZP_TMP_2
 
-
+; X is the number of tile rows visited by handleDisplayText. Count rows
+; directly so an exact multiple of 256 tiles never adds an extra page.
 b3SetPalette:
+SET_VERA_ADDRESS_ABSOLUTE _b3PaletteAddress, #$0, #$2
 lda _b3PaletteNumber
 asl
 asl
 asl
 asl
-sta ZP_PALETTE_BYTE
-
-SET_VERA_ADDRESS_ABSOLUTE _b3PaletteAddress, #$0, #$2
-
-lda _b3PaletteRows
-ldx #$0
-
-PW2_MULT_16_CHAIN
-PW2_MULT_16_CHAIN
-PW2_MULT_16_CHAIN
-PW2_MULT_16_CHAIN
-PW2_MULT_16_CHAIN
-PW2_MULT_16_CHAIN
-;Low Byte Y, High Byte X
-
-lda ZP_PALETTE_BYTE
+@row:
+ldy #TILE_LAYER_WIDTH
 @loop:
 sta VERA_data0
-@checkLoopLow:
 dey
 bne @loop
-@checkLoopHigh:
 dex
-bpl @loop
+bne @row
 
 rts
 
@@ -110,6 +94,9 @@ bpl @loop
 rts
 
 handleDisplayText:
+; display/display.v can contain explicit newlines with word wrap off.
+; Count the rows in the final text as we draw it, including any borders.
+ldx #1
 SET_VERA_ADDRESS_ABSOLUTE _displayTextAddressToCopyTo, #$0, #$2
 
 lda _currentTextBuffer
@@ -126,6 +113,10 @@ beq @end ; If we get a zero that means a terminator stop
 cmp #NEW_LINE
 bne @storeToVera
 jsr b3DisplayTextNewLine
+lda _displayTextAddressToCopyTo + 1
+cmp #> (MAP_BASE + TILE_LAYER_HEIGHT * TILE_LAYER_BYTES_PER_ROW)
+bcs @end ; The next row would be in sprite VRAM.
+inx
 bra @incrementInnerLoop ; If it is a new line we shouldn't store it to the VERA
 
 @storeToVera:
