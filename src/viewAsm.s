@@ -2989,15 +2989,129 @@ _b9AnimateObjects:
     rts
 
 
-b9UpdateObjectDirection:
-ldy _offsetOfMotion
-lda (VIEW_POS_LOCAL_VIEW_TAB),y
-beq @return
+; AGI block() is independent of both picture control lines and other objects.
+; Keep its state with the view table in bank 9.
+b9BlockActive: .byte FALSE
+b9BlockLeft:   .byte 0
+b9BlockTop:    .byte 0
+b9BlockRight:  .byte 0
+b9BlockBottom: .byte 0
 
-lda VIEW_POS_ENTRY_NUM
-TRAMPOLINE #MOVEMENT_BANK, _bADetermineMovement
+.export _b9ClearBlock
+_b9ClearBlock:
+    stz b9BlockActive
+    rts
+
+b9UpdateObjectDirection:
+    GET_STRUCT_8_STORED_OFFSET _offsetOfStepTimeCount, VIEW_POS_LOCAL_VIEW_TAB
+    cmp #1
+    bne @return
+    GET_STRUCT_8_STORED_OFFSET _offsetOfMotion, VIEW_POS_LOCAL_VIEW_TAB
+    beq @checkBlock                 ; Player-directed movement also observes blocks.
+
+    ; Completing move.obj can point VIEW_POS_LOCAL_VIEW_TAB at a temporary
+    ; copy. Restore the iterator's pointer before reading the chosen direction.
+    lda VIEW_POS_LOCAL_VIEW_TAB
+    pha
+    lda VIEW_POS_LOCAL_VIEW_TAB + 1
+    pha
+    lda VIEW_POS_ENTRY_NUM
+    TRAMPOLINE #MOVEMENT_BANK, _bADetermineMovement
+    pla
+    sta VIEW_POS_LOCAL_VIEW_TAB + 1
+    pla
+    sta VIEW_POS_LOCAL_VIEW_TAB
+
+@checkBlock:
+    lda b9BlockActive
+    beq @return
+    GET_STRUCT_8_STORED_OFFSET _offsetOfFlags, VIEW_POS_LOCAL_VIEW_TAB
+    and #IGNOREBLOCKS
+    bne @return
+    GET_STRUCT_8_STORED_OFFSET _offsetOfDirection, VIEW_POS_LOCAL_VIEW_TAB
+    beq @return
+    tax
+    jmp b9CheckBlock
 @return:
-rts
+    rts
+
+; void b9CheckBlock(ViewTable *obj, byte direction)
+; VIEW_POS_LOCAL_VIEW_TAB points to obj, X holds direction.
+; Before the logic scan, check the left end of the baseline:
+;   nextX = x + xs_tab[direction] * obj->stepSize;
+;   nextY = y + ys_tab[direction] * obj->stepSize;
+;   if (inside(x, y) != inside(nextX, nextY)) {
+;       obj->direction = 0;
+;       if (obj == ego) var[6] = 0;
+;   }
+b9CheckBlock:
+    GET_STRUCT_8_STORED_OFFSET _offsetOfXPos, VIEW_POS_LOCAL_VIEW_TAB, sreg
+    GET_STRUCT_8_STORED_OFFSET _offsetOfYPos, VIEW_POS_LOCAL_VIEW_TAB, sreg + 1
+    jsr @inside
+    pha
+
+    lda sreg
+    ldy xs_tab,x
+    jsr @stepAxis
+    sta sreg
+    lda sreg + 1
+    ldy ys_tab,x
+    jsr @stepAxis
+    sta sreg + 1
+    jsr @inside
+    sta sreg
+    pla
+    cmp sreg
+    beq @done
+    ldy _offsetOfDirection
+    lda #0
+    sta (VIEW_POS_LOCAL_VIEW_TAB),y
+    lda VIEW_POS_ENTRY_NUM
+    bne @done
+    stz SET_VAR_OFFSET + EGODIR    ; b6Interpret reloads ego's direction from v6.
+@done:
+    rts
+
+; A is the coordinate, Y is -1, 0 or +1. A step beyond the byte range
+; cannot end inside any block. Return 0 in that case to avoid wrapping.
+@stepAxis:
+    cpy #0
+    beq @stepped
+    bmi @subtract
+    ldy _offsetOfStepSize
+    clc
+    adc (VIEW_POS_LOCAL_VIEW_TAB),y
+    bcc @stepped
+    bra @outOfRange
+@subtract:
+    ldy _offsetOfStepSize
+    sec
+    sbc (VIEW_POS_LOCAL_VIEW_TAB),y
+    bcs @stepped
+@outOfRange:
+    lda #0
+@stepped:
+    rts
+
+; The edges are outside, so the player can reach a trigger on the boundary.
+@inside:
+    lda b9BlockLeft
+    cmp sreg
+    bcs @no
+    lda sreg
+    cmp b9BlockRight
+    bcs @no
+    lda b9BlockTop
+    cmp sreg + 1
+    bcs @no
+    lda sreg + 1
+    cmp b9BlockBottom
+    bcs @no
+    lda #TRUE
+    rts
+@no:
+    lda #FALSE
+    rts
 
 ; void b9LoopThroughAnimatedObjects(uint8_t requiredFlagsMask)
 ; -----------------------------------------------------------------------------

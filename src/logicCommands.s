@@ -761,8 +761,8 @@ jmpTableCommands1:
 .addr b2Get_dirCCall
 .addr b2Ignore_blocksCCall
 .addr b2Observe_blocksCCall
-.addr b1NoOp_4
-.addr b1NoOp_0
+.addr b9Block
+.addr b9Unblock
 .addr b3GetCCall
 .addr b3Get_vCCall
 .addr b3DropCCall
@@ -1561,6 +1561,27 @@ b2Ignore_blocksCCall:
 b2Observe_blocksCCall:
         jsr _b2Observe_blocks
         jmp mainLoop
+
+.segment "BANKRAM09"
+; block(x1, y1, x2, y2) replaces the room's single movement rectangle.
+; Use the normal reader even when the operands straddle a code window.
+b9Block:
+        jsr _loadAndIncWinCode
+        sta b9BlockLeft
+        jsr _loadAndIncWinCode
+        sta b9BlockTop
+        jsr _loadAndIncWinCode
+        sta b9BlockRight
+        jsr _loadAndIncWinCode
+        sta b9BlockBottom
+        lda #TRUE
+        sta b9BlockActive
+        jmp mainLoop
+
+b9Unblock:
+        jsr _b9ClearBlock
+        jmp mainLoop
+
 .segment "BANKRAM03"
 b3GetCCall:
         jsr _b3Get

@@ -1356,17 +1356,6 @@ void b2Observe_blocks() // 1, 0x00
 	return;
 }
 
-//void b3Block() // 4, 0x00 
-//{
-//	/* Is this used anywhere? - Not implemented at this stage */
-//	*data += 4;
-//}
-//
-//void b3Unblock() // 0, 0x00 
-//{
-//
-//}
-
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM03")
 
@@ -1889,7 +1878,6 @@ byte b4Restart_game() // 0, 0x00
 		b3SetTextColor(15, 0);
 		horizon = DEFAULT_HORIZON;
 		controlMode = PLAYER_CONTROL;
-		//TODO: Blocking	 
 		asm("sei");
 		b6Clear();
 		b4Status_line_off();

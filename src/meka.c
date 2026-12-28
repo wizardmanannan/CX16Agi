@@ -124,7 +124,6 @@ void b6NewRoom()
         b4LoadUnloadDependencies(lastRoomLoaded, FALSE, FALSE);
     }
 
-    //unblock();
     var[4] = 0;
     var[5] = 0;
     var[9] = 0;

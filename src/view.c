@@ -1902,6 +1902,7 @@ void b9LoadCelFromViewTab(ViewTable* localViewtab, byte celNum)
 #pragma wrapped-call (push, trampoline, VIEW_CODE_BANK_1)
 extern boolean b9Collide(ViewTable* localViewtab, byte entryNum);
 extern boolean b9CanBeHere(ViewTable* localViewtab, byte entryNum);
+extern void b9ClearBlock(void);
 #pragma wrapped-call (pop)
 
 void bAResetViewtabs(boolean fullReset)
@@ -1909,6 +1910,9 @@ void bAResetViewtabs(boolean fullReset)
 	int entryNum;
 	byte i;
 	ViewTable localViewtab;
+
+	/* Startup, new.room and restart.game all reset the movement rectangle. */
+	b9ClearBlock();
 
 	for (entryNum = 0; entryNum < VIEW_TABLE_SIZE; entryNum++) {
 		getViewTab(&localViewtab, entryNum);
