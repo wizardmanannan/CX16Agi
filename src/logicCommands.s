@@ -2352,20 +2352,27 @@ bFSaid:
 ; ------------------------------------------------------------
 
 @incrementByUnusedWordsTrue:
+    lda #INT_FLAG_HAD_MATCH
+    SET_FLAG_NON_INTERPRETER sreg
 
     inx
     inx
 
+    stp
     stx sreg
-    sec
     lda NO_ARGS
+    asl
+    sec
     sbc sreg
     sta sreg
     stz sreg + 1
 
+    beq @goToTrue
+
     INC_CODE_BY sreg
 
-    jmp returnFromOpCodeFalse
+    @goToTrue:
+    jmp returnFromOpCodeTrue
 
 b1Compare_stringsCCall:
     jsr _b1Compare_strings
