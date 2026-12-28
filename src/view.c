@@ -48,8 +48,10 @@ byte priorityBase = DEFAULT_PRIORITY_BASE;
 #define NO_PRIORITIES (MAX_SPRITE_PRIORITY - MIN_SPRITE_PRIORITY)
 
 #define BYTES_PER_SPRITE_UPDATE 7
-#define SPRITE_UPDATED_BUFFER_SIZE  VIEW_TABLE_SIZE * BYTES_PER_SPRITE_UPDATE * 2
+#define SPRITE_UPDATED_BUFFER_SIZE 256
 extern byte bESpritesUpdatedBuffer[SPRITE_UPDATED_BUFFER_SIZE];
+extern const byte bEBackBufferSizeToWidth[];
+extern const byte bEBackBufferSizeToHeight[];
 
 //These views are believed to have sprite memory allocated. It is possible for the value to be falsely true, but not falsely false. 
 boolean viewsWithSpriteMem[VIEW_TABLE_SIZE];
@@ -70,11 +72,9 @@ BITMAP* spriteScreen;
 
 extern byte* var;
 extern boolean* flag;
-extern char string[12][40];
+extern char b7String[12][40];
 extern byte horizon;
 extern int dirnOfEgo;
-
-#define MAX_INACTIVE_METADATA 10
 
 extern byte bEBulkAllocatedAddresses[VIEW_TABLE_SIZE * sizeof(VeraSpriteAddress) * MAX_BULK_ALLOCATED_SIZE];
 
@@ -181,20 +181,20 @@ void testGoodPositionFunction(byte x, byte y, byte xSize, byte ySize, byte expec
 
 	localViewTab.xPos = x;
 	localViewTab.yPos = y;
-    localViewTab.xsize = xSize;
+	localViewTab.xsize = xSize;
 	localViewTab.ysize = ySize;
 
 	printf("we set ySize to %d and its address is %p. the offset is %d. the local view tab addres is %p\n", localViewTab.ysize, &localViewTab.ysize, offsetOfYSize, &localViewTab);
 
 	localViewTab.flags = flags;
-	
+
 	horizon = expectedHorizon;
 
-    actualResult = b9GoodPosition(&localViewTab);
+	actualResult = b9GoodPosition(&localViewTab);
 
 	printf(testString);
 
-	if(actualResult != expectedResult)
+	if (actualResult != expectedResult)
 	{
 		printf("xxxxxxxxxxxxxxxxxxxxxxxxxxfail expected %d \n", expectedResult);
 	}
@@ -210,124 +210,124 @@ void testGoodPositionFunction(byte x, byte y, byte xSize, byte ySize, byte expec
 boolean trap;
 void testGoodPosition()
 {
-    // 1) inside bounds, above horizon
-    testGoodPositionFunction(
-        MINX + 5, MINY + 10, 10, 8,
-        /*horizon*/ MINY + 4,
-        /*expected*/ TRUE,
-        "inside bounds, above horizon\n",
-        0
-    );
+	// 1) inside bounds, above horizon
+	testGoodPositionFunction(
+		MINX + 5, MINY + 10, 10, 8,
+		/*horizon*/ MINY + 4,
+		/*expected*/ TRUE,
+		"inside bounds, above horizon\n",
+		0
+	);
 
-    // 2) full width fits exactly
-    testGoodPositionFunction(
-        MINX, MINY + 5,
-        (byte)((MAXX + 1) - MINX), 1,
-        /*horizon*/ MINY,
-        /*expected*/ TRUE,
-        "full width fits exactly\n",
-        0
-    );
+	// 2) full width fits exactly
+	testGoodPositionFunction(
+		MINX, MINY + 5,
+		(byte)((MAXX + 1) - MINX), 1,
+		/*horizon*/ MINY,
+		/*expected*/ TRUE,
+		"full width fits exactly\n",
+		0
+	);
 
-    // 3) touches top boundary
-    testGoodPositionFunction(
-        MINX + 3, MINY, 4, 1,
-        /*horizon*/ 1,
-        /*expected*/ TRUE,
-        "touches top boundary\n",
-        IGNOREHORIZON
-    );
+	// 3) touches top boundary
+	testGoodPositionFunction(
+		MINX + 3, MINY, 4, 1,
+		/*horizon*/ 1,
+		/*expected*/ TRUE,
+		"touches top boundary\n",
+		IGNOREHORIZON
+	);
 
-    // 4) touches bottom boundary
-    testGoodPositionFunction(
-        MINX + 3, MAXY, 4, 2,
-        /*horizon*/ MINY,
-        /*expected*/ TRUE,
-        "touches bottom boundary\n",
-        0
-    );
+	// 4) touches bottom boundary
+	testGoodPositionFunction(
+		MINX + 3, MAXY, 4, 2,
+		/*horizon*/ MINY,
+		/*expected*/ TRUE,
+		"touches bottom boundary\n",
+		0
+	);
 
-    // 5) exceeds right bound
-    testGoodPositionFunction(
-        (byte)(MAXX - 5), MINY + 5, 7, 3,
-        /*horizon*/ MINY,
-        /*expected*/ FALSE,
-        "exceeds right bound\n",
-        0
-    );
+	// 5) exceeds right bound
+	testGoodPositionFunction(
+		(byte)(MAXX - 5), MINY + 5, 7, 3,
+		/*horizon*/ MINY,
+		/*expected*/ FALSE,
+		"exceeds right bound\n",
+		0
+	);
 
-    // 6) exceeds top bound
-    testGoodPositionFunction(
-        MINX + 2, MINY, 3, 1,
-        /*horizon*/ MINY - 5,
-        /*expected*/ FALSE,
-        "exceeds top bound\n",
-        0
-    );
+	// 6) exceeds top bound
+	testGoodPositionFunction(
+		MINX + 2, MINY, 3, 1,
+		/*horizon*/ MINY - 5,
+		/*expected*/ FALSE,
+		"exceeds top bound\n",
+		0
+	);
 
-    // 7) exceeds bottom bound
-    testGoodPositionFunction(
-        MINX + 2, (byte)(MAXY + 1), 3, 2,
-        /*horizon*/ MINY,
-        /*expected*/ TRUE,
-        "exceeds bottom bound\n",
-        0
-    );
+	// 7) exceeds bottom bound
+	testGoodPositionFunction(
+		MINX + 2, (byte)(MAXY + 1), 3, 2,
+		/*horizon*/ MINY,
+		/*expected*/ TRUE,
+		"exceeds bottom bound\n",
+		0
+	);
 
 	// 8) blocked by horizon
-    testGoodPositionFunction(
-        MINX + 5, MINY + 6, 4, 3,
-        /*horizon*/ (byte)(MINY + 6),
-        /*expected*/ FALSE,
-        "blocked by horizon\n",
-        0
-    );
+	testGoodPositionFunction(
+		MINX + 5, MINY + 6, 4, 3,
+		/*horizon*/ (byte)(MINY + 6),
+		/*expected*/ FALSE,
+		"blocked by horizon\n",
+		0
+	);
 
-    // 9) clears horizon
-    testGoodPositionFunction(
-        MINX + 5, MINY + 7, 4, 3,
-        /*horizon*/ (byte)(MINY + 6),
-        /*expected*/ TRUE,
-        "clears horizon\n",
-        0
-    );
+	// 9) clears horizon
+	testGoodPositionFunction(
+		MINX + 5, MINY + 7, 4, 3,
+		/*horizon*/ (byte)(MINY + 6),
+		/*expected*/ TRUE,
+		"clears horizon\n",
+		0
+	);
 
-    // 10) one by one sprite
-    testGoodPositionFunction(
-        MINX + 1, MINY + 2, 1, 1,
-        /*horizon*/ MINY + 1,
-        /*expected*/ TRUE,
-        "one by one sprite\n",
-        0
-    );
+	// 10) one by one sprite
+	testGoodPositionFunction(
+		MINX + 1, MINY + 2, 1, 1,
+		/*horizon*/ MINY + 1,
+		/*expected*/ TRUE,
+		"one by one sprite\n",
+		0
+	);
 
-    // 11) fits right and bottom edges
-    {
-        testGoodPositionFunction(
-            MAXX, MAXY + 1, 1, 1,
-            /*horizon*/ MINY,
-            /*expected*/ TRUE,
-            "fits right and bottom edges\n",
-            0
-        );
-    }
+	// 11) fits right and bottom edges
+	{
+		testGoodPositionFunction(
+			MAXX, MAXY + 1, 1, 1,
+			/*horizon*/ MINY,
+			/*expected*/ TRUE,
+			"fits right and bottom edges\n",
+			0
+		);
+	}
 
-    // 12) fails only because of horizon
-    testGoodPositionFunction(
-        MINX + 20, MINY + 15, 2, 2,
-        /*horizon*/ (byte)(MINY + 20),
-        /*expected*/ FALSE,
-        "fails only because of horizon\n",
-        0
-    );
+	// 12) fails only because of horizon
+	testGoodPositionFunction(
+		MINX + 20, MINY + 15, 2, 2,
+		/*horizon*/ (byte)(MINY + 20),
+		/*expected*/ FALSE,
+		"fails only because of horizon\n",
+		0
+	);
 
-	  testGoodPositionFunction(
-        MINX -1, MINY + 10, 10, 8,
-        /*horizon*/ MINY + 4,
-        /*expected*/ FALSE,
-        "x outside of bounds\n",
-        0
-    );
+	testGoodPositionFunction(
+		MINX - 1, MINY + 10, 10, 8,
+		/*horizon*/ MINY + 4,
+		/*expected*/ FALSE,
+		"x outside of bounds\n",
+		0
+	);
 }
 
 
@@ -805,7 +805,7 @@ boolean testCanBeHereFunctionWithWaterSpecial(byte pNum, byte x, byte y, byte xS
 	localViewTab.yPos = y;
 	localViewTab.flags = flags;
 	localViewTab.priority = objInitialPriority;
-    localViewTab.xsize = xSize;
+	localViewTab.xsize = xSize;
 
 	b6LoadPictureFile(pNum);
 	getLoadedPicture(&loadedPicture, pNum);
@@ -920,9 +920,16 @@ ViewTable viewtab[VIEW_TABLE_SIZE];
 #pragma bss-name (push, "BANKRAM0E")
 ViewTableMetadata viewTableMetadata[SPRITE_SLOTS];
 
-#define VIEWNO_TO_METADATA_NO_SET SPRITE_SLOTS + 1
-byte viewTabNoToMetaData[MAXVIEW];
-
+/* A cached cel's priority mask belongs to the position where it was drawn.
+** Keep the state of the last complete image, independently of motion flags.
+** This costs 9 RAM bytes per object and does not consume sprite VRAM.
+*/
+typedef struct SpriteRenderedState {
+	word xPos, yPos;
+	byte viewNum, loopNum, celNum, priority;
+	boolean valid;
+} SpriteRenderedState;
+SpriteRenderedState bESpriteRenderedStates[SPRITE_SLOTS];
 
 long nextSpriteAttribute;
 byte nextSpriteSlot;
@@ -962,12 +969,22 @@ FONT* font;
 
 //
 
-extern void b9CelToVera(Cel* localCel, byte celBank, long veraAddress, byte bCol, byte drawingAreaWidth, byte x, byte y, byte pNum);
-
 #pragma code-name (push, "BANKRAM0E")
 #pragma wrapped-call (push, trampoline, SPRITE_METADATA_BANK)
 
 extern void bESplitCel(Cel* cel);
+
+void bEInvalidateSpriteImage(byte entryNum)
+{
+	bESpriteRenderedStates[entryNum].valid = FALSE;
+}
+
+void bEInvalidateSpriteImages(void)
+{
+	byte i;
+	for (i = 0; i < SPRITE_SLOTS; i++)
+		bESpriteRenderedStates[i].valid = FALSE;
+}
 
 void bETerminateSpriteBuffer()
 {
@@ -975,34 +992,9 @@ void bETerminateSpriteBuffer()
 	*bESpritesUpdatedBufferPointer++ = 0;
 }
 
-void bEResetInactiveViewTableMetadata(ViewTableMetadata* localViewTableMetadata)
-{
-	boolean stop;
-	byte i;
-	ViewTableMetadata* inActivePtr = (ViewTableMetadata*)localViewTableMetadata->inactive;
-	ViewTableMetadata localInactiveMetadata;
-
-	stop = FALSE;
-	for (i = 0; i < MAX_INACTIVE_METADATA && !stop; i++)
-	{
-		memCpyBanked((byte*)&localInactiveMetadata, (byte*)&inActivePtr[i], localViewTableMetadata->inactiveBank, sizeof(ViewTableMetadata));
-
-		if (localInactiveMetadata.loopsVeraAddressesPointers)
-		{
-			b10BankedDealloc((byte*)localInactiveMetadata.loopsVeraAddressesPointers, localInactiveMetadata.inactiveBank);
-		}
-		else
-		{
-			stop = TRUE;
-		}
-	}
-}
-
 void bEResetViewTableMetadata()
 {
 	byte i, j, stop;
-	ViewTableMetadata localInactiveMetadata;
-	ViewTableMetadata* inActivePtr;
 
 	for (i = 0; i < SPRITE_SLOTS; i++)
 	{
@@ -1014,24 +1006,11 @@ void bEResetViewTableMetadata()
 		viewTableMetadata[i].loopsVeraAddressesPointers = NULL;
 		viewTableMetadata[i].viewTableMetadataBank = NULL;
 		viewTableMetadata[i].viewNum = 0;
-
-		if (viewTableMetadata[i].inactive != NULL)
-		{
-			inActivePtr = (ViewTableMetadata*)viewTableMetadata[i].inactive;
-
-			bEResetInactiveViewTableMetadata(&viewTableMetadata[i]);
-
-			b10BankedDealloc((byte*)viewTableMetadata[i].inactive, viewTableMetadata[i].inactiveBank);
-		}
-
-		viewTableMetadata[i].inactive = NULL;
-		viewTableMetadata[i].inactiveBank = NULL;
 		viewTableMetadata[i].backBuffers = NULL;
 		viewTableMetadata[i].isOnBackBuffer = FALSE;
 		viewTableMetadata[i].backBufferSize = 0;
+		bESpriteRenderedStates[i].valid = FALSE;
 	}
-
-	memset(&viewTabNoToMetaData[0], VIEWNO_TO_METADATA_NO_SET, MAXVIEW);
 }
 void bEResetSpritePointers()
 {
@@ -1048,10 +1027,10 @@ void bEResetSpritesUpdatedBuffer()
 #pragma wrapped-call (pop)
 #define MAX_SLOT_1_SIZED_SPRITE 64
 #define MAX_SPRITE_SIZE 128
-void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte viewTabNo, byte viewMetadataSlot)
+void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte viewTabNo)
 {
 	byte i;
-	byte maxVeraAddresses;
+	unsigned int maxVeraAddresses;
 	ViewTableMetadata metadata;
 	int numberLoopVeraAddressPointers;
 	int numberVeraAddresses;
@@ -1064,11 +1043,6 @@ void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte
 	printf("The viewNum is %d\n", viewNum);
 #endif
 
-	if (nextSpriteSlot > SPRITE_SLOTS)
-	{
-		printf("Fail: Sprite slot too big");
-	}
-
 #ifdef VERBOSE_DEBUG_SET_METADATA
 	printf("The max number of vera slots is %d \n", localView->veraSlots);
 #endif
@@ -1079,21 +1053,8 @@ void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte
 	printf("Max vera addresses is %d\n", maxVeraAddresses);
 #endif
 
-	if (viewMetadataSlot == VIEWNO_TO_METADATA_NO_SET)
-	{
-		viewMetadataSlot = nextViewMetadataSlot++;
-	}
-
 	metadata = viewTableMetadata[viewTabNo];
-
-	viewTabNoToMetaData[viewTabNo] = viewMetadataSlot;
-
-	if (metadata.loopsVeraAddressesPointers != NULL)
-	{
-		b10BankedDealloc((byte*)metadata.loopsVeraAddressesPointers, metadata.viewTableMetadataBank);
-
-		//TODO: Deallocate vera as well
-	}
+	bESpriteRenderedStates[viewTabNo].valid = FALSE;
 
 	numberLoopVeraAddressPointers = localView->numberOfLoops;
 	numberVeraAddresses = maxVeraAddresses * localView->numberOfLoops;
@@ -1138,7 +1099,6 @@ void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte
 	}
 
 	memCpyBanked((byte*)metadata.loopsVeraAddressesPointers, (byte*)addressBuffer, metadata.viewTableMetadataBank, localView->numberOfLoops * sizeof(VeraSpriteAddress**));
-
 	viewTableMetadata[viewTabNo] = metadata;
 
 #ifdef VERBOSE_DEBUG_SET_METADATA
@@ -1148,32 +1108,33 @@ void bESetViewMetadata(View* localView, ViewTable* viewTable, byte viewNum, byte
 }
 
 #pragma wrapped-call (push, trampoline, SPRITE_METADATA_BANK)
-byte bECreateSpritePalette(byte transparentColor)
+byte bECreateSpritePalette(byte transparentColor, PaletteGetResult* palleteGetResult)
 {
-	PaletteGetResult palleteGetResult;
 	byte i;
 	byte paletteColourLow, paletteColourHigh, paletteBlackLow, paletteBlackHigh;
 	byte paletteSlot;
+	byte previousInterruptState;
 	long paletteWriteAddress;
 
 #ifdef VERBOSE_GET_PALETTE
 	printf("cs 1. trans color is %d\n", transparentColor);
 #endif
-	paletteSlot = bFGetPalette(BASE_SPRITE_ID + transparentColor, &palleteGetResult);
+	paletteSlot = bFGetPalette(BASE_SPRITE_ID + transparentColor, palleteGetResult);
+
 
 #ifdef VERBOSE_GET_PALETTE
 	printf("cs 2. The palette slot is %d and the result is %d\n", paletteSlot, palleteGetResult);
 #endif
 	paletteWriteAddress = PALETTE_START + COLOURS_PER_PALETTE * BYTES_PER_PALETTE_COLOUR * paletteSlot;
 
-	if (palleteGetResult == FailToAllocate)
+	if (*palleteGetResult == FailToAllocate)
 	{
 		return 0; //If we are out of palettes the best we can do is use the default
 	}
 
-	if (palleteGetResult == Allocated)
+	if (*palleteGetResult == Allocated)
 	{
-		asm("sei");
+		previousInterruptState = beginPictureUpdate();
 		SET_VERA_ADDRESS(PALETTE_START, 0, 1);
 
 		SET_VERA_ADDRESS_ABSOLUTE(paletteWriteAddress, 1, 1);
@@ -1211,190 +1172,44 @@ byte bECreateSpritePalette(byte transparentColor)
 		}
 
 		SET_VERA_ADDRESS(PALETTE_START, 0, 1); //Setting back to channel zero as if we don't printf can screw up our memory. This is a possible framework bug
-		REENABLE_INTERRUPTS();
+		endPictureUpdate(previousInterruptState);
 	}
 
 	return paletteSlot;
 }
 #pragma wrapped-call (pop)
 
-void bESwitchMetadata(ViewTable* localViewTab, View* localView, byte viewNum, byte entryNum)
+SpriteAllocationSize bEGetSpriteAllocateSize(SpriteAttributeSize spriteAttributeSize)
 {
-	byte i, inactiveMetadataSlot, activeMetadataSlot;
-	byte end = FALSE;
-	ViewTableMetadata inActive, active;
-	ViewTableMetadata* inActiveMetadataPointer;
-	ViewTableMetadata localMetadata;
-	VeraSpriteAddress* backBuffers;
-	byte backBuffersBank;
+	SpriteAllocationSize allocation;
 
-	localMetadata = viewTableMetadata[entryNum];
-	inActiveMetadataPointer = (ViewTableMetadata*)localMetadata.inactive;
-
-#ifdef  VERBOSE_SWITCH_METADATA
-	printf("switch to %d\n", viewNum);
-#endif
-
-#ifdef  VERBOSE_SWITCH_METADATA
-	printf("At the start the inactive is %p\n", localMetadata.inactive);
-#endif
-
-	if (localMetadata.inactive == NULL) //We have never done a metadata swap for this viewtab before
+	switch (spriteAttributeSize)
 	{
-		localMetadata.inactive = b10BankedAlloc(MAX_INACTIVE_METADATA * sizeof(ViewTableMetadata), &localMetadata.inactiveBank);
-
-		inActiveMetadataPointer = (ViewTableMetadata*)localMetadata.inactive;
-
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("allocating %d bytes for extra metadata on bank %d\n", MAX_INACTIVE_METADATA * sizeof(ViewTableMetadata), localMetadata.inactiveBank);
-#endif //  VERBOSE_SWITCH_METADATA
-
-
-		memsetBanked(localMetadata.inactive, NULL, MAX_INACTIVE_METADATA * sizeof(ViewTableMetadata), localMetadata.inactiveBank);
+	case SPR_ATTR_8:
+		allocation = SPR_SIZE_8;
+		break;
+	case SPR_ATTR_16:
+		allocation = SPR_SIZE_16;
+		break;
+	case SPR_ATTR_32:
+		allocation = SPR_SIZE_32;
+		break;
+	case SPR_ATTR_64:
+		allocation = SPR_SIZE_64;
+		break;
 	}
 
-	for (i = 0; i < MAX_INACTIVE_METADATA && !end; i++) //Search through the inactive metadata list and see if the view we are trying to switch to is already there. When we reach the end of the list or we reach an entry with null loop pointers we know it doesn't exist
-	{
-		memCpyBanked((byte*)&inActive, (byte*)&(inActiveMetadataPointer)[i], localMetadata.inactiveBank, sizeof(ViewTableMetadata));
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("inactive copy copying to %p from %p on bank %d size %d\n", (byte*)&inActive, (byte*)&(inActiveMetadataPointer)[i], localMetadata.inactiveBank, sizeof(ViewTableMetadata));
-#endif
-
-		end = !inActive.loopsVeraAddressesPointers || inActive.viewNum == viewNum;
-
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("end check %d or %d = %d (%d)\n", !inActive.loopsVeraAddressesPointers, inActive.viewNum == viewNum, !inActive.loopsVeraAddressesPointers || inActive.viewNum == viewNum, end);
-#endif
-		inactiveMetadataSlot = i;
-	}
-
-	if (!end) //Is full
-	{
-		if (localMetadata.inactive != NULL)
-		{
-			bEResetInactiveViewTableMetadata(&localMetadata);
-
-			b10BankedDealloc((byte*)inActiveMetadataPointer, localMetadata.inactiveBank);
-			localMetadata.inactive = NULL;
-			localMetadata.inactiveBank = NULL;
-
-			bESwitchMetadata(localViewTab, localView, viewNum, entryNum); //Call itself with clear inactive metadata
-
-			//TODO: Deallocate vera addresses
-
-			return;
-		}
-	}
-
-	end = FALSE;
-	for (i = 0; i < MAX_INACTIVE_METADATA && !end; i++) //Search for inactive metadata in the list with the same rules as the active
-	{
-		memCpyBanked((byte*)&active, (byte*)&inActiveMetadataPointer[i], localMetadata.inactiveBank, sizeof(ViewTableMetadata));
-
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("copy to active. Copy to %p from  %p on bank %d size %d\n", &active, (byte*)&inActiveMetadataPointer[i], localMetadata.inactiveBank, sizeof(ViewTableMetadata));
-#endif
-
-		//Inactive search and active search may find the same empty slot, but if they do it doesn't matter because if the inactive slot is blank it will never be copied back to the inActiveMetadataPointer list. It will trigger the if (!inActive.loopsVeraAddressesPointers) if statement
-		end = !active.loopsVeraAddressesPointers || active.loopsVeraAddressesPointers && active.viewNum == localMetadata.viewNum;
-
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("%d == %d\n", active.viewNum, localMetadata.viewNum);
-		printf("end copy active %d or %d = %d (%d)\n", !active.loopsVeraAddressesPointers, active.loopsVeraAddressesPointers && active.viewNum == localMetadata.viewNum, !active.loopsVeraAddressesPointers || active.loopsVeraAddressesPointers && active.viewNum == localMetadata.viewNum, end);
-#endif
-
-		activeMetadataSlot = i;
-	}
-
-	if (!active.loopsVeraAddressesPointers) //If the active metadata is not currently in the list add it. If it is we don't need to do anymore
-	{
-		memCpyBanked((byte*)&inActiveMetadataPointer[activeMetadataSlot], (byte*)&localMetadata, localMetadata.inactiveBank, sizeof(ViewTableMetadata));
-
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("copy to inactive. copy to %p on bank %d  from %p size %d\n", &inActiveMetadataPointer[activeMetadataSlot], localMetadata.inactiveBank, (byte*)&localMetadata, sizeof(ViewTableMetadata));
-#endif
-
-	}
-
-	if (!inActive.loopsVeraAddressesPointers) //If the inactive is not in the list we will clear the metadata so it can be allocated. However we keep the inactive list and bank
-	{
-		backBuffers = localMetadata.backBuffers;
-		backBuffersBank = localMetadata.viewTableMetadataBank;
-
-		localMetadata.loopsVeraAddressesPointers = NULL;
-		localMetadata.veraAddresses = NULL;
-		localMetadata.viewNum = viewNum;
-		localMetadata.viewTableMetadataBank = 0;
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("enacting clear\n");
-#endif
-
-		viewTableMetadata[entryNum] = localMetadata;
-		bESetViewMetadata(localView, localViewTab, viewNum, entryNum, viewTabNoToMetaData[entryNum]);
-		localMetadata = viewTableMetadata[entryNum];
-	}
-	else
-	{
-		memCpyBanked((byte*)&localMetadata, (byte*)&inActiveMetadataPointer[inactiveMetadataSlot], localMetadata.inactiveBank, sizeof(ViewTableMetadata));
-
-#ifdef  VERBOSE_SWITCH_METADATA
-		printf("in active exists. copy to %p from %p on bank %d size %d \n", &localMetadata, (byte*)&inActiveMetadataPointer[inactiveMetadataSlot], localMetadata.inactiveBank, sizeof(ViewTableMetadata));
-#endif
-	}
-
-	viewTableMetadata[entryNum] = localMetadata;
-
-#ifdef  VERBOSE_SWITCH_METADATA
-	printf("the entryNum is %d\n", entryNum);
-	printf("Setting %p on bank %p to be %p \n", &viewTableMetadata[entryNum], RAM_BANK, localMetadata);
-#endif
-
-#ifdef  VERBOSE_SWITCH_METADATA
-	printf("At the end the inactive is %p\n", localMetadata.inactive);
-#endif
-
-#ifdef  VERBOSE_SWITCH_METADATA
-	printf("End\n");
-#endif
+	return allocation;
 }
 
 boolean bEAllocateSpriteMemory(Loop* localLoop, byte noToBlit)
 {
 	SpriteAllocationSize allocationWidth, allocationHeight;
 
-	switch (localLoop->allocationWidth)
-	{
-	case SPR_ATTR_8:
-		allocationWidth = SPR_SIZE_8;
-		break;
-	case SPR_ATTR_16:
-		allocationWidth = SPR_SIZE_16;
-		break;
-	case SPR_ATTR_32:
-		allocationWidth = SPR_SIZE_32;
-		break;
-	case SPR_ATTR_64:
-		allocationWidth = SPR_SIZE_64;
-		break;
-	}
+	allocationWidth = bEGetSpriteAllocateSize(localLoop->allocationWidth);
 
-	switch (localLoop->allocationHeight)
-	{
-	case SPR_ATTR_8:
-		allocationHeight = SPR_SIZE_8;
-		break;
-	case SPR_ATTR_16:
-		allocationHeight = SPR_SIZE_16;
-		break;
-	case SPR_ATTR_32:
-		allocationHeight = SPR_SIZE_32;
-		break;
-	case SPR_ATTR_64:
-		allocationHeight = SPR_SIZE_64;
-		break;
-	}
+	allocationHeight = bEGetSpriteAllocateSize(localLoop->allocationHeight);
 
-	//printf("we pass in %d %d\n", allocationWidth, allocationHeight);
 	if (!bEAllocateSpriteMemoryBulk(allocationWidth, allocationHeight, noToBlit))
 	{
 		return FALSE;
@@ -1408,8 +1223,12 @@ boolean bEAllocateSpriteMemory(Loop* localLoop, byte noToBlit)
 extern void celToVera();
 extern void bECelToVeraBackwards();
 extern void bECalculateBytesPerRow(byte celWidth);
+extern void bECalculateCelSegment(void);
+
+extern boolean bESetLoop(ViewTable* localViewTab, ViewTableMetadata* localMetadata, View* localView, VeraSpriteAddress* loopVeraAddresses, byte entryNum);
 
 extern void bEClearVeraSprite(byte celWidth, byte celHeight);
+extern void bEClearMetadata(byte maxVeraAddresses);
 
 #define SET_VERA_ADDRESS_ZP(loopVeraAddress, VERA_ADDRESS, VERA_ADDRESS_HIGH) \
     do { \
@@ -1422,44 +1241,41 @@ extern void bEClearVeraSprite(byte celWidth, byte celHeight);
         asm("sta %w", VERA_ADDRESS_HIGH); \
     } while (0)
 
-extern boolean bESetLoop(ViewTable* localViewTab, ViewTableMetadata* localMetadata, View* localView, VeraSpriteAddress* loopVeraAddresses, byte entryNum);
-
 /***************************************************************************
 ** agi_blit
 ***************************************************************************/
-boolean agiBlit(byte entryNum, boolean disableInterupts)
+boolean agiBlit(byte entryNum, boolean manageGraphicsGuard)
 {
 	ViewTable localViewTab;
-	View localView;
+	View localView, previousView;
 	Loop localLoop;
 	Cel localCel, tempCel;
 	byte viewNum, i;
 	byte previousBank;
-	ViewTableMetadata localMetadata;
+	byte previousInterruptState = 0;
+	ViewTableMetadata localMetadata, tempMd;
+	SpriteRenderedState* renderedState;
 	VeraSpriteAddress* loopVeraAddresses;
-	VeraSpriteAddress loopVeraAddress, tempVeraAddress; //Put out here so it can be accessed by inline assembly without going via a C variable
+	VeraSpriteAddress loopVeraAddress, tempVeraAddress, loopSet = FALSE; //Put out here so it can be accessed by inline assembly without going via a C variable
 	boolean isAllocated = FALSE;
+	boolean celRendered = FALSE;
+	boolean blitSucceeded = FALSE;
 	byte splitCounter; //Store the SPLIT_COUNTER ZP in here as this makes it easier for C to access it 
 	byte isAnimated = FALSE;
 	SpriteAllocationSize allocationWidth, allocationHeight;
 	byte combinedSpriteAllocationSize;
-	
-// if(entryNum != 0)
-// {
-// 	return TRUE;
-// }
-
 
 	previousBank = RAM_BANK;
+	// b9UpdateObjects owns the guard for the complete queue when this is FALSE.
+	// Direct callers must guard allocation and cel conversion as well as blitting.
+	if (manageGraphicsGuard)
+		previousInterruptState = beginPictureUpdate();
 	RAM_BANK = SPRITE_METADATA_BANK;
 
-
-	
 
 	getViewTab(&localViewTab, entryNum);
 
 	viewNum = localViewTab.currentView;
-
 #ifdef VERBOSE_DEBUG_BLIT
 	printf("The viewNum is %d and the loop is %d\n", viewNum, localViewTab->currentLoop);
 #endif // VERBOSE_DEBUG_BLIT
@@ -1470,50 +1286,40 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 	getLoadedLoop(&localView, &localLoop, localViewTab.currentLoop);
 	getLoadedCel(&localLoop, &localCel, localViewTab.currentCel);
 
-	if (localView.maxVeraSlots > 1)
-	{
-		i = 0;
-		getLoadedCel(&localLoop, &tempCel, i);
+	// Publish complete cels only, leaving room for the queue terminator.
+	// The IRQ uses an 8-bit byte index into this 256-byte buffer.
+	if ((unsigned int)(bESpritesUpdatedBufferPointer - bESpritesUpdatedBuffer) >
+		SPRITE_UPDATED_BUFFER_SIZE - 2 - (unsigned int)localCel.splitSegments * BYTES_PER_SPRITE_UPDATE)
+		goto finishBlit;
 
-#ifdef VERBOSE_SPLIT
-		printf("you are splitting view %d loop %d cel %d. the data is %p on bank %p. it's width doubled is %d\n", viewNum, localViewTab->currentLoop, localViewTab->currentCel, tempCel.bmp, tempCel.bitmapBank, tempCel.width * 2);
-#endif
-		do
-		{
-			if (!tempCel.splitCelPointers && (tempCel.veraSlotsWidth > 1 && tempCel.veraSlotsWidth > 1))
-			{
-				bESplitCel(&tempCel);
-				setLoadedCel(&localLoop, &tempCel, i);
-			}
+	localMetadata = viewTableMetadata[entryNum];
 
-			getLoadedCel(&localLoop, &tempCel, ++i);
-
-		} while (i < localLoop.numberOfCels && (!tempCel.splitCelPointers || (tempCel.veraSlotsWidth == 1 && tempCel.veraSlotsWidth == 1))); //One we have seen the first one which is split then they all are
-
-		//printf("setting address %p. loop %d cel %d\n", &((Cel*)bEToBlitCelArray)[localViewTab->currentCel], localViewTab->currentLoop, localViewTab->currentCel);
-
-		//((Cel*)bEToBlitCelArray)[localViewTab->currentCel] = localCel;
-	}
-
-	if (viewTabNoToMetaData[entryNum] != VIEWNO_TO_METADATA_NO_SET && viewTableMetadata[entryNum].viewNum != viewNum)
+	if (localMetadata.loopsVeraAddressesPointers && viewTableMetadata[entryNum].viewNum != viewNum)
 	{
 #ifdef VERBOSE_SWITCH_METADATA
 		printf("switching to %d for entry %d\n", viewNum, entryNum);
 #endif
-		bESwitchMetadata(&localViewTab, &localView, viewNum, entryNum);
+		bEClearMetadata(entryNum);
+		if (spriteMemoryLow)
+			collectUnreferencedSpriteGarbage();
 		localViewTab.staleCounter = localLoop.numberOfCels;
-	}
 
-	if (viewTabNoToMetaData[entryNum] == VIEWNO_TO_METADATA_NO_SET) //Statement will be true if switched to another view for the first time in bESwitchMetadata
+		bESetViewMetadata(&localView, &localViewTab, viewNum, entryNum);
+		localMetadata = viewTableMetadata[entryNum];
+		loopSet = TRUE;
+	}
+	else if (!localMetadata.loopsVeraAddressesPointers) //Statement will be true if switched to another view for the first time in bEClearMetadata
 	{
 #ifdef VERBOSE_DEBUG_NO_BLIT_CACHE
 		printf("set Metadata %d. The vt is %d\n", localViewTab->viewData, entryNum);
-#endif
-		bESetViewMetadata(&localView, &localViewTab, viewNum, entryNum, VIEWNO_TO_METADATA_NO_SET);
-	}
 
-	localMetadata = viewTableMetadata[entryNum];
-	//printf("local md from %d %p %p\n", entryNum, &viewTableMetadata[entryNum], viewTableMetadata[entryNum]);
+
+#endif
+		bESetViewMetadata(&localView, &localViewTab, viewNum, entryNum);
+		localMetadata = viewTableMetadata[entryNum];
+	}
+	
+
 
 #ifdef VERBOSE_DEBUG_BLIT
 	printf("Address %p. The bank is %d\n", localMetadata.loopsVeraAddressesPointers[localViewTab->currentLoop], localMetadata.viewTableMetadataBank);
@@ -1529,11 +1335,6 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 
 	if (!loopVeraAddresses[localView.maxVeraSlots * localViewTab.currentCel])
 	{
-
-		//printf("current cel %d\n", localViewTab.currentCel);
-		//printf("you are checking %d %d address %p on bank %p %p\n", localView.maxVeraSlots, localViewTab.currentCel, &loopVeraAddresses[localView.maxVeraSlots * localViewTab.currentCel], RAM_BANK, loopVeraAddresses[localView.maxVeraSlots * localViewTab.currentCel]);
-		//asm("stp");
-
 		RAM_BANK = SPRITE_METADATA_BANK;
 
 #ifdef VERBOSE_DEBUG_NO_BLIT_CACHE
@@ -1541,10 +1342,9 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 #endif
 		if (!bESetLoop(&localViewTab, &localMetadata, &localView, loopVeraAddresses, entryNum))
 		{
-			RAM_BANK = previousBank;
-
-			return FALSE;
+			goto finishBlit;
 		}
+		celRendered = TRUE;
 	}
 
 #ifdef VERBOSE_DEBUG_NO_BLIT_CACHE	
@@ -1563,7 +1363,22 @@ boolean agiBlit(byte entryNum, boolean disableInterupts)
 	RAM_BANK = localMetadata.viewTableMetadataBank;
 	loopVeraAddress = loopVeraAddresses[localView.maxVeraSlots * localViewTab.currentCel];
 
-	_assmByte = ((localViewTab.flags & MOTION > 0) && localViewTab.direction > 0) || localViewTab.staleCounter || localMetadata.isOnBackBuffer;
+	RAM_BANK = SPRITE_METADATA_BANK;
+	renderedState = &bESpriteRenderedStates[entryNum];
+	// A clean, stationary fresh front is already complete. Do not reserve an
+	// unused back for it; a later state change can allocate one when needed.
+	if (celRendered && !localViewTab.staleCounter && !localMetadata.isOnBackBuffer &&
+		(!(localViewTab.flags & MOTION) || !localViewTab.direction) &&
+		(localViewTab.flags & (UPDATE | CYCLING)) != (UPDATE | CYCLING))
+		goto publishRenderedFront;
+	// Reuse an unchanged front image, but never a mask from another cel,
+	// position or priority. A displayed back still needs its final front pass.
+	_assmByte = celRendered || localViewTab.staleCounter || localMetadata.isOnBackBuffer ||
+		!renderedState->valid || renderedState->viewNum != viewNum ||
+		renderedState->loopNum != localViewTab.currentLoop ||
+		renderedState->celNum != localViewTab.currentCel ||
+		renderedState->xPos != localViewTab.xPos || renderedState->yPos != localViewTab.yPos ||
+		renderedState->priority != localViewTab.priority;
 	isAnimated = _assmByte;
 
 	asm("lda %v", _assmByte);
@@ -1610,11 +1425,41 @@ animatedSprite:
 
 	RAM_BANK = SPRITE_METADATA_BANK;
 
-	if (localMetadata.backBufferSize != combinedSpriteAllocationSize)
+	if (_assmULong &&
+		(localMetadata.backBufferSize < combinedSpriteAllocationSize ||
+		 (localMetadata.backBufferSize > combinedSpriteAllocationSize && loopSet)))
 	{
-		_assmULong = NULL;
-		//TODO: Add old backbuffer to delete queue
+		// Use the old buffer's dimensions for deletion or clearing.
+		allocationWidth = bEBackBufferSizeToWidth[localMetadata.backBufferSize];
+		allocationHeight = bEBackBufferSizeToHeight[localMetadata.backBufferSize];
+
+		if (localMetadata.backBufferSize < combinedSpriteAllocationSize)
+		{
+			for (i = 0; i < localView.maxVeraSlots; i++)
+			{
+				//printf("the back buffer size is %d the combined is %d the address is %p bank %p\n", localMetadata.backBufferSize, combinedSpriteAllocationSize, &localMetadata.backBuffers[i], localMetadata.viewTableMetadataBank);
+
+				RAM_BANK = localMetadata.viewTableMetadataBank;
+				tempVeraAddress = localMetadata.backBuffers[i];
+				localMetadata.backBuffers[i] = NULL;
+				_assmULong = NULL;
+				RAM_BANK = SPRITE_MEMORY_MANAGER_BANK;
+				bDMarkForDeletion(allocationWidth, allocationHeight, tempVeraAddress);
+			}
+		}
+		else
+		{
+			for (i = 0; i < localView.maxVeraSlots; i++)
+			{
+				RAM_BANK = localMetadata.viewTableMetadataBank;
+				SET_VERA_ADDRESS_ZP(localMetadata.backBuffers[i], VERA_ADDRESS, VERA_ADDRESS_HIGH);
+
+				bEClearVeraSprite(allocationWidth, allocationHeight);
+				// localMetadata.backBufferSize = combinedSpriteAllocationSize;
+			}
+		}
 	}
+	RAM_BANK = SPRITE_METADATA_BANK;
 
 	asm("lda %v", _assmULong);
 	asm("bne %g", jumpInvert);
@@ -1633,7 +1478,9 @@ initialise:
 		viewsWithSpriteMem[entryNum] = TRUE;
 		if (!bEAllocateSpriteMemory(&localLoop, localView.maxVeraSlots))
 		{
-			return FALSE;
+			if (celRendered)
+				goto publishRenderedFront;
+			goto finishBlit;
 		}
 
 		localMetadata.isOnBackBuffer = TRUE;
@@ -1643,6 +1490,8 @@ initialise:
 	}
 
 	memCpyBankedBetween((byte*)localMetadata.backBuffers, localMetadata.viewTableMetadataBank, (byte*)bEBulkAllocatedAddresses, SPRITE_METADATA_BANK, localView.maxVeraSlots * sizeof(VeraSpriteAddress));
+	if (celRendered)
+		goto publishRenderedFront;
 	RAM_BANK = localMetadata.viewTableMetadataBank;
 	loopVeraAddress = localMetadata.backBuffers[0];
 
@@ -1656,6 +1505,8 @@ initialise:
 	goto saveMetadata;
 
 invert:
+	if (celRendered)
+		goto publishRenderedFront;
 	_assmByte = localMetadata.isOnBackBuffer;
 	asm("lda #$1");
 	asm("eor %v", _assmByte);
@@ -1667,10 +1518,8 @@ invert:
 	asm("jmp %g", saveMetadata);
 switchToBackBuffer:
 	RAM_BANK = localMetadata.viewTableMetadataBank;
-	//printf("invert\n");
 	loopVeraAddress = localMetadata.backBuffers[0];
 	_assmULong = loopVeraAddress;
-	//printf("2. your local loop has an allocated height of %d\n", localLoop.allocationHeight);
 
 	asm("lda #%w", SPRITE_METADATA_BANK);
 	asm("sta 0");
@@ -1678,26 +1527,32 @@ switchToBackBuffer:
 	SET_VERA_ADDRESS_ZP(loopVeraAddress, VERA_ADDRESS, VERA_ADDRESS_HIGH);
 	_assmByte = localLoop.allocationWidth;
 	bEClearVeraSprite(localLoop.allocationWidth, localLoop.allocationHeight);
+	goto saveMetadata;
+
+publishRenderedFront:
+	// bESetLoop already cleared and rendered every front piece at the current
+	// position and priority. Keep any reserved back buffer for the next redraw;
+	// publishing this front also handles a failed back-buffer allocation.
+	isAnimated = FALSE;
+	localMetadata.isOnBackBuffer = FALSE;
+	RAM_BANK = SPRITE_METADATA_BANK;
 saveMetadata:
 	viewTableMetadata[entryNum] = localMetadata;
 
 splitLoop:
 	splitCounter = *((byte*)SPLIT_COUNTER);
+	*((byte*)CEL_WIDTH) = localCel.width;
+	RAM_BANK = SPRITE_METADATA_BANK;
+	bECalculateCelSegment();
 	RAM_BANK = localMetadata.viewTableMetadataBank;
 
 setSpritesUpdatedBank:
 	RAM_BANK = SPRITE_UPDATED_BANK;
 
-	if (disableInterupts)
-	{
-		asm("sei");
-	}
-
 	WRITE_INT_VAR_TO_ASSM((unsigned int)bESpritesUpdatedBufferPointer, ZP_SPRITE_STORE_PTR);
 
 	//Put bytes into a buffer to be picked up by the irq see spriteIrqHandler.s (bEHandleSpriteUpdates)
 
-	//marker
 	asm("lda %w", SPLIT_COUNTER);
 	asm("dec");
 	asm("bne %g", checkWhetherOnBackBuffer); //loopVera address will always be correct on the first iteration, it was set at the beginning
@@ -1725,11 +1580,6 @@ notOnBackBuffer:
 onBackBuffer:
 	loopVeraAddress = localMetadata.backBuffers[splitCounter - 1];
 
-	if (((localViewTab.flags & MOTION > 0) && localViewTab.direction > 0) || localViewTab.staleCounter || localMetadata.isOnBackBuffer)
-	{
-		//printf("loop vera address %p\n", loopVeraAddress);
-	}
-
 	RAM_BANK = SPRITE_UPDATED_BANK;
 	SET_VERA_ADDRESS_ZP(loopVeraAddress, VERA_ADDRESS, VERA_ADDRESS_HIGH);
 	bEClearVeraSprite(localLoop.allocationWidth, localLoop.allocationHeight);
@@ -1739,7 +1589,7 @@ onBackBuffer:
 updateSpriteBuffer:
 	RAM_BANK = SPRITE_UPDATED_BANK;
 	_assmULong = loopVeraAddress;
-	
+
 	//0 and 1 x low and high shifted by 5 to form the two bytes required by VERA
 	asm("lda %v + 2", _assmULong); //Note that the third byte of the vera address is either 0 or 1 which means when it is shift it must be zero. Therefore we only need to shift this byte once
 	asm("lsr");
@@ -1787,7 +1637,32 @@ updateSpriteBuffer:
 	//2 x low
 	_assmUInt = (byte)localViewTab.xPos;
 	_assmByte = localCel.flipped;
+	_assmByte2 = localCel.width;
 
+	// Source segments stay in their original order. A mirrored segment starts
+	// at 2 * (x + cel width - split offset) - allocated physical width.
+	// Keep the intermediate position in 16 bits, including the final borrow.
+	asm("lda %v", _assmByte);
+	asm("beq %g", addForwardSplitOffset);
+
+	asm("clc");
+	asm("lda %v", _assmUInt);
+	asm("adc %v", _assmByte2);
+	asm("sta %v", _assmUInt);
+	asm("lda %v + 1", _assmUInt);
+	asm("adc #$0");
+	asm("sta %v + 1", _assmUInt);
+
+	asm("sec");
+	asm("lda %v", _assmUInt);
+	asm("sbc %w", SPLIT_OFFSET);
+	asm("sta %v", _assmUInt);
+	asm("lda %v + 1", _assmUInt);
+	asm("sbc #$0");
+	asm("sta %v + 1", _assmUInt);
+	asm("bra %g", doubleWidthForScreen);
+
+addForwardSplitOffset:
 	asm("lda %w", SPLIT_OFFSET);
 	asm("beq %g", doubleWidthForScreen);
 
@@ -1819,12 +1694,7 @@ doubleWidthForScreen:
 
 	//x low and high if flipped (used in addition to what is above, if flipped the code above will put x on the stack so that further calculation can be done below)
 moveXDueToFlipped:
-	_assmByte = localCel.width;
 	_assmByte2 = localLoop.allocationWidth;
-
-	asm("lda %v", _assmByte);
-	asm("asl");
-	asm("sta %v", _assmByte);
 
 	//Width 8
 	asm("lda %v", _assmByte2);
@@ -1850,14 +1720,14 @@ moveXDueToFlipped:
 	//Width64
 	asm("@set64: lda #%w", SPR_SIZE_64);
 
-	asm("@takeWidthFromMaxWidth: sec");
-	asm("sbc %v", _assmByte); //Can't unset carry as we expect only 8 bit subtraction
+	asm("@takeWidthFromMaxWidth:");
 	asm("sta %v", _assmByte);
 
 	asm("pla");
 	asm("tax");
 	asm("pla");
 
+	asm("sec");
 	asm("sbc %v", _assmByte);
 	asm("ldy #$2");
 	asm("sta (%w),y", ZP_SPRITE_STORE_PTR);
@@ -1878,6 +1748,8 @@ yPos: _assmByte = (byte)localViewTab.yPos;
 	asm("sbc %v", _assmByte2);
 	asm("sta %w", Y_VAL);
 
+	asm("clc");
+	asm("adc %w", SPLIT_Y_OFFSET);
 	asm("clc");
 	asm("adc #%w", STARTING_ROW);
 	asm("sta (%w),y", ZP_SPRITE_STORE_PTR);
@@ -1972,14 +1844,8 @@ callCelToVera:
 	asm("bra %g", updateBufferPointer);
 celToVeraBackwards:
 	bECelToVeraBackwards();
-
 updateBufferPointer:
 	bESpritesUpdatedBufferPointer += BYTES_PER_SPRITE_UPDATE;
-
-	asm("clc");
-	asm("lda #%w", SPR_SIZE_64 / 2);
-	asm("adc %w", SPLIT_OFFSET);
-	asm("sta %w", SPLIT_OFFSET);
 
 	asm("lda %w", SPLIT_COUNTER);
 	asm("cmp %w", NO_SPLIT_SEGMENTS);
@@ -1989,17 +1855,29 @@ updateBufferPointer:
 	asm("jmp %g", splitLoop);
 
 endBlit:
-
-
-	setViewTab(&localViewTab, entryNum);
-
-	if (disableInterupts)
+	if (isAnimated || celRendered)
 	{
-		REENABLE_INTERRUPTS();
+		// Commit only after every piece completed. Allocation failures must
+		// retain both the old image signature and any outstanding redraws.
+		RAM_BANK = SPRITE_METADATA_BANK;
+		renderedState->xPos = localViewTab.xPos;
+		renderedState->yPos = localViewTab.yPos;
+		renderedState->viewNum = viewNum;
+		renderedState->loopNum = localViewTab.currentLoop;
+		renderedState->celNum = localViewTab.currentCel;
+		renderedState->priority = localViewTab.priority;
+		renderedState->valid = TRUE;
+		if (localViewTab.staleCounter)
+			--localViewTab.staleCounter;
 	}
+	setViewTab(&localViewTab, entryNum);
+	blitSucceeded = TRUE;
 
+finishBlit:
 	RAM_BANK = previousBank;
-	return TRUE;
+	if (manageGraphicsGuard)
+		endPictureUpdate(previousInterruptState);
+	return blitSucceeded;
 }
 
 #pragma code-name (push, "BANKRAM09")
@@ -2024,6 +1902,7 @@ void b9LoadCelFromViewTab(ViewTable* localViewtab, byte celNum)
 #pragma wrapped-call (push, trampoline, VIEW_CODE_BANK_1)
 extern boolean b9Collide(ViewTable* localViewtab, byte entryNum);
 extern boolean b9CanBeHere(ViewTable* localViewtab, byte entryNum);
+extern void b9ClearBlock(void);
 #pragma wrapped-call (pop)
 
 void bAResetViewtabs(boolean fullReset)
@@ -2031,6 +1910,9 @@ void bAResetViewtabs(boolean fullReset)
 	int entryNum;
 	byte i;
 	ViewTable localViewtab;
+
+	/* Startup, new.room and restart.game all reset the movement rectangle. */
+	b9ClearBlock();
 
 	for (entryNum = 0; entryNum < VIEW_TABLE_SIZE; entryNum++) {
 		getViewTab(&localViewtab, entryNum);
@@ -2041,8 +1923,8 @@ void bAResetViewtabs(boolean fullReset)
 		localViewtab.cycleTimeCount = 1;
 		localViewtab.stepTime = 1;
 		localViewtab.stepTimeCount = 1;
-			
-		
+
+
 		localViewtab.staleCounter = 0;
 		if (fullReset)
 		{
@@ -2067,14 +1949,14 @@ void bAResetViewtabs(boolean fullReset)
 			localViewtab.previousX = 0;
 			localViewtab.previousY = 0;
 			localViewtab.numberOfLoops = 0;
-			localViewtab.loopData = NULL;	
+			localViewtab.loopData = NULL;
 			localViewtab.numberOfCels = 0;
 			localViewtab.celData = NULL;
 			localViewtab.xsize = 0;
 			localViewtab.ysize = 0;
 			localViewtab.stopped = FALSE;
-	
-	
+
+
 		}
 		setViewTab(&localViewtab, entryNum);
 	}
@@ -2091,18 +1973,18 @@ void bAResetSpriteMemory(boolean clearBuffer)
 	bDResetSpriteMemoryManager();
 }
 
-void bAReset()
+void bAReset(boolean fullReset)
 {
 	bAResetSpriteMemory(TRUE);
 	bFInitPaletteManager();
-	
-	bAResetViewtabs(FALSE);
+
+	bAResetViewtabs(fullReset);
 }
 
 void bAInitSpriteData()
 {
 	byte i;
-	bAReset();
+	bAReset(FALSE);
 }
 
 
@@ -2145,7 +2027,7 @@ void bAInitObjects()
 	memsetBanked(viewTableMetadata, NULL, sizeof(ViewTableMetadata) * SPRITE_SLOTS, SPRITE_METADATA_BANK);
 }
 
-void bAResetViews()     /* Called after new.room */
+void bAResetViews(boolean fullReset)     /* Called after new.room */
 {
 	int entryNum;
 	ViewTable localViewtab;
@@ -2159,7 +2041,7 @@ void bAResetViews()     /* Called after new.room */
 		setViewTab(&localViewtab, entryNum);
 	}
 
-	bAReset();
+	bAReset(fullReset);
 }
 
 void bAPopulatePrecomputedPriorityTable()
@@ -2240,7 +2122,7 @@ void setViewData(byte viewNum, AGIFile* tempAGI, View* localView)
 
 	if (isThereADescription)
 	{
-		description = (const char*)(tempAGI->code + viewHeaderBuffer[POSITION_OF_DESCRIPTION] + viewHeaderBuffer[POSITION_OF_DESCRIPTION] * 256);
+		description = (const char*)(tempAGI->code + viewHeaderBuffer[POSITION_OF_DESCRIPTION] + viewHeaderBuffer[POSITION_OF_DESCRIPTION + 1] * 256);
 		descriptionLength = strLenBanked((char*)description, tempAGI->codeBank);
 
 #ifdef VERBOSE_SET_VIEWS
@@ -2330,26 +2212,6 @@ void setLoopData(AGIFile* tempAGI, View* localView, Loop* localLoop, byte* loopH
 }
 
 
-byte b9VeraSlotsForWidthOrHeight(byte widthOrHeight)
-{
-	byte i;
-
-	for (i = 1; i <= MAX_SPRITES_ROW_OR_COLUMN_SIZE; i++)
-	{
-		if (widthOrHeight <= SPR_SIZE_64 * i)
-		{
-			return  i;
-		}
-	}
-
-	printf("H/W too big\n");
-
-	exit(0);
-
-	return 0;
-}
-
-
 #define POSITION_OF_CEL_WIDTH 0
 #define POSITION_OF_CEL_HEIGHT 1
 #define POSTION_OF_CEL_TRANSPARENCY_AND_MIRRORING 2
@@ -2362,7 +2224,7 @@ byte b9VeraSlotsForWidthOrHeight(byte widthOrHeight)
 ** Purpose: Loads a VIEW file into memory storing it in the loadedViews
 ** array.
 **************************************************************************/
-void b9LoadViewFile(byte viewNum)
+PaletteGetResult b9LoadViewFile(byte viewNum)
 {
 	AGIFile tempAGI;
 	AGIFilePosType agiFilePosType;
@@ -2376,6 +2238,7 @@ void b9LoadViewFile(byte viewNum)
 	byte celHeader[CEL_HEADER_SIZE];
 	byte maxLoopVeraSlots = 1;
 	byte currentCelVeraSlots;
+	PaletteGetResult paletteGetResult = FailToAllocate;
 
 	getLoadedView(&localView, viewNum);
 
@@ -2442,7 +2305,7 @@ void b9LoadViewFile(byte viewNum)
 #ifdef VERBOSE_GET_PALETTE
 					printf("lv 1. create palette for view %d loop %d\n", viewNum, l);
 #endif
-					localLoop.palette = bECreateSpritePalette(localCel.transparency);
+					localLoop.palette = bECreateSpritePalette(localCel.transparency, &paletteGetResult);
 
 #ifdef VERBOSE_GET_PALETTE
 					printf("lv 1. set palette for view %d loop %d. palette %d\n", viewNum, l, localLoop.palette);
@@ -2454,36 +2317,42 @@ void b9LoadViewFile(byte viewNum)
 #endif
 
 				//8 Is Default
-				if (localCel.width * 2 > SPR_SIZE_32 && localLoop.allocationWidth < SPR_SIZE_64)
+				if (localCel.width * 2 > SPR_SIZE_32 && localLoop.allocationWidth < SPR_ATTR_64)
 				{
 					localLoop.allocationWidth = SPR_ATTR_64;
 				}
-				else if (localCel.width * 2 > SPR_SIZE_16 && localLoop.allocationWidth < SPR_SIZE_32)
+				else if (localCel.width * 2 > SPR_SIZE_16 && localLoop.allocationWidth < SPR_ATTR_32)
 				{
 					localLoop.allocationWidth = SPR_ATTR_32;
 				}
-				else if (localCel.width * 2 > SPR_SIZE_8 && localLoop.allocationWidth < SPR_SIZE_16)
+				else if (localCel.width * 2 > SPR_SIZE_8 && localLoop.allocationWidth < SPR_ATTR_16)
 				{
 					localLoop.allocationWidth = SPR_ATTR_16;
 				}
 
 				////Height isn't doubled only width
-				if (localCel.height > SPR_SIZE_32 && localLoop.allocationHeight < SPR_SIZE_64)
+				if (localCel.height > SPR_SIZE_32 && localLoop.allocationHeight < SPR_ATTR_64)
 				{
 					localLoop.allocationHeight = SPR_ATTR_64;
 				}
-				else if (localCel.height > SPR_SIZE_16 && localLoop.allocationHeight < SPR_SIZE_32)
+				else if (localCel.height > SPR_SIZE_16 && localLoop.allocationHeight < SPR_ATTR_32)
 				{
 					localLoop.allocationHeight = SPR_ATTR_32;
 				}
-				else if (localCel.height > SPR_ATTR_8 && localLoop.allocationHeight < SPR_SIZE_16)
+				else if (localCel.height > SPR_SIZE_8 && localLoop.allocationHeight < SPR_ATTR_16)
 				{
 					localLoop.allocationHeight = SPR_ATTR_16;
 				}
 
-				localCel.veraSlotsWidth = b9VeraSlotsForWidthOrHeight(localCel.width * 2);
-				localCel.veraSlotsHeight = b9VeraSlotsForWidthOrHeight(localCel.height);
+				// Count in AGI pixels: doubling an 8-bit width truncated large cels.
+				localCel.veraSlotsWidth = localCel.width ? ((localCel.width - 1) >> 5) + 1 : 1;
+				localCel.veraSlotsHeight = localCel.height ? ((localCel.height - 1) >> 6) + 1 : 1;
 				localCel.splitSegments = localCel.veraSlotsWidth * localCel.veraSlotsHeight;
+				if (localCel.splitSegments > MAX_SPLIT_PIECES)
+				{
+					printf("Too many sprite pieces\n");
+					exit(0);
+				}
 
 #ifdef VERBOSE_LOAD_VIEWS
 				printf("The viewNum is %d\n", viewNum);
@@ -2502,6 +2371,11 @@ void b9LoadViewFile(byte viewNum)
 					localView.maxVeraSlots = currentCelVeraSlots;
 				}
 
+				if (!localCel.splitCelPointers && localCel.splitSegments > 1)
+				{
+					bESplitCel(&localCel);
+				}
+
 				setLoadedCel(&localLoop, &localCel, c);
 			}
 
@@ -2513,12 +2387,12 @@ void b9LoadViewFile(byte viewNum)
 #ifdef VERBOSE_LOAD_VIEWS
 			printf("view %d loop %d is allocated width and %d height %d\n", viewNum, l, localLoop.allocationWidth, localLoop.allocationHeight);
 #endif
-
-
 			setLoadedLoop(&localView, &localLoop, l);
 		}
 		setLoadedView(&localView, viewNum);
 	}
+
+	return paletteGetResult;
 }
 
 /***************************************************************************
@@ -2607,8 +2481,6 @@ void b9SetView(byte viewNum, byte entryNum)
 
 void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int bCol)
 {
-	int i, j, trans, c, boxWidth;
-	byte calcYCoord;
 	View localView;
 	Loop localLoop;
 	Cel localCel;
@@ -2617,28 +2489,7 @@ void b9AddToPic(int vNum, int lNum, int cNum, int x, int y, int pNum, int bCol)
 	getLoadedLoop(&localView, &localLoop, lNum);
 	getLoadedCel(&localLoop, &localCel, cNum);
 
-	calcYCoord = (y - localCel.height) + 1;
-
-	//printf("x and y are %p, %p, %d, %d. the height is %d %p\n", x, calcYCoord, x, calcYCoord, localCel.height, localCel.height);
-
-	b9CelToVera(&localCel, localLoop.celsBank, b8GetVeraPictureAddress(x, calcYCoord), bCol, BYTES_PER_ROW, x, calcYCoord, pNum);
-
-	//TODO: Finish implementing the priority and control line stuff
-//
-//	for (i = 0; i < w; i++) {
-//		for (j = 0; j < h; j++) {
-//			c = localCell.bmp->line[j][i];
-//			if ((c != (trans + 1)) && (pNum >= priority->line[y + j][x + i])) {
-//				priority->line[y + j][x + i] = pNum;
-//				picture->line[y + j][x + i] = c;
-//			}
-//		}
-//	}
-//
-//	/* Maybe the box height only extends to the next priority band */
-//
-//	boxWidth = ((h >= 7) ? 7 : h);
-//	if (bCol < 4) rect(control, x, (y + h) - (boxWidth), (x + w) - 1, (y + h) - 1, bCol);
+	bEDrawCelToPicture(&localCel, x, y, (byte)pNum, (byte)bCol);
 }
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM0A")
@@ -2751,14 +2602,6 @@ boolean prioritiesSeen[NO_PRIORITIES];
 //	show_mouse(NULL);
 //	show_mouse(screen);
 //}
-#pragma code-name (pop)
-#pragma code-name (push, "BANKRAM0D")
-
-void bDShowObjectState(int objNum)
-{
-
-}
-
 #pragma code-name (pop)
 
 #pragma code-name (push, "BANKRAM11")

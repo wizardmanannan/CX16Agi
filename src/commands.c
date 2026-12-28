@@ -22,6 +22,7 @@
 #include "helpers.h"
 #include "parser.h"
 #include "menu.h"
+#include "showObj.h"
 
 #define HIGHEST_BANK1_FUNC 36
 #define HIGHEST_BANK2_FUNC 91
@@ -44,14 +45,15 @@
 #define COMMAND_MESSAGES_BANK 5
 #pragma rodata-name (push, "BANKRAM05")
 #include <ascii_charmap.h>
-const char B5_QUIT_MESSAGE[] = "Press ENTER to quit. Press ESC to keep playing.";
+const char B5_QUIT_MESSAGE[] = "Press ENTER to quit.\nPress ESC to keep playing.";
 const char B5_PAUSE_MESSAGE[] = "      Game paused.\nPress ENTER to continue.";
 const char B5_MEKA_MESSAGE[] = "MEKA AGI Interpreter\n    Version 1.0";
 const char B5_VERSION_MESSAGE[] = "MEKA AGI Interpreter\n    Version 1.0";
+const char B5_RESTART_MESSAGE[] = "Press ENTER to restart\nthe game.\n\nPress ESC to continue\nthis game.";
 #include <cbm_petscii_charmap.h>
 #pragma rodata-name (pop)
 
-extern byte* var;
+extern byte * var;
 extern boolean* flag;
 
 extern int newRoomNum;
@@ -68,7 +70,7 @@ boolean oldQuit = FALSE;
 int printCounter = 1;
 byte lastRoom = 0;
 
-void executeLogic(LOGICEntry* logicEntry, int logNum);
+boolean executeLogic(LOGICEntry* logicEntry, int logNum);
 
 int getNum(char* inputString, int* i, int inputStringBank)
 {
@@ -271,7 +273,7 @@ boolean b1Compare_strings() // 2, 0x00
 
 	s1 = loadAndIncWinCode();
 	s2 = loadAndIncWinCode();
-	if (b7Strcmp(string[s1], string[s2]) == 0) return TRUE;
+	if (b7Strcmp(b7String[s1], b7String[s2]) == 0) return TRUE;
 	return FALSE;
 }
 
@@ -513,6 +515,10 @@ void b2Draw() // 1, 0x00
 	return;
 }
 
+#pragma wrapped-call (push, trampoline, SPRITE_UPDATED_BANK)
+extern void bEClearMetadata(byte entryNum);
+#pragma wrapped-call (pop)
+
 void b2Erase() // 1, 0x00 
 {
 	int entryNum;
@@ -522,6 +528,9 @@ void b2Erase() // 1, 0x00
 	getViewTab(&localViewtab, entryNum);
 	localViewtab.flags &= ~DRAWN;
 	setViewTab(&localViewtab, entryNum);
+
+	bEClearMetadata(entryNum);
+
 	return;
 }
 
@@ -890,8 +899,7 @@ void b2Force_update() // 1, 0x00
 	int entryNum;
 
 	entryNum = loadAndIncWinCode();
-	
-	//Will happen automatically the next vblank. The param is ignored
+	bEInvalidateSpriteImage(entryNum);
 
 	return;
 }
@@ -1348,17 +1356,6 @@ void b2Observe_blocks() // 1, 0x00
 	return;
 }
 
-//void b3Block() // 4, 0x00 
-//{
-//	/* Is this used anywhere? - Not implemented at this stage */
-//	*data += 4;
-//}
-//
-//void b3Unblock() // 0, 0x00 
-//{
-//
-//}
-
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM03")
 
@@ -1471,7 +1468,7 @@ void b3Play_sound() // 2, 00  sound() renamed to avoid clash
 
 void b3Stop_sound() // 0, 0x00 
 {
-	return;
+	bBStopSound();
 }
 
 boolean b3CharIsIn(char testChar, char* testString)
@@ -1487,7 +1484,7 @@ boolean b3CharIsIn(char testChar, char* testString)
 
 #pragma wrapped-call (push, trampoline, TEXT_CODE_BANK)
 //Helper function not a command. Note there is an identical function on bank 4
-void b3PrintMessageInTextbox(byte messNum, byte x, byte y, byte length)
+void b3PrintMessageInTextbox(byte messNum, byte x, byte y, byte length, boolean wrap)
 {
 #define NO_KEYS_TO_WAIT 2
 
@@ -1513,8 +1510,9 @@ void b3PrintMessageInTextbox(byte messNum, byte x, byte y, byte length)
 
 	messagePointer = getMessagePointer(currentLog, messNum - 1);
 
-	b3DisplayMessageBox(messagePointer, logicFile.messageBank, y, x, TEXTBOX_PALETTE_NUMBER, length);
+	b3DisplayMessageBox(messagePointer, logicFile.messageBank, y, x, TEXTBOX_PALETTE_NUMBER, length, wrap, FIRST_TEXT_ROW);
 
+	b6PauseTimer();
 	if (timeoutFlagVal)
 	{
 		waitTicks = timeoutFlagVal * 30;  // The timeout value is given in half seconds and the TotalTicks in 1/60ths of a second.
@@ -1532,18 +1530,21 @@ void b3PrintMessageInTextbox(byte messNum, byte x, byte y, byte length)
 	show_mouse(NULL);
 
 	show_mouse(screen);
+
+		
+	b6ResumeTimer(FALSE);
 	return;
 }
 #pragma wrapped-call (pop)
 
 void b3Print() // 1, 00 
 {
-	b3PrintMessageInTextbox(loadAndIncWinCode(), DEFAULT_TEXTBOX_X, AUTO_CALC_ROW, DEFAULT_BOX_WIDTH);
+	b3PrintMessageInTextbox(loadAndIncWinCode(), AUTO_CALC_COLUMN, AUTO_CALC_ROW, DEFAULT_BOX_WIDTH, TRUE);
 }
 
 void b3Print_v() // 1, 0x80 
 {
-	b3PrintMessageInTextbox(var[loadAndIncWinCode()], DEFAULT_TEXTBOX_X, AUTO_CALC_ROW, DEFAULT_BOX_WIDTH);
+	b3PrintMessageInTextbox(var[loadAndIncWinCode()], AUTO_CALC_COLUMN, AUTO_CALC_ROW, DEFAULT_BOX_WIDTH, TRUE);
 }
 
 //A helper function not a command
@@ -1563,7 +1564,7 @@ void b3DisplayWithoutTextbox(byte row, byte col, byte messNum)
 	printf("the messages live at %p on bank %p\n", logicFile.messages, logicFile.messageBank);
 #endif
 	//b3ProcessString(messagePointer, 0, tempString);
-	b3DisplayMessageBox(messagePointer, logicFile.messageBank, row, col, b3SetTextColor(_currentForegroundColour, _currentBackgroundColour), 0);
+	b3DisplayMessageBox(messagePointer, logicFile.messageBank, row, col, b3SetTextColor(b3CurrentForegroundColour, b3CurrentBackgroundColour), 0, FALSE, FIRST_TEXT_ROW);
 	return;
 }
 
@@ -1596,28 +1597,14 @@ void b3Clear_lines() // 3, 0x00
 #pragma code-name (pop)
 #pragma code-name (push, "BANKRAM04")
 
-extern boolean statusLineDisplayed;
-
 void b4Text_screen() // 0, 0x00 
 {
-	screenMode = AGI_TEXT;
-	/* Do something else here */
-	inputLineDisplayed = FALSE;
-	statusLineDisplayed = FALSE;
-	b6SetAndWaitForIrqState(TEXT_ONLY);
-
-	return;
+	b6TextMode();
 }
 
 void b4Graphics() // 0, 0x00 
 {
-	screenMode = AGI_GRAPHICS;
-	/* Do something else here */
-	inputLineDisplayed = TRUE;
-	statusLineDisplayed = TRUE;
-	b6SetAndWaitForIrqState(DISPLAY_GRAPHICS);
-
-	return;
+	b6GraphicsMode();
 }
 
 void b4Set_cursor_char() // 1, 0x00 
@@ -1697,11 +1684,9 @@ void b4Set_string() // 2, 0x00
 	messNum = loadAndIncWinCode();
 	messagePointer = getMessagePointer(currentLog, messNum - 1);
 
-	/*printf("attempting to %p on bank %p to %p. the length is %d\n", string[stringNum - 1], messagePointer, logicFile.messageBank, strLenBanked(messagePointer, logicFile.messageBank));
 
-	strcpyBanked(string[stringNum - 1], messagePointer, logicFile.messageBank);
 
-	asm("stp");*/
+	strCpyBankedBetween(&b7String[stringNum], STRING_BANK, messagePointer, logicFile.messageBank);
 
 	return;
 }
@@ -1747,7 +1732,7 @@ void b4Parse() // 1, 0x00
 	size_t length;
 	char* stringToParse;
 	flag[2] = FALSE;
-    flag[4] = FALSE;
+	flag[4] = FALSE;
 
 	stringToParse = b7GetInternalStringPtr(stringNum, &length);
 
@@ -1844,10 +1829,11 @@ void b4Add_to_pic_v() // 7, 0xFE
 
 void b4Status() // 0, 0x00 
 {
-	/* Inventory */
-	// set text mode
-	// if flag 13 is set then allow selection and store selection in var[25]
-	var[25] = 255;
+	// /* Inventory */
+	// // set text mode
+	// // if flag 13 is set then allow selection and store selection in var[25]
+	// var[25] = 255;
+	bDDisplayInventory(flag[13]);
 }
 
 //void b4Save_game() // 0, 0x00 
@@ -1860,22 +1846,54 @@ void b4Status() // 0, 0x00
 //	/* Not supported yet */
 //}
 
-void b4Restart_game() // 0, 0x00 
+#pragma wrapped-call (push, trampoline, MEKA_BANK)
+void b6ClearVars();
+void b6ClearFlags();
+void b6SetInitialVars();
+void b6SetInitialFlags();
+#pragma wrapped-call (pop)
+
+byte b4Restart_game() // 0, 0x00 
 {
-	int i;
 
-	/* Not supported yet */
-	for (i = 0; i < 256; i++) {
-		flag[i] = FALSE;
-		var[i] = 0;
+	byte ch = 0;
+    
+
+	#define RESTART_BOX_WIDTH 25	
+    #define RESTART_BOX_HEIGHT 8
+
+	if(!flag[16])
+	{
+		ch = b3DisplayManuallyWrappedMessageBox(B5_RESTART_MESSAGE, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW, AUTO_CALC_COLUMN, TEXTBOX_PALETTE_NUMBER, RESTART_BOX_WIDTH, RESTART_BOX_HEIGHT);
 	}
-	var[24] = 0x29;
-	var[26] = 3;
-	var[8] = 255;     /* Number of free 256 byte pages of memory */
-
-	newRoomNum = 0;
-	hasEnteredNewRoom = TRUE;
-	return;
+	if (flag[16] || ch == KEY_ENTER)
+	{
+		b6BlankScreen();
+		bBStopSound();
+		b7ClearStrings();
+		b6ClearVars();
+		b6SetInitialVars();
+		b6ClearFlags();
+		b6SetInitialFlags();
+		b3SetTextColor(15, 0);
+		horizon = DEFAULT_HORIZON;
+		controlMode = PLAYER_CONTROL;
+		asm("sei");
+		b6Clear();
+		b4Status_line_off();
+		REENABLE_INTERRUPTS();
+		b6DiscardLogicFile(currentLog);
+		currentLog = 0;
+		b1ResetControllers();
+		bAAllowMenu(TRUE);
+		bAResetViews(TRUE);
+		bDInitObjects();
+		flag[6] = TRUE;
+		b5ResetAllScanStarts();
+		b6GraphicsMode();
+		return 0;
+	}
+	return 1;
 }
 
 void b4Show_obj() // 1, 0x00 
@@ -1907,7 +1925,7 @@ void b4Obj_status_v() // 1, 0x80
 	/* Not supported yet */
 
 	/* showView(viewtab[objectNum].currentView); */
-	bDShowObjectState(objectNum);
+	b11ShowObj(objectNum);
 	return;
 }
 
@@ -1916,42 +1934,33 @@ void b4Obj_status_v() // 1, 0x80
 #pragma code-name (push, "BANKRAM05")
 void b5Quit() // 1, 0x00                     /* 0 args for AGI version 2_089 */
 {
-	int quitType, ch;
+	int quitType;
+	byte ch;
 
 	quitType = ((!oldQuit) ? loadAndIncWinCode() : 0);
 	if (quitType == 1) /* Immediate quit */
 		exit(0);
 	else { /* Prompt for exit */
-#define QUIT_BOX_SIZE 15
+#define QUIT_BOX_WIDTH 29	
+#define QUIT_BOX_HEIGHT 6
 		//TODO: Fix display of quit message
-		b3DisplayMessageBox(B5_QUIT_MESSAGE, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW, DEFAULT_TEXTBOX_X,  TEXTBOX_PALETTE_NUMBER, DEFAULT_BOX_WIDTH);
-		//b3PrintMessageInTextbox(loadAndIncWinCode(), DEFAULT_TEXTBOX_X, DEFAULT_TEXTBOX_Y, DEFAULT_BOX_WIDTH);
+		ch = b3DisplayManuallyWrappedMessageBox(B5_QUIT_MESSAGE, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW, AUTO_CALC_COLUMN, TEXTBOX_PALETTE_NUMBER, QUIT_BOX_WIDTH, QUIT_BOX_HEIGHT);
 
-		
-		do {
-			GET_IN(ch);
-			ch >> 8;
-		} while ((ch != KEY_ESC) && (ch != KEY_ENTER));
 		if (ch == KEY_ENTER)
 		{
 			SOFT_RESET()
 		}
-
-
-
-		b6ShowPicture();
 	}
 	return;
 }
 
 void b5Pause() // 0, 0x00 
 {
-#define PAUSE_BOX_SIZE 15
-	while (key[KEY_ENTER]) { /* Wait */ }
-	b3DisplayMessageBox(B5_PAUSE_MESSAGE, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW, MAX_CHAR_ACROSS / 2, TEXTBOX_PALETTE_NUMBER, PAUSE_BOX_SIZE);
-	while (!key[KEY_ENTER]) { /* Wait */ }
-	b6ShowPicture();
-	return;
+#define PAUSE_BOX_WIDTH 27
+#define PAUSE_BOX_HEIGHT 7
+	bBStopSound();
+
+	b3DisplayManuallyWrappedMessageBox(B5_PAUSE_MESSAGE, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW, AUTO_CALC_COLUMN, TEXTBOX_PALETTE_NUMBER, PAUSE_BOX_WIDTH, PAUSE_BOX_HEIGHT);
 }
 
 
@@ -1976,7 +1985,7 @@ void b5Version() // 0, 0x00
 {
 #define VERSION_BOX_SIZE 15
 	while (key[KEY_ENTER] || key[KEY_ESC]) { /* Wait */ }
-	b3DisplayMessageBox(B5_VERSION_MESSAGE, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW, MAX_CHAR_ACROSS / 2, TEXTBOX_PALETTE_NUMBER, VERSION_BOX_SIZE);
+	b3DisplayMessageBox(B5_VERSION_MESSAGE, COMMAND_MESSAGES_BANK, AUTO_CALC_ROW, MAX_CHAR_ACROSS / 2, TEXTBOX_PALETTE_NUMBER, VERSION_BOX_SIZE, FALSE, FIRST_TEXT_ROW);
 	while (!key[KEY_ENTER] && !key[KEY_ESC]) { /* Wait */ }
 	b6ShowPicture();
 	return;
@@ -2010,10 +2019,12 @@ void b5Set_game_id() // 1, 0x00
 	strcpyBanked(gameId, messagePointer, logicFile.messageBank);
 
 	b4InitMetadata();
-	
-	//printf("start\n");
+
+	#include <ascii_charmap.h>
+	isKq3 = !strcmp("KQ3", gameId);	
+	#include <cbm_petscii_charmap.h>
+
 	b4LoadUnloadDependencies(0, TRUE, TRUE);
-		//printf("end\n");
 }
 //
 //void b4Log() // 1, 0x00 
@@ -2078,12 +2089,12 @@ void b5Reposition_to_v() // 3, 0x60
 
 void b5Print_at() // 4, 0x00           /* 3 args for AGI versions before */
 {
-	b3PrintMessageInTextbox(loadAndIncWinCode(), loadAndIncWinCode(), loadAndIncWinCode(), loadAndIncWinCode());
+	b3PrintMessageInTextbox(loadAndIncWinCode(), loadAndIncWinCode(), loadAndIncWinCode(), loadAndIncWinCode(), TRUE);
 }
 
 void b5Print_at_v() // 4, 0x80         /* 2_440 (maybe laterz) */
 {
-	b3PrintMessageInTextbox(var[loadAndIncWinCode()], loadAndIncWinCode(), loadAndIncWinCode(), loadAndIncWinCode());
+	b3PrintMessageInTextbox(var[loadAndIncWinCode()], loadAndIncWinCode(), loadAndIncWinCode(), loadAndIncWinCode(), TRUE);
 }
 
 void b5Discard_view_v() // 1, 0x80 
@@ -2153,7 +2164,9 @@ void b5Show_obj_v() // 1, 0x01
 	int objectNum;
 
 	objectNum = var[loadAndIncWinCode()];
-	/* Not supported yet */
+
+	b11ShowObj(objectNum);
+
 	return;
 }
 

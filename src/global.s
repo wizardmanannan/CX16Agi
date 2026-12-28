@@ -71,6 +71,11 @@ ZP_TMP_36: .word $0
 ZP_TMP_37: .word $0
 ZP_TMP_38: .word $0
 ZP_TMP_39: .word $0
+ZP_TMP_40: .word $0
+ZP_TMP_41: .word $0
+ZP_TMP_42: .word $0
+ZP_TMP_43: .word $0
+
 .segment "CODE"
 
 
@@ -97,10 +102,11 @@ IRQ_BANK = $6
 BANKED_ALLOC_BANK = $10
 PARSER_BANK = $7
 LINE_DRAWING_BANK = $8
-GARBAGE_BANK = $A
 LOADED_VIEW_BANK = $11
 MENU_BANK = $A
 STATUSBAR_BANK = $10
+OBJECT_BANK = $D
+GARBAGE_BANK = $D
 
 FIRST_FLOOD_BANK = $27
 NO_FLOOD_BANKS = $0A
@@ -116,6 +122,8 @@ RANDOM_BANK = $6
 SOUND_BANK = $0B
 MOVEMENT_BANK = $0A
 UPDATE_OBJECTS_BANK = $0B
+SHOW_OBJ_BANK = $11
+TIMER_BANK = $6
 
 
 ; Define offsets for different areas within golden RAM
@@ -152,7 +160,10 @@ GOLDEN_RAM_WORK_AREA = $400 + LOCAL_WORK_AREA_GOLDEN_OFFSET
 LOCAL_WORK_AREA_SIZE = 500
 GOLDEN_RAM_WORK_AREA_END = GOLDEN_RAM_WORK_AREA + LOCAL_WORK_AREA_SIZE - 1
 
-DISPLAY_SCALE     = 64 ; 2X zoom
+DISPLAY_SCALE_GRAPHICS     = 64 ; 2X zoom
+
+DISPLAY_SCALE_TEXT_H     = 68
+DISPLAY_SCALE_TEXT_V = 64
 
 COLOR_BLACK      = $000
 COLOR_BLUE       = $00A
@@ -738,14 +749,14 @@ jsr _printfSafe
 
 .endmacro
 
-SET_VAR_OFFSET = GOLDEN_RAM + VARS_AREA_START_GOLDEN_OFFSET
+SET_VAR_OFFSET = (GOLDEN_RAM + VARS_AREA_START_GOLDEN_OFFSET)
 ;For getting a var, outside of the interpreter. Can still be called by an interpreter command, but doesn't affect or know about the current interpreter state.
-;Requires var number to be set in y
+;Requires var number to be set in a
 .macro GET_VAR_NON_INTERPRETER
         lda GOLDEN_RAM + VARS_AREA_START_GOLDEN_OFFSET,y    
 .endmacro
 
-.macro SET_VAR_NON_INTERPRETER ZP
+.macro SET_VAR_NON_INTERPRETER ZP ;TODO: This over complicated, replace
         tay
         lda #<SET_VAR_OFFSET
         sta ZP
@@ -755,7 +766,6 @@ SET_VAR_OFFSET = GOLDEN_RAM + VARS_AREA_START_GOLDEN_OFFSET
         txa
         sta (ZP),y    
 .endmacro
-
 
 FLAG_OFFSET = GOLDEN_RAM + FLAGS_AREA_START_GOLDEN_OFFSET
 ;For setting a flag, outside of the interpreter. Can still be called by an interpreter command, but doesn't affect or know about the current interpreter state.
@@ -815,7 +825,6 @@ DEX_IMP = $CA
 ;System Variables
 SCORE_VAR = 3
 MAX_SCORE_VAR = 7
-SOUND_VAR = 9
 EGOEDGE = 2
 OBJHIT = 4
 OBJEDGE = 5
@@ -835,6 +844,7 @@ PROGRAM_CONTROL = 1
 ;Interpreter Flags
 INT_FLAG_INPUT = 2
 INT_FLAG_HAD_MATCH = 4
+SOUND_ON_FLAG = 9
 ENABLE_MENU = 14
 
 .segment "ZEROPAGE"

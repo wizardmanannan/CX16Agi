@@ -39,6 +39,7 @@ extern char b7WordText[10][80];
 extern boolean haveKey;
 extern byte b7Directions[9];
 extern int lastKey;
+extern boolean statusLineDisplayed;
 
 #pragma wrapped-call (push, trampoline, STRING_BANK)
 extern void b7LookupWords(char* inputLine);
@@ -55,8 +56,9 @@ extern void b7InitEvents();
 extern void b7PollKeyboard();
 extern byte b7GetInputWord(byte number);
 extern void b7ActivateEvent(byte eventNumber);
+extern void b7ClearStrings();
 
-extern char string[12][40];
+extern char b7String[12][40];
 #pragma wrapped-call (pop)
 
 #endif  /* _PARSER_H_ */

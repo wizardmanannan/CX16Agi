@@ -80,7 +80,13 @@ void b6AdjustEgoPosition()
 void b6DiscardResources()
 {
     int i;
-    for (i = 0; i < 256; i++) b6DiscardPictureFile(i);
+    for (i = 0; i < 256; i++) {
+        b6DiscardPictureFile(i);
+        // Objects and sprite metadata have already been reset by new.room.
+        // Variable-selected views are missing from static dependency lists,
+        // so discard every loaded view before loading the next room.
+        b9DiscardView(i);
+    }
 }
 
 /***************************************************************************
@@ -96,10 +102,13 @@ void b6NewRoom()
 {
 
     byte lastRoomLoaded;
+    ViewTable localViewTab;
+
+    getViewTab(&localViewTab, 0);
 
     bBStopSound();
 
-    bAResetViews();
+    bAResetViews(FALSE);
     //stop_update_all();
     //unanimate_all();
     b6DiscardResources();
@@ -110,25 +119,24 @@ void b6NewRoom()
 
     lastRoomLoaded = b4GetLastRoomLoaded();
 
-    if(lastRoomLoaded > 0) //Script room zero we never unload
+    if (lastRoomLoaded > 0) //Script room zero we never unload
     {
         b4LoadUnloadDependencies(lastRoomLoaded, FALSE, FALSE);
     }
 
-    //unblock();
     var[4] = 0;
     var[5] = 0;
     var[9] = 0;
     var[1] = var[0];
     var[2] = 0;
     var[0] = newRoomNum;
-    var[16] = 0;
+    var[16] = localViewTab.currentView;
     flag[2] = 0;
     flag[5] = 1;
 
 
     controlMode = PLAYER_CONTROL;
-    horizon = 36;
+    horizon = DEFAULT_HORIZON;
 
     score = var[3];
     memsetBanked(b7Directions, 0, 9, STRING_BANK);
@@ -167,7 +175,7 @@ void b6UpdateStatusLine()
 extern void b9AnimateObjects();
 extern void b9UpdateObjectDirections();
 #pragma wrapped-call (pop)
-boolean set = FALSE;
+
 /***************************************************************************
 ** interpret
 **
@@ -208,8 +216,12 @@ void b6Interpret()
         exitAllLogics = FALSE;
 
         b9UpdateObjectDirections();
-        executeLogic(&logicEntry, 0);
-     
+        
+        if(!executeLogic(&logicEntry, 0))
+        {
+            return;
+        }
+
         //dirnOfEgo = var[6];
         getViewTab(&localViewtab, 0);
         localViewtab.direction = var[6];
@@ -230,28 +242,13 @@ void b6Interpret()
 
 
         b9AnimateObjects();
-    } while (hasEnteredNewRoom);
-}
 
-void b6Timing_proc()
-{
-    hund += 5;
-    if (hund >= 100) { //One second has passed
-        var[11]++;
-        if (var[11] >= 60) {  //One minute has passed
-            var[12]++;
-            if (var[12] >= 60) { //One hour has passed
-                var[13]++;
-                if (var[13] >= 24) { //One day has passed 
-                    var[14]++;
-                    var[13] = 0;
-                }
-                var[12] = 0;
-            }
-            var[11] = 0;
+        if (!flag[9])
+        {
+            bBStopSound();
         }
-        hund = 0;
-    }
+        bDRunSpriteGarbageCollector();
+    } while (hasEnteredNewRoom);
 }
 
 void b6Closedown()
@@ -268,26 +265,62 @@ extern void b6TellMeTheAddressPlease();
 extern void bAInitMenus();
 #pragma wrapped-call (pop)
 
-void b6Initialise()
+
+void b6ClearVars()
 {
     int i;
-    
-    b6InitTimer(&b6Timing_proc);
-    b6InitFiles();             /* Load resource directories */
-    b6InitRandom();
-    bAInitMenus();
 
-    //// <<--  Determine exact version in here
-    for (i = 0; i < 255; i++) {  /* Initialize variables and flags */
+    for (i = 0; i < 256; i++) {
         var[i] = 0;
-        flag[i] = FALSE;
     }
-    flag[5] = TRUE;
+}
+
+void b6ClearFlags()
+{
+    int i;
+
+    for (i = 0; i < 256; i++) {
+        flag[i] = 0;
+    }
+}
+
+
+void b6SetInitialVars()
+{
     var[24] = 0x29;
     var[22] = 3;
     var[26] = 3;
     var[8] = 255;     /* Number of free 256 byte pages of memory */
     var[10] = 2;      /* Normal speed */
+
+}
+
+void b6SetInitialFlags()
+{
+    flag[5] = TRUE;
+    flag[9] = TRUE;
+    flag[11] = TRUE;
+}
+
+
+
+void b6Initialise()
+{
+    int i;
+
+    b6InitFiles();             /* Load resource directories */
+    b6InitRandom();
+    bAInitMenus();
+
+    b6ClearVars();
+    b6ClearFlags();
+
+    b6SetInitialVars();
+    b6SetInitialFlags();
+
+
+
+   
 
     ///* SQ2 patch. I don't know where these are set in the game. */
     ///* var[86] = 1; var[87] = 2; var[88] = 3; */
@@ -302,7 +335,7 @@ void b6Initialise()
     bAInitViews();
     bAInitObjects();
 
-    bDLoadObjectFile();
+    bDInitObjects();
     b12LoadWords();
     b7InitEvents();
     b6InitInterpreter();
@@ -312,10 +345,7 @@ void b6Initialise()
     asm("sei");
     b6InitGraphics();
     REENABLE_INTERRUPTS();
-    horizon = 36;
-
-    ///* Set up timer. The timer controls the interpreter speed. */
-
+    horizon = DEFAULT_HORIZON;
     b6TellMeTheAddressPlease();
     bFInitPaletteManager();
     b1InitControllers();
@@ -356,21 +386,18 @@ void main()
         if (abs(vSyncCounter - lastVsync) >= var[10] * 3) {
 
             lastVsync = vSyncCounter;
-
-
 #ifdef VERBOSE
             printf("Interpret Runs\n");
 #endif // VERBOSE
             b6Interpret();
-            // runIncrementalGarbageCollector();
             mainLoopCounter++;
-
-            b6CheckTimer();
+            // Rendering may span several sound-only VSYNCs. Let the ordinary
+            // IRQ display this completed batch before another can append to
+            // the sprite queue. Interrupts remain enabled during this wait.
+            while (lastMainLoopCounter != mainLoopCounter) {
+            }
         }
     }
-
-    //chdir("\\HACK\\AGI\\D\\AGI\\MEKA");
-    //closedown();
 }
 
 void main2()

@@ -54,7 +54,21 @@ VIEW_INC = 1
 .import _offsetOfAllocationWidth
 .import _offsetOfAllocationHeight
 .import _offsetOfViewMetadataBank
-
+.import _viewTableMetadata
+.import _offsetoOfLoopsVeraAddressesPointers
+.import _offsetOfViewMetadataBank
+.import _memCpyBanked
+.import _sizeOfViewTableMetadata
+.import _offsetOfViewNum
+.import _sizeOfView
+.import _loadedViews
+.import _offsetOfMaxCels
+.import _offsetOfNumberOfLoops
+.import _offsetOfloopsVeraAddressesPointers
+.import _b10BankedDealloc
+.import _offsetOfVeraAddresses
+.import _offsetOfBackBuffers
+.import _offsetOfBackBufferSize
 
 .ifdef SPRITE_DEBUG
 .import _bSdRunNumber
@@ -173,6 +187,496 @@ jsr debugSpritesNextRun
 .endmacro
 
 
+.segment "CODE"
+.scope
+
+attributeSizetoAllocationSize: .byte 8,16,32,64
+; Lookup: attribute size index (0..3) → actual pixel size (8/16/32/64)
+
+clearMetadataLoop:
+; Entry point for the per-view loop/cel cleanup (called from _bEClearMetadata)
+
+lda #LOADED_VIEW_BANK
+sta RAM_BANK
+; Switch to the bank that holds the loaded view table
+
+lda _sizeOfView
+ldy VIEW_NUM
+jsr mul8x8to16
+; VIEW_NUM * sizeOfView → offset into loadedViews table
+
+clc
+adc #<_loadedViews
+sta VIEW_ADDRESS
+txa
+adc #>_loadedViews
+sta VIEW_ADDRESS + 1
+; VIEW_ADDRESS = &loadedViews[VIEW_NUM]
+
+ldy _offsetOfMaxVeraSlots
+lda (VIEW_ADDRESS),y
+sta sreg
+ldy _offsetOfMaxCels
+lda (VIEW_ADDRESS),y
+ldy sreg
+jsr mul8x8to16
+sta MAX_VERA_ADDRESSES
+stx MAX_VERA_ADDRESSES + 1
+; MAX_VERA_ADDRESSES = maxVeraSlots * maxCels
+; (total number of VERA address slots used by this view)
+
+ldy _offsetOfLoops
+lda (VIEW_ADDRESS),y
+sta LOOPS_POINTER
+iny
+lda (VIEW_ADDRESS),y
+sta LOOPS_POINTER + 1
+; LOOPS_POINTER = pointer to the loop array for this view
+
+ldy _offsetOfNumberOfLoops    ; Y = offset of NumberOfLoops
+lda  (VIEW_ADDRESS),y 
+tax
+asl
+dec
+sta LOOP_BYTE_COUNTER
+dex
+stx NUM_LOOPS
+; LOOP_BYTE_COUNTER = (numberOfLoops * 2) - 1
+; NUM_LOOPS         = numberOfLoops - 1
+; (used for reverse walk of the 2-byte vera-address pointers)
+
+lda NUM_LOOPS
+ldy _sizeOfLoop
+jsr mul8x8to16
+sta FINAL_LOOP_OFFSET
+stx FINAL_LOOP_OFFSET + 1
+; FINAL_LOOP_OFFSET = (numberOfLoops-1) * sizeOfLoop
+; (byte offset from start of loop array to the last loop)
+
+ldy _offsetOfMaxVeraSlots
+lda  (VIEW_ADDRESS),y 
+sta MAX_VERA_SLOTS
+; Cache maxVeraSlots for later back-buffer clearing
+
+ldy _offsetOfLoopsBank
+lda (VIEW_ADDRESS),y
+sta LOOPS_BANK
+; Bank that holds the loop data
+
+lda LOOPS_BANK
+sta RAM_BANK
+; Switch to the loops bank
+
+clc
+lda LOOPS_POINTER
+adc FINAL_LOOP_OFFSET
+sta LOOPS_POINTER
+lda LOOPS_POINTER + 1
+adc FINAL_LOOP_OFFSET + 1
+sta LOOPS_POINTER + 1
+; Point LOOPS_POINTER one past the last loop (ready for reverse walk)
+
+lda VIEW_MD_BANK
+sta RAM_BANK
+; Switch to the view-metadata bank (holds the vera address pointers)
+
+bra startLoops
+; Fall into the reverse loop walk
+
+loops:
+; Step backward one loop
+sec
+lda LOOPS_POINTER
+sbc _sizeOfLoop
+sta LOOPS_POINTER
+lda LOOPS_POINTER + 1
+sbc #$0
+sta LOOPS_POINTER + 1
+
+startLoops:
+; Process the current loop
+
+lda LOOPS_BANK
+sta RAM_BANK
+; Ensure we are in the loops bank
+
+ldy _offsetOfAllocationWidth
+lda (LOOPS_POINTER),y
+tax 
+lda attributeSizetoAllocationSize,x
+sta ALLOCATION_WIDTH
+; Translate allocation-width index → pixel width
+
+ldy _offsetOfAllocationHeight
+lda (LOOPS_POINTER),y
+tax 
+lda attributeSizetoAllocationSize,x
+sta ALLOCATION_HEIGHT
+; Translate allocation-height index → pixel height
+
+lda VIEW_MD_BANK
+sta RAM_BANK
+; Switch back to metadata bank to read the vera-address pointer for this loop
+
+ldy LOOP_BYTE_COUNTER
+lda (LOOP_VERA_ADDRESS_POINTER),y
+sta CELS_POINTER + 1
+dey 
+lda (LOOP_VERA_ADDRESS_POINTER),y
+sta CELS_POINTER
+; Load the 2-byte pointer to the cel vera-address array for this loop
+; (high byte first because we are walking the array backward)
+
+sty LOOP_BYTE_COUNTER
+; Advance the loop pointer even when this loop has no address array.
+
+ora CELS_POINTER + 1
+bne :+
+jmp endCels
+:
+; If both bytes are zero, this loop has no cels → skip to next loop
+
+lda MAX_VERA_ADDRESSES
+sta MAX_VERA_ADDRESSES_COUNTER
+lda MAX_VERA_ADDRESSES + 1
+sta MAX_VERA_ADDRESSES_COUNTER + 1
+ora MAX_VERA_ADDRESSES_COUNTER
+beq endCels
+; Count addresses, not an 8-bit byte offset: a split view's cel table
+; can cross a page even when only a few cels are cached.
+
+cels:
+; Walk every 4-byte VERA address with a full 16-bit pointer.
+
+lda VIEW_MD_BANK
+sta RAM_BANK
+; Ensure metadata bank is active
+
+ldy #2
+lda (CELS_POINTER),y
+sta TO_DELETE_HIGH
+dey
+lda (CELS_POINTER),y
+sta TO_DELETE_MID
+dey 
+lda (CELS_POINTER),y
+sta TO_DELETE_LOW
+
+clc
+lda CELS_POINTER
+adc #4
+sta CELS_POINTER
+bcc :+
+inc CELS_POINTER + 1
+:
+lda TO_DELETE_LOW
+ora TO_DELETE_MID
+beq checkForZero
+; Quick test: if low|mid == 0, go check the high byte as well
+
+nonZero:
+ldx #GARBAGE_BANK
+stx RAM_BANK
+; Switch to the garbage/free bank
+
+lda TO_DELETE_LOW
+ldx TO_DELETE_MID
+ldy TO_DELETE_HIGH
+
+MARK_FOR_DELETION ALLOCATION_WIDTH, ALLOCATION_HEIGHT
+; Mark this VERA address for later free (using the loop’s allocation size)
+
+moreCelsCheck:
+lda MAX_VERA_ADDRESSES_COUNTER
+bne :+
+dec MAX_VERA_ADDRESSES_COUNTER + 1
+:
+dec MAX_VERA_ADDRESSES_COUNTER
+lda MAX_VERA_ADDRESSES_COUNTER
+ora MAX_VERA_ADDRESSES_COUNTER + 1
+bne cels
+
+endCels:
+; Finished all cels for this loop
+
+lda LOOPS_BANK
+sta RAM_BANK
+; Restore loops bank for the next iteration
+
+dec LOOP_BYTE_COUNTER
+bmi endLoops
+jmp loops
+; Step to the previous loop; stop when the pointer-array counter goes negative
+
+endLoops: 
+jmp backBufferClear
+; All loops processed → clear the back buffers
+
+checkForZero:
+ora TO_DELETE_HIGH
+bne nonZero
+beq moreCelsCheck
+; If high is also zero the whole address is zero → skip the mark
+; otherwise fall through to the non-zero path
+
+backBufferClear:
+lda MAX_VERA_SLOTS
+ldy #$4
+jsr mul8x8to8
+dec
+tay
+; Y = (maxVeraSlots * 4) - 1  (last byte of the back-buffer address array)
+
+backBufferClearLoop:
+lda VIEW_MD_BANK
+sta RAM_BANK
+
+dey
+lda (BACK_BUFFERS),y
+sta TO_DELETE_HIGH
+dey
+lda (BACK_BUFFERS),y
+sta TO_DELETE_MID
+dey
+lda (BACK_BUFFERS),y
+sta TO_DELETE_LOW
+dey
+sty MAX_VERA_ADDRESSES_COUNTER
+; Load the next 4-byte back-buffer VERA address
+
+ora TO_DELETE_MID
+beq checkForZeroBB
+
+nonZeroBB:
+ldx #GARBAGE_BANK
+stx RAM_BANK
+
+lda TO_DELETE_LOW
+ldx TO_DELETE_MID
+ldy TO_DELETE_HIGH
+
+MARK_FOR_DELETION BACK_BUFFER_WIDTH, BACK_BUFFER_HEIGHT
+; Mark the back-buffer address for deletion (using the cached back-buffer size)
+
+moreBBCheck:
+ldy MAX_VERA_ADDRESSES_COUNTER
+bpl backBufferClearLoop
+; Continue while the counter is still >= 0
+
+lda #SPRITE_METADATA_BANK
+sta RAM_BANK
+jmp afterClearMetadataLoop
+; Done with back buffers → restore sprite-metadata bank and return to caller
+
+checkForZeroBB:
+ora TO_DELETE_HIGH
+bne nonZeroBB
+beq moreBBCheck  
+; Same zero-address skip logic as the cel loop
+
+.segment "BANKRAM0E"
+; Everything below lives in bank E
+
+; Width lookup table (allocationWidth) — bank E
+.export _bEBackBufferSizeToWidth
+_bEBackBufferSizeToWidth:
+bEBackBufferSizeToWidth:
+    .res 16, 0                  ; 0–15
+    .byte 8                     ; 16  (8+8)
+    .res 7, 0                   ; 17–23
+    .byte 8                     ; 24  (8+16)
+    .res 7, 0                   ; 25–31
+    .byte 16                    ; 32  (16+16)
+    .res 7, 0                   ; 33–39
+    .byte 8                     ; 40  (8+32)
+    .res 7, 0                   ; 41–47
+    .byte 16                    ; 48  (16+32)
+    .res 15, 0                  ; 49–63
+    .byte 32                    ; 64  (32+32)
+    .res 7, 0                   ; 65–71
+    .byte 8                     ; 72  (8+64)
+    .res 7, 0                   ; 73–79
+    .byte 16                    ; 80  (16+64)
+    .res 15, 0                  ; 81–95
+    .byte 32                    ; 96  (32+64)
+    .res 31, 0                  ; 97–127
+    .byte 64                    ; 128 (64+64)
+; Maps a packed back-buffer size value → pixel width
+
+; Height lookup table (allocationHeight) — bank E
+.export _bEBackBufferSizeToHeight
+_bEBackBufferSizeToHeight:
+bEBackBufferSizeToHeight:
+    .res 16, 0                  ; 0–15
+    .byte 8                     ; 16  (8+8)
+    .res 7, 0                   ; 17–23
+    .byte 16                    ; 24  (8+16)
+    .res 7, 0                   ; 25–31
+    .byte 16                    ; 32  (16+16)
+    .res 7, 0                   ; 33–39
+    .byte 32                    ; 40  (8+32)
+    .res 7, 0                   ; 41–47
+    .byte 32                    ; 48  (16+32)
+    .res 15, 0                  ; 49–63
+    .byte 32                    ; 64  (32+32)
+    .res 7, 0                   ; 65–71
+    .byte 64                    ; 72  (8+64)
+    .res 7, 0                   ; 73–79
+    .byte 64                    ; 80  (16+64)
+    .res 15, 0                  ; 81–95
+    .byte 64                    ; 96  (32+64)
+    .res 31, 0                  ; 97–127
+    .byte 64                    ; 128 (64+64)
+; Maps a packed back-buffer size value → pixel height
+
+.export _bEClearMetadata
+
+; Zero-page temporaries used by the routine
+VIEW_TAB_MD = ZP_TMP_28
+TO_DELETE_LOW = ZP_TMP_30
+TO_DELETE_MID = ZP_TMP_30 + 1
+TO_DELETE_HIGH = ZP_TMP_31
+ENTRY_NUM = ZP_TMP_31 + 1
+LOOP_BYTE_COUNTER = ZP_TMP_32
+MAX_VERA_ADDRESSES = ZP_TMP_29 ; 16-bit address count per loop
+; FINAL_LOOP_OFFSET is no longer needed once the first loop is selected.
+MAX_VERA_ADDRESSES_COUNTER = ZP_TMP_40 ; 16-bit remaining address count
+VIEW_MD_BANK = ZP_TMP_33 + 1
+LOOP_VERA_ADDRESS_POINTER = ZP_TMP_34
+CELS_POINTER = ZP_TMP_35
+VIEW_ADDRESS = ZP_TMP_36
+LOOPS_POINTER = ZP_TMP_37
+LOOPS_BANK = ZP_TMP_38
+ALLOCATION_WIDTH = ZP_TMP_38 + 1
+ALLOCATION_HEIGHT = ZP_TMP_39
+NUM_LOOPS = ZP_TMP_39 + 1
+FINAL_LOOP_OFFSET = ZP_TMP_40
+VIEW_NUM = ZP_TMP_41
+MAX_VERA_SLOTS = ZP_TMP_41 + 1
+BACK_BUFFERS = ZP_TMP_42
+BACK_BUFFER_WIDTH = ZP_TMP_43
+BACK_BUFFER_HEIGHT = ZP_TMP_43 + 1
+
+; ----------------------------------------------------------------------------
+; void bEClearMetadata(byte entryNum)
+;
+; Clears the view currently associated with the given view-table entry.
+; Walks every loop and cel of that view (and its back buffers), marks
+; all of their VERA addresses for later deletion, then zeros the metadata
+; fields and frees the banked allocation that held the address pointers.
+;
+; On entry:
+;   A = entryNum (index into viewTableMetadata)
+;
+; Clobbers: all ZP_TMP_28..43, RAM_BANK, A/X/Y, sreg
+; ----------------------------------------------------------------------------
+_bEClearMetadata:
+sta ENTRY_NUM
+; Save the entry number we were called with
+
+ldy ENTRY_NUM
+lda _sizeOfViewTableMetadata
+jsr mul8x8to16
+; entryNum * sizeOfViewTableMetadata
+
+clc
+adc #<_viewTableMetadata
+sta VIEW_TAB_MD
+txa
+adc #>_viewTableMetadata
+sta VIEW_TAB_MD + 1
+; VIEW_TAB_MD = &viewTableMetadata[entryNum]
+
+ldy _offsetoOfLoopsVeraAddressesPointers
+lda (VIEW_TAB_MD),y 
+iny
+ora (VIEW_TAB_MD),y 
+bne start
+jmp return
+; If the loops-vera-addresses pointer is null, nothing to free → early exit
+
+start:
+ldy _offsetOfViewNum
+lda (VIEW_TAB_MD),y
+sta VIEW_NUM
+; Cache the view number
+
+ldy _offsetoOfLoopsVeraAddressesPointers
+lda (VIEW_TAB_MD),y 
+sta LOOP_VERA_ADDRESS_POINTER
+iny
+lda (VIEW_TAB_MD),y 
+sta LOOP_VERA_ADDRESS_POINTER + 1
+; Load the pointer to the array of per-loop vera-address pointers
+
+ldy _offsetOfViewMetadataBank    ; Y = offset of NumberOfLoops
+lda  (VIEW_TAB_MD),y
+sta VIEW_MD_BANK
+; Bank that holds the view metadata
+
+ldy _offsetOfBackBuffers
+lda (VIEW_TAB_MD),y
+sta BACK_BUFFERS
+iny
+lda (VIEW_TAB_MD),y
+sta BACK_BUFFERS + 1
+; Pointer to the back-buffer VERA address array
+
+ldy _offsetOfBackBufferSize
+lda (VIEW_TAB_MD),y
+tax
+lda bEBackBufferSizeToWidth,x
+sta BACK_BUFFER_WIDTH
+lda bEBackBufferSizeToHeight,x
+sta BACK_BUFFER_HEIGHT
+; Translate the packed back-buffer size into pixel width & height
+
+jmp clearMetadataLoop
+; Jump to the common cleanup loop (above)
+
+afterClearMetadataLoop:
+; Returned here after all VERA addresses have been marked for deletion
+
+ldy _offsetOfloopsVeraAddressesPointers
+iny
+lda  (VIEW_TAB_MD),y
+tax
+lda #$0
+sta  (VIEW_TAB_MD),y
+dey
+lda  (VIEW_TAB_MD),y
+jsr pushax
+lda #$0
+sta (VIEW_TAB_MD),y
+; Zero the loops-vera-addresses pointer and push the old value
+; (so the banked deallocator can free the block)
+
+lda VIEW_MD_BANK
+TRAMPOLINE #BANKED_ALLOC_BANK, _b10BankedDealloc
+; Free the metadata block that held the vera-address pointers
+
+ldy _offsetOfVeraAddresses
+lda #$0
+sta  (VIEW_TAB_MD),y
+iny
+sta  (VIEW_TAB_MD),y
+; Zero the (now-invalid) vera-addresses pointer
+
+ldy _offsetOfViewMetadataBank
+sta  (VIEW_TAB_MD),y
+; Clear the metadata-bank field
+
+ldy _offsetOfViewNum
+sta  (VIEW_TAB_MD),y
+; Clear the view-number field
+
+return:
+rts
+; Done
+
+.endscope
+
+
 ; =============================================================================
 ; bESetLoop
 ;
@@ -206,7 +710,7 @@ jsr debugSpritesNextRun
 
 ; Zero-page temporaries used by this routine
 ENTRY_NUM               = ZP_TMP_28
-PREVIOUS_BANK           = ZP_TMP_28 + 1
+;Vacant ZP_TMP_28 + 1
 LOOP_VERA_ADDRESS       = ZP_TMP_29     ; pointer to destination array in RAM
 VIEW                    = ZP_TMP_30
 VIEW_TABLE_METADATA     = ZP_TMP_31
@@ -221,9 +725,11 @@ VIEW_TABLE_METADATA_BANK = ZP_TMP_37
 VIEW_TABLE_CURRENT_CEL  = ZP_TMP_37 + 1
 CEL_BANK                = ZP_TMP_38
 LOOP_BANK               = ZP_TMP_39
+REUSE_CEL_POINTER       = ZP_TMP_40
+REUSE_BLOCKS            = ZP_TMP_41
+REUSE_ADDRESS           = ZP_TMP_42
 
 .segment "BANKRAM0E"
-
 ; Lookup table: index -> sprite size in pixels (8,16,32,64)
 bEAllocateWidthToSpriteSize: .byte 8,16,32,64
 
@@ -231,6 +737,41 @@ bEAllocateWidthToSpriteSize: .byte 8,16,32,64
 ; Entry point for sprite memory allocation
 ; -----------------------------------------------------------------------------
 bEAllocateSpriteMemory:
+    ; Prefer another cached cel of this object/loop when this complete cel
+    ; would leave the pool at or below the low-memory reserve. Attribute
+    ; sizes are exponents: an 8x8 image needs one 32-byte block.
+    lda MAX_VERA_SLOTS
+    sta REUSE_BLOCKS
+    stz REUSE_BLOCKS + 1
+    clc
+    lda ALLOCATION_WIDTH
+    adc ALLOCATION_HEIGHT
+    tax
+    beq @checkReserve
+@countBlocks:
+    asl REUSE_BLOCKS
+    rol REUSE_BLOCKS + 1
+    dex
+    bne @countBlocks
+@checkReserve:
+    sec
+    lda _spriteFreeBlocks
+    sbc REUSE_BLOCKS
+    tay
+    lda _spriteFreeBlocks + 1
+    sbc REUSE_BLOCKS + 1
+    bcc @tryReuse
+    cmp #>SPRITE_MEMORY_LOW_BLOCKS
+    bcc @tryReuse
+    bne @allocate
+    cpy #<SPRITE_MEMORY_LOW_BLOCKS
+    bcc @tryReuse
+    beq @tryReuse
+    bra @allocate
+@tryReuse:
+    jsr bETryReuseCel
+    bne success
+@allocate:
     lda MAX_VERA_SLOTS
     sta ZP_NUMBER_TO_ALLOCATE
 
@@ -241,15 +782,134 @@ bEAllocateSpriteMemory:
     ldx ALLOCATION_HEIGHT
     lda bEAllocateWidthToSpriteSize,x
     sta ZP_HEIGHT
-
+    
     jsr bEAllocateSpriteMemoryBulkAsm
     bne success
-    jmp restoreBank
+    ; A fragmented pool can fail above the reserve. The bulk allocator has
+    ; rolled back any partial result, so a compatible donor is still safe.
+    jsr bETryReuseCel
+    bne success
+    lda #FALSE
+    rts
 
 success:
     jmp copyAddresses
 
+.segment "CODE"
+
+; Transfer a whole cached cel into the bulk result buffer. The address array
+; belongs to this ViewTable entry and this loop, so every donor has exactly
+; the requested width, height and number of pieces. Never borrow back buffers
+; or another object's cache. Keep interrupts disabled through the reference
+; checks and ownership transfer; VERA may still be displaying an older cel.
+bETryReuseCel:
+    php
+    sei
+    lda RAM_BANK
+    pha
+
+    lda MAX_VERA_SLOTS
+    bne @checkSize
+    jmp @notFound
+@checkSize:
+    cmp #MAX_BULK_ALLOCATED_SIZE / 4
+    bcc @startScan
+    jmp @notFound
+@startScan:
+    asl
+    asl
+    sta reuseBytesPerCel
+    lda LOOP_VERA_ADDRESS
+    sta REUSE_CEL_POINTER
+    lda LOOP_VERA_ADDRESS + 1
+    sta REUSE_CEL_POINTER + 1
+    stz reuseCel
+
+@nextCel:
+    lda reuseCel
+    cmp NUMBER_OF_CELS
+    bcc @checkCel
+    jmp @notFound
+@checkCel:
+    cmp VIEW_TABLE_CURRENT_CEL
+    beq @advanceCel
+    stz reuseByte
+
+@checkPiece:
+    lda VIEW_TABLE_METADATA_BANK
+    sta RAM_BANK
+    ldy reuseByte
+    lda (REUSE_CEL_POINTER),y
+    sta REUSE_ADDRESS
+    iny
+    lda (REUSE_CEL_POINTER),y
+    sta REUSE_ADDRESS + 1
+    iny
+    lda (REUSE_CEL_POINTER),y
+    sta sreg
+    ora REUSE_ADDRESS
+    ora REUSE_ADDRESS + 1
+    beq @advanceCel             ; Only complete cached cels are donors.
+
+    lda #SPRITE_ALLOCATOR_BANK
+    sta RAM_BANK
+    lda REUSE_ADDRESS
+    ldx REUSE_ADDRESS + 1
+    jsr bEIsSpriteAllocationReferenced
+    bne @advanceCel             ; Includes displayed AND queued images.
+
+    clc
+    lda reuseByte
+    adc #4
+    sta reuseByte
+    cmp reuseBytesPerCel
+    bcc @checkPiece
+
+    ; All pieces passed before any owner is changed. The allocator bitmap
+    ; and free-block counter stay unchanged: these blocks remain allocated.
+    ldy #0
+@transfer:
+    lda VIEW_TABLE_METADATA_BANK
+    sta RAM_BANK
+    lda (REUSE_CEL_POINTER),y
+    tax
+    lda #0
+    sta (REUSE_CEL_POINTER),y
+    lda #SPRITE_ALLOCATOR_BANK
+    sta RAM_BANK
+    txa
+    sta _bEBulkAllocatedAddresses,y
+    iny
+    cpy reuseBytesPerCel
+    bcc @transfer
+    ldx #TRUE
+    bra @return
+
+@advanceCel:
+    clc
+    lda REUSE_CEL_POINTER
+    adc reuseBytesPerCel
+    sta REUSE_CEL_POINTER
+    bcc @samePage
+    inc REUSE_CEL_POINTER + 1
+@samePage:
+    inc reuseCel
+    jmp @nextCel
+
+@notFound:
+    ldx #FALSE
+@return:
+    pla
+    sta RAM_BANK
+    plp
+    txa
     rts
+
+reuseCel: .byte 0
+reuseByte: .byte 0
+reuseBytesPerCel: .byte 0
+
+.segment "BANKRAM0E"
 
 ; -----------------------------------------------------------------------------
 ; Copy from temporary Golden RAM work area into _bEToBlitCelArray
@@ -311,31 +971,31 @@ setLoop:
 
     ; Calculate pointer to current Loop structure
     ldy _sizeOfLoop
-    jsr mul8x8to8
+    jsr mul8x8to16
     clc
     adc LOOP
     sta LOOP
-    lda #$0
+    txa
     adc LOOP + 1
     sta LOOP + 1
 
     GET_STRUCT_8_STORED_OFFSET _offsetOfAllocationWidth,  LOOP, ALLOCATION_WIDTH
     GET_STRUCT_8_STORED_OFFSET _offsetOfAllocationHeight, LOOP, ALLOCATION_HEIGHT
 
+    GET_STRUCT_8_STORED_OFFSET _offsetOfNumberOfCels, LOOP, NUMBER_OF_CELS
     GET_STRUCT_16_STORED_OFFSET _offsetOfCels, LOOP, CEL
     GET_STRUCT_8_STORED_OFFSET  _offsetOfCelsBank, LOOP, CEL_BANK
     sta RAM_BANK
 
-    GET_STRUCT_8_STORED_OFFSET _offsetOfNumberOfCels, LOOP, NUMBER_OF_CELS
     GET_STRUCT_8_STORED_OFFSET _offsetOfCurrentCel, VIEW_TAB, VIEW_TABLE_CURRENT_CEL 
 
     ; Calculate pointer to current Cel structure
     ldy _sizeOfCel
-    jsr mul8x8to8
+    jsr mul8x8to16
     clc
     adc CEL
     sta CEL
-    lda #$0
+    txa
     adc CEL + 1
     sta CEL + 1
 
@@ -353,45 +1013,37 @@ setLoop:
 ; Copy allocated VERA sprite addresses (as 4-byte C longs) 
 ; into the loop's address array
 ; -----------------------------------------------------------------------------
-copyAddresses:  
-    ; === ADDRESS CALCULATION FOR THE CURRENT CEL ===
-    ;
-    ; We need the starting byte offset for the group of addresses belonging
-    ; to the current cel. Each cel has MAX_VERA_SLOTS addresses.
-    ;
-    ; Desired slot index = MAX_VERA_SLOTS * currentCel
-    ;
-    ; Because we copy backwards, we actually want the *last* address in that group:
-    ;     last_slot = MAX_VERA_SLOTS * currentCel + (MAX_VERA_SLOTS - 1)
-    ;
-    ; The code computes this using a small optimisation trick:
-    ;
-    ;   A = MAX_VERA_SLOTS * currentCel
-    ;   A = A + MAX_VERA_SLOTS          → MAX_VERA_SLOTS * (currentCel + 1)
-    ;   A = A - 1                       → MAX_VERA_SLOTS * currentCel + (MAX_VERA_SLOTS - 1)
-    ;
-    ; Why (currentCel + 1) - 1 ?
-    ; It's a common 6502 trick to avoid extra instructions or using another register
-    ; when preparing a descending loop. It saves bytes and cycles.
-
+copyAddresses:
+    ; Advance the destination to this cel's complete group with 16-bit
+    ; arithmetic. Only the offset within one group belongs in Y; keeping
+    ; the whole loop's offset there wrapped after 64 address entries.
     lda MAX_VERA_SLOTS
     ldy VIEW_TABLE_CURRENT_CEL
-    jsr mul8x8to8               ; A = MAX_VERA_SLOTS * currentCel
-
+    jsr mul8x8to16
+    sta REUSE_CEL_POINTER
+    stx REUSE_CEL_POINTER + 1
+    asl REUSE_CEL_POINTER
+    rol REUSE_CEL_POINTER + 1
+    asl REUSE_CEL_POINTER
+    rol REUSE_CEL_POINTER + 1
     clc
-    adc MAX_VERA_SLOTS          ; A = MAX_VERA_SLOTS * (currentCel + 1)
-    dec                         ; A = MAX_VERA_SLOTS * currentCel + (MAX_VERA_SLOTS - 1)
-    asl                         ; ×2
-    asl                         ; ×4  (4 bytes per C long)
-    adc #$3                     ; +3 to point at the last byte of the 4-byte long
-    tay                         ; Y = final byte offset for backwards write
+    lda LOOP_VERA_ADDRESS
+    adc REUSE_CEL_POINTER
+    sta LOOP_VERA_ADDRESS
+    lda LOOP_VERA_ADDRESS + 1
+    adc REUSE_CEL_POINTER + 1
+    sta LOOP_VERA_ADDRESS + 1
 
-    ; Set up X as source index into the bulk allocation buffer (3 bytes per address)
+    ; X is the first byte of the final source address; Y is its last byte
+    ; in the destination. The supported 16-piece group occupies 64 bytes.
     lda MAX_VERA_SLOTS
     dec
     asl
     asl
     tax
+    clc
+    adc #3
+    tay
 
 copyAddressesLoop:
     ; Load one 3-byte VERA address from bulk allocator.
@@ -433,7 +1085,7 @@ copyAddressesLoopCheck:
     dex
     dex
     bpl copyAddressesLoop
-
+   
 ; -----------------------------------------------------------------------------
 ; Copy current cel into temporary Golden RAM work area
 ; -----------------------------------------------------------------------------
@@ -497,9 +1149,6 @@ callCelToVeraBulk:
 ; Restore previous RAM bank and return
 ; -----------------------------------------------------------------------------
 restoreBank:
-    lda PREVIOUS_BANK
-    sta RAM_BANK
-
     lda #TRUE        
     rts
 
@@ -780,17 +1429,11 @@ stz VIEW_POS_CAN_BE_HERE          ; StayOnWater but not entirely on water → fa
 lda VIEW_POS_ENTRY_NUM
 bne @return                       ; skip if not ego
 
-@setOnWaterFlag:
 lda VIEW_POS_ENTIRELY_ON_WATER
-beq @setOnHitSpecialFlag
-lda #FLAG_ON_WATER
-SET_FLAG_NON_INTERPRETER sreg
+sta FLAG_OFFSET + FLAG_ON_WATER
 
-@setOnHitSpecialFlag:
 lda VIEW_POS_HIT_SPECIAL
-beq @return
-lda #FLAG_HIT_SPECIAL
-SET_FLAG_NON_INTERPRETER sreg
+sta FLAG_OFFSET + FLAG_HIT_SPECIAL
 
 @return: ; return value
 lda VIEW_POS_CAN_BE_HERE
@@ -1160,7 +1803,7 @@ sta (VIEW_POS_LOCAL_VIEW_TAB),y
 lda VIEW_POS_ENTRY_NUM
 bne @end
 
-lda #PROGRAM_CONTROL
+lda #PLAYER_CONTROL
 sta _controlMode
 
 lda #EGODIR
@@ -1990,11 +2633,15 @@ b9ObjectList: .res VIEW_TABLE_SIZE * 2
 ;   Notes:
 ;       - Uses a lightweight insertion-sort style (bubble) algorithm, efficient for small
 ;         numbers of on-screen objects.
-;       - Interrupts are disabled during the critical sorting and list-building phase.
+;       - Sound and timer IRQs remain available while graphics IRQ work is deferred.
+;         The complete sprite queue is terminated before graphics IRQs can resume.
 ;       - Calls into the AGI engine for actual blitting (_agiBlit).
 ; =============================================================================
 
 b9UpdateObjects:
+
+        jsr _beginPictureUpdate
+        pha                             ; Preserve the caller's I state for the whole batch
 
         stz UPDATE_OBJ_NUM_OBJS         ; Reset number of objects to update this frame
 
@@ -2003,8 +2650,6 @@ b9UpdateObjects:
         sta loopMethodToCall + 1
         lda #>b9PrepareUpdateObjectsList
         sta loopMethodToCall + 2
-
-        sei                             ; Disable interrupts during critical update
 
         ; Populate b9ObjectList with all objects that have the DRAWN flag set
         lda #DRAWN
@@ -2078,7 +2723,8 @@ b9UpdateObjects:
 
 @exit:
         JSRFAR _bETerminateSpriteBuffer, SPRITE_UPDATES_BANK
-        REENABLE_INTERRUPTS             ; Re-enable interrupts
+        pla
+        jsr _endPictureUpdate           ; The entire sprite queue is ready to commit
         rts
 
 
@@ -2365,15 +3011,129 @@ _b9AnimateObjects:
     rts
 
 
-b9UpdateObjectDirection:
-ldy _offsetOfMotion
-lda (VIEW_POS_LOCAL_VIEW_TAB),y
-beq @return
+; AGI block() is independent of both picture control lines and other objects.
+; Keep its state with the view table in bank 9.
+b9BlockActive: .byte FALSE
+b9BlockLeft:   .byte 0
+b9BlockTop:    .byte 0
+b9BlockRight:  .byte 0
+b9BlockBottom: .byte 0
 
-lda VIEW_POS_ENTRY_NUM
-TRAMPOLINE #MOVEMENT_BANK, _bADetermineMovement
+.export _b9ClearBlock
+_b9ClearBlock:
+    stz b9BlockActive
+    rts
+
+b9UpdateObjectDirection:
+    GET_STRUCT_8_STORED_OFFSET _offsetOfStepTimeCount, VIEW_POS_LOCAL_VIEW_TAB
+    cmp #1
+    bne @return
+    GET_STRUCT_8_STORED_OFFSET _offsetOfMotion, VIEW_POS_LOCAL_VIEW_TAB
+    beq @checkBlock                 ; Player-directed movement also observes blocks.
+
+    ; Completing move.obj can point VIEW_POS_LOCAL_VIEW_TAB at a temporary
+    ; copy. Restore the iterator's pointer before reading the chosen direction.
+    lda VIEW_POS_LOCAL_VIEW_TAB
+    pha
+    lda VIEW_POS_LOCAL_VIEW_TAB + 1
+    pha
+    lda VIEW_POS_ENTRY_NUM
+    TRAMPOLINE #MOVEMENT_BANK, _bADetermineMovement
+    pla
+    sta VIEW_POS_LOCAL_VIEW_TAB + 1
+    pla
+    sta VIEW_POS_LOCAL_VIEW_TAB
+
+@checkBlock:
+    lda b9BlockActive
+    beq @return
+    GET_STRUCT_8_STORED_OFFSET _offsetOfFlags, VIEW_POS_LOCAL_VIEW_TAB
+    and #IGNOREBLOCKS
+    bne @return
+    GET_STRUCT_8_STORED_OFFSET _offsetOfDirection, VIEW_POS_LOCAL_VIEW_TAB
+    beq @return
+    tax
+    jmp b9CheckBlock
 @return:
-rts
+    rts
+
+; void b9CheckBlock(ViewTable *obj, byte direction)
+; VIEW_POS_LOCAL_VIEW_TAB points to obj, X holds direction.
+; Before the logic scan, check the left end of the baseline:
+;   nextX = x + xs_tab[direction] * obj->stepSize;
+;   nextY = y + ys_tab[direction] * obj->stepSize;
+;   if (inside(x, y) != inside(nextX, nextY)) {
+;       obj->direction = 0;
+;       if (obj == ego) var[6] = 0;
+;   }
+b9CheckBlock:
+    GET_STRUCT_8_STORED_OFFSET _offsetOfXPos, VIEW_POS_LOCAL_VIEW_TAB, sreg
+    GET_STRUCT_8_STORED_OFFSET _offsetOfYPos, VIEW_POS_LOCAL_VIEW_TAB, sreg + 1
+    jsr @inside
+    pha
+
+    lda sreg
+    ldy xs_tab,x
+    jsr @stepAxis
+    sta sreg
+    lda sreg + 1
+    ldy ys_tab,x
+    jsr @stepAxis
+    sta sreg + 1
+    jsr @inside
+    sta sreg
+    pla
+    cmp sreg
+    beq @done
+    ldy _offsetOfDirection
+    lda #0
+    sta (VIEW_POS_LOCAL_VIEW_TAB),y
+    lda VIEW_POS_ENTRY_NUM
+    bne @done
+    stz SET_VAR_OFFSET + EGODIR    ; b6Interpret reloads ego's direction from v6.
+@done:
+    rts
+
+; A is the coordinate, Y is -1, 0 or +1. A step beyond the byte range
+; cannot end inside any block. Return 0 in that case to avoid wrapping.
+@stepAxis:
+    cpy #0
+    beq @stepped
+    bmi @subtract
+    ldy _offsetOfStepSize
+    clc
+    adc (VIEW_POS_LOCAL_VIEW_TAB),y
+    bcc @stepped
+    bra @outOfRange
+@subtract:
+    ldy _offsetOfStepSize
+    sec
+    sbc (VIEW_POS_LOCAL_VIEW_TAB),y
+    bcs @stepped
+@outOfRange:
+    lda #0
+@stepped:
+    rts
+
+; The edges are outside, so the player can reach a trigger on the boundary.
+@inside:
+    lda b9BlockLeft
+    cmp sreg
+    bcs @no
+    lda sreg
+    cmp b9BlockRight
+    bcs @no
+    lda b9BlockTop
+    cmp sreg + 1
+    bcs @no
+    lda sreg + 1
+    cmp b9BlockBottom
+    bcs @no
+    lda #TRUE
+    rts
+@no:
+    lda #FALSE
+    rts
 
 ; void b9LoopThroughAnimatedObjects(uint8_t requiredFlagsMask)
 ; -----------------------------------------------------------------------------

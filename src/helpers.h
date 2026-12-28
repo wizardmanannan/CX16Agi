@@ -39,10 +39,14 @@ byte convertAsciiByteToPetsciiByte(byte toConvert);
 extern int strcmpIgnoreSpace(const char* str1, const char* str2);
 extern char* strcpyBanked(char* dest, const char* src, byte bank);
 extern size_t strLenBanked(char* string, int bank);
+extern void strCpyBankedBetween(byte* dest, byte bankDst, byte* src, byte bankSrc);
 
 extern void* memCpyBanked(byte* dest, byte* src, byte bank, size_t len);
 extern void memCpyBankedBetween(byte* dest, byte bankDst, byte* src, byte bankSrc, size_t len);
 extern void memsetBanked(void* _Dst, int _Val, size_t _Size, byte bank);
+extern void strTrimEnd(char* input);
+
+extern boolean isInteruptDisabled();
 
 #define COPY_EVERYTHING 32767
 extern void copyStringFromBanked(char* src, char* dest, int start, int chunk, byte sourceBank, boolean convertFromAsciiByteToPetscii);
@@ -64,6 +68,7 @@ void b5WaitOnSpecificKeys(byte* keys, byte length);
 void b5RefreshBufferNonGolden(BufferStatus* bufferStatus, byte* buffer, int bufferSize);
 void b5FlushBufferNonGolden(BufferStatus* bufferStatus, byte* buffer, int bufferSize, int amountToCopy);
 byte* b5ReallocateBiggerMemoryBlock(byte** memoryBlock, unsigned int newBufferSize, unsigned int* oldBufferSize, byte* bank);
+void b5FlushBuffer(BufferStatus* bufferStatus);
 #pragma wrapped-call (pop)
 extern void trampolineDebug(void (*trampolineDebug)()); //Only to be called when debugging is enabled (b5IsDebuggingEnabled), otherwise a crash is likely.
 
@@ -162,7 +167,16 @@ extern byte _previousRomBank;
 		\
     } while(0);
 
-
+#define WRITE_NEXT(toWrite)  \
+    do {                              \
+       if(data >= GOLDEN_RAM_WORK_AREA + LOCAL_WORK_AREA_SIZE) \
+		{ \
+			b5FlushBuffer(&bufferStatus); \
+            data = GOLDEN_RAM_WORK_AREA; \
+		} \
+		 *data++ = toWrite; \
+        \
+    } while(0);
 
 #define READ_STACK_FROM_ASSM(byteVar) \
      do {                                           \
@@ -170,6 +184,5 @@ extern byte _previousRomBank;
         asm("sta %v", _assmByte); \
         byteVar = _assmByte; \
     } while(0) \
-
 
 #endif

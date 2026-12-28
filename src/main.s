@@ -7,6 +7,7 @@
     .include "graphicsAsm.s"
     .include "helpersAsm.s"
     .include "splitView.s"
+    .include "pictureCelAsm.s"
     .include "wordsAsm.s"
     .include "debug.s"
     .include "fillAsm.s"
@@ -16,11 +17,16 @@
     .include "modulus.s"
     .include "soundAsm.s"
     .include "spriteAllocatorAsm.s"
+    .include "spriteReuse.s"
     .include "viewAsm.s"
     .include "init.s"
     .include "menuAsm.s"
     .include "controllersAsm.s"
     .include "statusBar.s"
+    .include "showObjAsm.s"
+    .include "objectAsm.s"
+    .include "stringFormatAsm.s"
+    .include "timerAsm.s"
     
     .export _executeLogic
     .export _b6InitInterpreter
@@ -37,10 +43,7 @@
     .export _b6SetAndWaitForIrqStateAsm
     .export _displayTextAddressToCopyTo
     .export _vSyncCounter
-    .export _lastBoxLines
-    .export _lastBoxStartLine
-    .export _textBuffer1
-    .export _textBuffer2
+
     .export _currentTextBuffer
     .export _trampoline
     .export _viewHeaderBuffer
@@ -58,7 +61,6 @@
     .export _bEClearSpriteAttributes
     .export _bESplitCel
     .export _b3PaletteAddress
-    .export _b3PaletteRows
     .export _b3PaletteNumber
     .export _b3InitLayer1Mapbase
     .export _b8ClearPicture
@@ -119,4 +121,21 @@
     .export _b9StartMoveObj
     .export _bAInitMenus
     .export _statusLineDisplayed
+    .export _b11ShowObjSpriteAddressShifted
+    .export _b11ShowObjSprAttr7
+    .export _b11ShowObjX
+    .export _b11ShowObjY
+    .export _b11VeraSlots
+    .export _b3TextModeTileByte
+    .export _b6BackgroundColorToSet
+    .export _b6SetBackgroundColor
+    .export _bCSplitBuffer
+    .export _bDWriteNext
+    .export _bDDisplayInventoryInner
+    .export _bDPadWordsWithSpaces
+    .export _bDMarkForDeletion
+    .export _bDRunSpriteGarbageCollector
+    .export _bDMarkForDeletionIndex
+    .export _spriteFreeBlocks
+    .export _spriteMemoryLow
 

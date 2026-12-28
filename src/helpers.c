@@ -24,7 +24,6 @@ void b5WaitOnKey()
 	} while (!ch);
 }
 
-
 void b5RefreshBufferNonGolden(BufferStatus* bufferStatus, byte* buffer, int bufferSize)
 {
 	BufferStatus localBufferStatus;
@@ -37,7 +36,7 @@ void b5RefreshBufferNonGolden(BufferStatus* bufferStatus, byte* buffer, int buff
 
 byte* b5ReallocateBiggerMemoryBlock(byte** memoryBlock, unsigned int newBufferSize, unsigned int* oldBufferSize, byte* bank)
 {
-	byte oldBank, *oldMemoryBlock;
+	byte oldBank, * oldMemoryBlock;
 
 	oldMemoryBlock = *memoryBlock;
 	oldBank = *bank;
@@ -57,6 +56,18 @@ void b5FlushBufferNonGolden(BufferStatus* bufferStatus, byte* buffer, int buffer
 
 	//printf("we flush to %p (%p + %p * %p) from %p bank %p, size %d\n", localBufferStatus.bankedData + localBufferStatus.bufferCounter * bufferSize, localBufferStatus.bankedData, localBufferStatus.bufferCounter, bufferSize,buffer, localBufferStatus.bank, amountToCopy);
 	memCpyBanked(localBufferStatus.bankedData + localBufferStatus.bufferCounter * bufferSize, buffer, localBufferStatus.bank, amountToCopy);
+}
+
+void b5FlushBuffer(BufferStatus* bufferStatus)
+{
+	BufferStatus localBufferStatus;
+	localBufferStatus = *bufferStatus;
+
+	bufferStatus->bufferCounter++;
+
+
+	//printf("we flush to %p (%p + %p * %p) from %p bank %p, size %d\n", localBufferStatus.bankedData + localBufferStatus.bufferCounter * LOCAL_WORK_AREA_SIZE, localBufferStatus.bankedData, localBufferStatus.bufferCounter, LOCAL_WORK_AREA_SIZE,GOLDEN_RAM_WORK_AREA, localBufferStatus.bank, LOCAL_WORK_AREA_SIZE);
+	memCpyBanked(localBufferStatus.bankedData + localBufferStatus.bufferCounter * LOCAL_WORK_AREA_SIZE, GOLDEN_RAM_WORK_AREA, localBufferStatus.bank, LOCAL_WORK_AREA_SIZE);
 }
 
 void b5RefreshBuffer(BufferStatus* bufferStatus)
@@ -147,6 +158,15 @@ int strcmpIgnoreSpace(const char* str1, const char* str2) {
 	return 0;
 }
 
+void strTrimEnd(char* input)
+{
+	byte strLen; 
+	for (strLen = strlen(input); strLen && input[strLen - 1] == SPACE;)
+	{
+		input[strLen - 1] = '\0';
+	}
+}
+
 char* strcpyBanked(char* dest, const char* src, byte bank)
 {
 	char* result;
@@ -159,6 +179,11 @@ char* strcpyBanked(char* dest, const char* src, byte bank)
 	RAM_BANK = previousRamBank;
 
 	return result;
+}
+
+void strCpyBankedBetween(byte* dest, byte bankDst, byte* src, byte bankSrc)
+{
+	memCpyBankedBetween(dest, bankDst, src, bankSrc, strLenBanked(src, bankSrc) + 1);
 }
 
 void* memCpyBanked(byte* dest, byte* src, byte bank, size_t len)

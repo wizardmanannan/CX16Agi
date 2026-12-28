@@ -11,8 +11,12 @@ int byteCounter = 0;
 
 boolean charSetInited = FALSE;
 #pragma bss-name (push, "BANKRAM03")
-byte _currentForegroundColour;
-byte _currentBackgroundColour;
+byte b3CurrentForegroundColour;
+byte b3CurrentBackgroundColour;
+byte b3LastBoxLines;
+byte b3LastBoxStartLine;
+char b3TextBuffer1[TEXTBUFFER_SIZE];
+char b3TextBuffer2[TEXTBUFFER_SIZE];
 #pragma bss-name (pop)
 
 #pragma code-name (push, "BANKRAM03")
@@ -261,7 +265,7 @@ void b3FillChar(byte startLine, byte endLine, byte paletteNumber, byte charToFil
 {
 	byte i, j;
 
-	char* clearBuffer = textBuffer1;
+	char* clearBuffer = b3TextBuffer1;
 
 	for (i = startLine; i <= endLine; i++)
 	{
@@ -276,7 +280,7 @@ void b3FillChar(byte startLine, byte endLine, byte paletteNumber, byte charToFil
 			|| i == endLine) // Minus one so the terminator can fit in
 		{
 			*clearBuffer = '\0';
-			b3DisplayMessageBox(textBuffer1, TEXT_CODE_BANK, startLine, 0, paletteNumber, 0);
+			b3DisplayMessageBox(b3TextBuffer1, TEXT_CODE_BANK, startLine, 0, paletteNumber, 0, TRUE, FIRST_TEXT_ROW);
 		}
 		else
 		{
@@ -286,8 +290,6 @@ void b3FillChar(byte startLine, byte endLine, byte paletteNumber, byte charToFil
 	}
 }
 
-extern byte lastBoxLines;
-extern byte lastBoxStartLine;
 //Thanks to https://www.rosettacode.org/wiki/Word_wrap#In-place_greedy
 //Agi text does not have newlines and requires the programmer to manually wrap the text
 byte b3WrapText(char* line_start, int width, byte* maxWidth) {
@@ -297,7 +299,7 @@ byte b3WrapText(char* line_start, int width, byte* maxWidth) {
 	*maxWidth = 0;
 
 	for (p = line_start; *p; p++) {
-		if (*p == ' ' && !(p - line_start > width)) { //Second side of the and prevents us from regarding a space as the last space, if that space would overflow the box.
+		if (*p == ' ') {
 			last_space = p;
 		}
 
@@ -305,7 +307,7 @@ byte b3WrapText(char* line_start, int width, byte* maxWidth) {
 			if (*p != NEW_LINE)
 			{
 				*last_space = NEW_LINE;
-				if(*maxWidth < last_space - line_start)
+				if (*maxWidth < (last_space - line_start) + 1)
 				{
 					*maxWidth = (last_space - line_start) + 1;
 				}
@@ -313,7 +315,7 @@ byte b3WrapText(char* line_start, int width, byte* maxWidth) {
 
 			line_start = last_space + 1;
 			last_space = 0;
-			lastBoxLines++;
+			b3LastBoxLines++;
 
 			numberOfLines++;
 		}
@@ -325,7 +327,7 @@ byte b3WrapText(char* line_start, int width, byte* maxWidth) {
 void b3DrawBorder(byte boxWidth, size_t messageSize)
 {
 	byte i;
-	char* currentCharToWrite = &textBuffer2[0], * charToReadNext;
+	char* currentCharToWrite = &b3TextBuffer2[0], * charToReadNext;
 	int segmentLength;
 	char* leftBarPosition;
 	char delimiter[2];
@@ -351,7 +353,7 @@ void b3DrawBorder(byte boxWidth, size_t messageSize)
 
 	*currentCharToWrite++ = NEW_LINE;
 
-	charToReadNext = strtok(textBuffer1, delimiter);
+	charToReadNext = strtok(b3TextBuffer1, delimiter);
 
 	do
 	{
@@ -393,7 +395,7 @@ void b3DrawBorder(byte boxWidth, size_t messageSize)
 	}
 	*currentCharToWrite++ = '\0';
 
-	if (currentCharToWrite > &textBuffer2[0] + TEXTBUFFER_SIZE - 1)
+	if (currentCharToWrite > &b3TextBuffer2[0] + TEXTBUFFER_SIZE - 1)
 	{
 		printf("Bounds check fail. Boxing function");
 	}
@@ -402,12 +404,11 @@ void b3DrawBorder(byte boxWidth, size_t messageSize)
 extern unsigned long displayTextAddressToCopyTo;
 extern char* currentTextBuffer;
 extern long b3PaletteAddress;
-extern byte b3PaletteRows;
 extern byte b3PaletteNumber;
 
 //Box width is 0 for text that is not in a box, or the width of the box otherwise
 //Supports copying from banks or putting data directly into textbuffer, which is on bank 3
-void b3DisplayMessageBox(char* message, byte messageBank, byte row, byte col, byte paletteNumber, byte boxWidth)
+void b3DisplayMessageBox(char* message, byte messageBank, byte row, byte col, byte paletteNumber, byte boxWidth, boolean wrap, byte firstRow)
 {
 	int i;
 	char terminator = 0;
@@ -417,13 +418,13 @@ void b3DisplayMessageBox(char* message, byte messageBank, byte row, byte col, by
 	byte numberOfLines = 1, maxWidth;
 	size_t maxMessageSize = boxWidth ? TEXTBUFFER_SIZE : TEXTBUFFER_SIZE * 2; //If there is no box, we can overflow into buffer 2 for a bigger message.
 
-	currentTextBuffer = textBuffer1;
+	currentTextBuffer = b3TextBuffer1;
 
-	lastBoxLines = 1;
+	b3LastBoxLines = 1;
 
 	if (boxWidth)
 	{
-		lastBoxLines += 4; //Account for the top and bottom border, plus padding at the top at the bottom
+		b3LastBoxLines += 4; //Account for the top and bottom border, plus padding at the top at the bottom
 	}
 
 	if (messageSize > 1) //Agi sometimes has empty messages. We say greater than 1 because of the terminator
@@ -444,52 +445,96 @@ void b3DisplayMessageBox(char* message, byte messageBank, byte row, byte col, by
 		printf("row %d and col is %d", row, col);
 #endif // VERBOSE_DISPLAY_TEXT
 
-		if (message != (char*)textBuffer1)
+		if (messageBank != TEXT_CODE_BANK || message != (char*)b3TextBuffer1)
 		{
-			memCpyBankedBetween((byte*)textBuffer1, TEXT_CODE_BANK, (byte*)message, messageBank, messageSize);
+			/* Replacement text must participate in wrapping and box sizing. */
+			expandFormatCodes(message, messageBank, b3TextBuffer1, TEXT_CODE_BANK, maxMessageSize);
+			messageSize = strLenBanked(b3TextBuffer1, TEXT_CODE_BANK) + 1;
 		}
 
 		if (messageSize - 1 > TILE_LAYER_WIDTH / 2)
 		{
-			if (boxWidth)
+			if (wrap)
 			{
-				textWidth = boxWidth - 4;
-			}
+				if (boxWidth)
+				{
+					textWidth = boxWidth - 4;
+				}
 
-			numberOfLines = b3WrapText(textBuffer1, boxWidth ? textWidth : TILE_LAYER_WIDTH, &maxWidth);
-			
-			if(boxWidth && maxWidth)
-			{
-				boxWidth = maxWidth + 2;
+				numberOfLines = b3WrapText(b3TextBuffer1, boxWidth ? textWidth : TILE_LAYER_WIDTH, &maxWidth);
+
+				if (boxWidth && maxWidth)
+				{
+					boxWidth = maxWidth + 2;
+				}
 			}
 		}
 		else if (boxWidth && messageSize < boxWidth - 4)
 		{
-			boxWidth = messageSize + 3;
+			boxWidth = messageSize + 2;
 		}
 
 		if (boxWidth)
 		{
 			b3DrawBorder(boxWidth - 2, messageSize);
-			currentTextBuffer = textBuffer2;
+			currentTextBuffer = b3TextBuffer2;
 		}
 
 		if (row == AUTO_CALC_ROW)
 		{
-			lastBoxStartLine = (TEXT_ROWS / 2 - (numberOfLines + 2) / 2);
+			b3LastBoxStartLine = (TEXT_ROWS / 2 - (numberOfLines + 2) / 2);
 		}
 		else
 		{
-			lastBoxStartLine = row;
+			b3LastBoxStartLine = row;
 		}
 
-		displayTextAddressToCopyTo = MAPBASE + (FIRST_ROW + lastBoxStartLine - 1) * TILE_LAYER_BYTES_PER_ROW + col * BYTES_PER_CELL;
-		b3PaletteAddress = MAPBASE + (FIRST_ROW + lastBoxStartLine - 1) * TILE_LAYER_BYTES_PER_ROW + 1; //We will set the same palette for the whole row
-		b3PaletteRows = numberOfLines;
+		if (col == AUTO_CALC_COLUMN)
+		{
+			col = MAX_CHAR_ACROSS / 2 - boxWidth / 2;
+		}
+
+
+
+		if (row)
+		{
+			displayTextAddressToCopyTo = MAPBASE + (firstRow + b3LastBoxStartLine - 1) * TILE_LAYER_BYTES_PER_ROW + col * BYTES_PER_CELL;
+			b3PaletteAddress = MAPBASE + (firstRow + b3LastBoxStartLine - 1) * TILE_LAYER_BYTES_PER_ROW + 1; //We will set the same palette for the whole row
+		}
+		else //The only place I know that needs this is the KQ3 clock which appears on the status bar
+		{
+			displayTextAddressToCopyTo = MAPBASE + col * BYTES_PER_CELL;
+			b3PaletteAddress = MAPBASE + 1; //We will set the same palette for the whole row
+		}
+		
 		b3PaletteNumber = paletteNumber;
 
 		b6SetAndWaitForIrqState(DISPLAY_TEXT);
 	}
+}
+
+
+byte b3DisplayManuallyWrappedMessageBox(char* message, byte messageBank, byte row, byte col, byte paletteNumber, byte boxWidth, byte boxHeight)
+{
+	byte ch;
+
+	b3DisplayMessageBox(message, messageBank, AUTO_CALC_ROW, AUTO_CALC_COLUMN, TEXTBOX_PALETTE_NUMBER, boxWidth, FALSE, FIRST_TEXT_ROW);
+	b3LastBoxLines = boxHeight;
+
+	//b3PrintMessageInTextbox(loadAndIncWinCode(), DEFAULT_TEXTBOX_X, DEFAULT_TEXTBOX_Y, DEFAULT_BOX_WIDTH);
+
+	b6PauseTimer();
+
+	do {
+		GET_IN(ch);
+		ch >> 8;
+	} while ((ch != KEY_ESC) && (ch != KEY_ENTER));
+
+	b3ClearLastPlacedText();
+	
+	b6ResumeTimer(FALSE);
+
+	return ch;
 }
 
 byte b3SetTextColor(byte foreground, byte background)
@@ -511,8 +556,8 @@ byte b3SetTextColor(byte foreground, byte background)
 	paletteWriteAddress = PALETTE_START + COLOURS_PER_PALETTE * BYTES_PER_PALETTE_COLOUR * paletteSlot;
 	textPalette = paletteSlot;
 
-	_currentBackgroundColour = background;
-	_currentForegroundColour = foreground;
+	b3CurrentBackgroundColour = background;
+	b3CurrentForegroundColour = foreground;
 
 	if (palleteGetResult == Allocated)
 	{
@@ -543,10 +588,10 @@ byte b3SetTextColor(byte foreground, byte background)
 void b3ClearLastPlacedText()
 {
 #ifdef VERBOSE_DISPLAY_TEXT
-	printf("Trying to clear at start line %d number of lines %d end line %d \n", lastBoxStartLine, lastBoxLines, lastBoxStartLine + lastBoxLines - 1);
+	printf("Trying to clear at start line %d number of lines %d end line %d \n", lastBoxStartLine, b3LastBoxLines, lastBoxStartLine + lastBoxLines - 1);
 #endif
 
-	b3FillChar(lastBoxStartLine, lastBoxStartLine + lastBoxLines - 1, TEXTBOX_PALETTE_NUMBER, TRANSPARENT_CHAR);
+	b3FillChar(b3LastBoxStartLine, b3LastBoxStartLine + b3LastBoxLines - 1, TEXTBOX_PALETTE_NUMBER, TRANSPARENT_CHAR);
 }
 
 #pragma code-name (pop)

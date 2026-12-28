@@ -8,6 +8,7 @@
 **************************************************************************/
 
 #include "picture.h"
+#include "irq.h"
 //#define TEST_LINE_DRAW
 //#define TEST_PRIORITY_DRAW_LINES;
 
@@ -33,9 +34,7 @@ extern void b8TestAsmPlotPriHLineFast();
 PictureFile loadedPictures[NO_PICTURES];
 #pragma bss-name (pop)
 
-int screenMode;
 int min_print_line = 1, user_input_line = 23, status_line_num = 0;
-boolean inputLineDisplayed = FALSE;
 
 BITMAP* picture;
 BITMAP* priority;
@@ -123,7 +122,6 @@ extern byte b8AsmFloodFillSectionsVisOnly(BufferStatus* bufferStatus, boolean* c
 #pragma wrapped-call (pop)
 
 #pragma code-name (push, "BANKRAM0C")
-extern boolean trap;
 void b0CGetLoadedPicture(PictureFile* returnedloadedPicture, byte loadedPictureNumber)
 {
 	*returnedloadedPicture = loadedPictures[loadedPictureNumber];
@@ -478,9 +476,6 @@ void b11SplitPriority()
 int picFNum = 0;
 boolean showPicCalled = FALSE;
 
-#pragma wrapped-call (push, trampoline, GRAPHICS_BANK)
-extern void b6Clear();
-#pragma wrapped-call (pop)
 /**************************************************************************
 ** drawPic
 **
@@ -488,11 +483,11 @@ extern void b6Clear();
 **
 **  pLen = length of PICTURE data
 **************************************************************************/
-extern boolean disableIrq;
 void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum)
 {
 	unsigned long i;
 	byte action, returnedAction = 0;
+	byte previousInterruptState;
 	boolean stillDrawing = TRUE;
 	PictureFile loadedPicture;
 	byte** data;
@@ -500,6 +495,8 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	BufferStatus localBufferStatus;
 	BufferStatus* bufferStatus = &localBufferStatus;
 	boolean cleanPic = TRUE;
+
+	previousInterruptState = beginPictureUpdate();
 
 	picDrawEnabled = FALSE;
 	priDrawEnabled = FALSE;
@@ -524,10 +521,8 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 	b5RefreshBuffer(bufferStatus);
 
 	if (okToClearScreen) {
-		asm("sei");
 		b6Clear();
 	}
-	asm("sei");
 
 #ifdef TEST_PRIORITY_DRAW_LINES
 	b8TestAsmPlotPriHLineFast();
@@ -634,9 +629,8 @@ void b11DrawPic(byte* bankedData, int pLen, boolean okToClearScreen, byte picNum
 
 	b11SplitPriority();
 
-	REENABLE_INTERRUPTS(); //Loading screen stays on until showPic command
-
 	showPicCalled = FALSE;
+	endPictureUpdate(previousInterruptState); //Loading screen stays on until showPic command
 }
 
 void b6InitPictures()
@@ -706,11 +700,13 @@ void b6DiscardPictureFile(int picFileNum)
 
 void b6ShowPicture()
 {
+	byte previousInterruptState;
+
 	if (showPicCalled)
 	{
-		asm("sei");
-		b3InitLayer1Mapbase();
-		asm("cli");
+		previousInterruptState = beginPictureUpdate();
+		b3InitLayer1Mapbase(TILE_BYTE_2);
+		endPictureUpdate(previousInterruptState);
 	}
 	showPicCalled = TRUE;
 }

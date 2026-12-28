@@ -30,5 +30,6 @@
 //DO NOT USE 24 or 25 + 0 used in vera sprite memory allocator
 #define IS_ON_BACKBUFFER ZP_TMP_25 + 1
 #define SPLIT_OFFSET ZP_PTR_TMP_26
+#define SPLIT_Y_OFFSET (ZP_PTR_TMP_26 + 1)
 #define ZP_SPRITE_STORE_PTR ZP_PTR_TMP_27
 #endif

@@ -9,11 +9,15 @@
 #include "irq.h"
 #include "graphics.h"
 #include "paletteManager.h"
+#include "keyboard.h"
+#include "stringFormat.h"
+#include "timer.h"
 
 #define BYTES_PER_CHARACTER 16
 #define NO_CHARS 160
 #define SIZE_OF_CHARSET (BYTES_PER_CHARACTER * NO_CHARS)
 #define BYTES_PER_CELL 2
+#define TILE_BYTE_2 0x10 //Black Tile
 
 
 #define ADDRESSSEL0 0 
@@ -24,8 +28,6 @@
 #define BOTTOM_BORDER 157
 #define LEFT_BORDER 159
 #define RIGHT_BORDER 156
-#define NEW_LINE 10
-#define SPACE 32
 #define MENU_TOP_END 130
 #define MENU_TOP 131
 #define MENU_VERTICAL 132
@@ -53,22 +55,29 @@
 
 #define TEXTBUFFER_SIZE 1000
 
-#define FIRST_ROW 4
+#define FIRST_TEXT_ROW 4
 
 #define TEXTBOX_PALETTE_NUMBER 1
 
+
+extern byte b3LastBoxLines; //Must be set manually if you display a textbox with wrapping turned off
+extern byte b3LastBoxStartLine;
+extern byte b3TextModeTileByte; //Changes the background colour the next time you enter textmode. It automatically returns to the default $10 afterwards
+
 #pragma wrapped-call (push, trampoline, TEXT_CODE_BANK)
-void b3InitLayer1Mapbase();
-void b3DisplayMessageBox(char* message, byte messageBank, byte row, byte col, byte paletteNumber, byte boxWidth);
+void b3InitLayer1Mapbase(byte tileByte);
+byte b3DisplayManuallyWrappedMessageBox(char* message, byte messageBank, byte row, byte col, byte paletteNumber, byte boxWidth, byte boxHeight);
+void b3DisplayMessageBox(char* message, byte messageBank, byte row, byte col, byte paletteNumber, byte boxWidth, boolean wrap, byte firstRow);
 void b3FillChar(byte startLine, byte endLine, byte paletteNumber, byte charToFill);
 void b3ClearLastPlacedText();
 byte b3SetTextColor(byte foreground, byte background);
 #pragma wrapped-call(pop)
 
-extern char textBuffer1[TEXTBUFFER_SIZE];
-extern char textBuffer2[TEXTBUFFER_SIZE];
+extern char b3TextBuffer1[TEXTBUFFER_SIZE];
+extern char b3TextBuffer2[TEXTBUFFER_SIZE];
 
-extern byte _currentForegroundColour;
-extern byte _currentBackgroundColour;
+extern byte b3CurrentForegroundColour;
+extern byte b3CurrentBackgroundColour;
+extern unsigned int b3TextModeTileHeight;
 
 #endif

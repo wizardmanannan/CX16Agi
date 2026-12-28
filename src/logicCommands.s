@@ -475,10 +475,18 @@ lda ZP_PTR_CODE + 1
 pha
 lda _codeBank
 pha
+lda ZP_PTR_LE
+pha
+lda ZP_PTR_LE + 1
+pha
 .endmacro
 
-; Macro to restore values from the stack after a recursive call
+; Macro to restore values from the stack after a recursive call, make sure not to change this macro to use x, as it is holding the return value of execute logic
 .macro RESTORE_FROM_STACK_RECURSIVE_CALL
+pla
+sta ZP_PTR_LE + 1
+pla
+sta ZP_PTR_LE
 pla
 sta _codeBank
 pla
@@ -493,7 +501,6 @@ pla
 sta startPos + 1
 pla
 sta startPos
-
 .endmacro
 
 ; Macro to get a variable or flag value and store it in the result
@@ -647,13 +654,17 @@ jsr pushax
 lda @logNum
 ldx #$0
 jsr _executeLogic
+tax
 RESTORE_FROM_STACK_RECURSIVE_CALL
 lda #TRUE
 sta codeWindowInvalid
+phx
 jsr refreshCodeWindow
 
 lda @previousBank
 sta RAM_BANK
+
+pla
 rts
 
 ; Jump table for commands
@@ -750,8 +761,8 @@ jmpTableCommands1:
 .addr b2Get_dirCCall
 .addr b2Ignore_blocksCCall
 .addr b2Observe_blocksCCall
-.addr b1NoOp_4
-.addr b1NoOp_0
+.addr b9Block
+.addr b9Unblock
 .addr b3GetCCall
 .addr b3Get_vCCall
 .addr b3DropCCall
@@ -798,7 +809,7 @@ jmpTableCommands2:
 .addr b4Obj_status_vCCall
 .addr b5QuitCCall
 .addr b1NoOp_0
-.addr _b5Pause
+.addr b5PauseCCall
 .addr b1NoOp_0
 .addr b1NoOp_0
 .addr b1NoOp_0
@@ -1017,8 +1028,7 @@ b1Addv:
          
          sta @var
          
-         GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @existingVal
-                  
+         GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @existingVal              
          INC_CODE
 
          .ifdef DEBUG
@@ -1029,13 +1039,11 @@ b1Addv:
          DEBUG_ADD_V
 
          GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @val
-
          INC_CODE
          lda @val
 
          clc
          adc @existingVal
-         INC_CODE
          sta @val
 
          SET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @val, @var
@@ -1152,14 +1160,15 @@ b2Rindirect:
       @var2: .byte $0
       @result: .byte $0
     @start:         
-         GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @var1
-         INC_CODE
-         GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @var2
+         ; rassignv(destination, index): vars[destination] = vars[vars[index]].
+         ; The destination is a literal variable number. Only the two
+         ; operands advance the code window; the indirect lookup does not.
+         LOAD_CODE_WIN_CODE
+         sta @var1
          INC_CODE
          GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @var2
          INC_CODE
          GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @result, @var2
-         INC_CODE
 
          SET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @result, @var1
 
@@ -1224,7 +1233,7 @@ b2Toggle:
         GET_VAR_OR_FLAG FLAGS_AREA_START_GOLDEN_OFFSET, @flagVal
                 
         lda @flagVal
-        bne @setTrue
+        beq @setTrue
         stz @flagVal
         bra @setValue
         
@@ -1283,7 +1292,7 @@ b2Togglev:
         GET_VAR_OR_FLAG FLAGS_AREA_START_GOLDEN_OFFSET, @flagVal, @varVal
                 
         lda @flagVal
-        bne @setTrue
+        beq @setTrue
         stz @flagVal
         bra @setValue
         
@@ -1301,6 +1310,7 @@ b2Togglev:
 b2Call:
 LOAD_CODE_WIN_CODE
 jsr callLogic
+beq gameRestart
 INC_CODE
 EXIT_ALL_LOGICS_IF_SET
 jmp mainLoop
@@ -1313,26 +1323,22 @@ GET_VAR_OR_FLAG VARS_AREA_START_GOLDEN_OFFSET, @var1
 
 lda @var1
 jsr callLogic
+beq gameRestart
 INC_CODE
 EXIT_ALL_LOGICS_IF_SET
 jmp mainLoop
+
+gameRestart:
+lda #$0
+jmp returnExecuteLogic     
+
 b2New_room:
 DEBUG_NEW_ROOM
 LOAD_CODE_WIN_CODE
-cmp #$2
-bcc @store
-cmp #$53
-beq @store
-cmp #$8
-beq @store
-cmp #63
-beq @store
-lda #14
-stp
-@store:
+
+switchToNewRoom:
 sta _newRoomNum
 stz _newRoomNum + 1
-switchToNewRoom:
 lda #TRUE
 sta _hasEnteredNewRoom
 sta _exitAllLogics
@@ -1555,6 +1561,27 @@ b2Ignore_blocksCCall:
 b2Observe_blocksCCall:
         jsr _b2Observe_blocks
         jmp mainLoop
+
+.segment "BANKRAM09"
+; block(x1, y1, x2, y2) replaces the room's single movement rectangle.
+; Use the normal reader even when the operands straddle a code window.
+b9Block:
+        jsr _loadAndIncWinCode
+        sta b9BlockLeft
+        jsr _loadAndIncWinCode
+        sta b9BlockTop
+        jsr _loadAndIncWinCode
+        sta b9BlockRight
+        jsr _loadAndIncWinCode
+        sta b9BlockBottom
+        lda #TRUE
+        sta b9BlockActive
+        jmp mainLoop
+
+b9Unblock:
+        jsr _b9ClearBlock
+        jmp mainLoop
+
 .segment "BANKRAM03"
 b3GetCCall:
         jsr _b3Get
@@ -1655,11 +1682,11 @@ b4StatusCCall:
         jmp mainLoop
 b4Restart_gameCCall:
         jsr _b4Restart_game
-        jmp mainLoop
+        jmp returnExecuteLogic
 b4Show_objCCall:
         jsr _b4Show_obj
         jmp mainLoop
-b4Random_num:
+b4Random_num:       
         LOAD_CODE_WIN_CODE
         sta OPCODE_FUNC_TMP
         INC_CODE
@@ -1671,7 +1698,7 @@ b4Random_num:
         ldx OPCODE_FUNC_TMP + 1
         jsr randBetweenAsmCall
         sta OPCODE_FUNC_TMP
-
+ 
         LOAD_CODE_WIN_CODE
         sta OPCODE_FUNC_TMP + 1
         INC_CODE

@@ -13,8 +13,9 @@
 #include "view.h"
 #include "menu.h"
 #include "controllers.h"
+#include "timer.h"
 
-void executeLogic(LOGICEntry* logicEntry, int logNum);
+boolean executeLogic(LOGICEntry* logicEntry, int logNum);
 void b1Call(unsigned char** data);
 
 extern boolean _b1Greatern();
@@ -26,4 +27,6 @@ extern void initCommands();
 extern void incCodeBy(int jumpAmount);
 
 extern byte codeBank;
+
+
 #endif

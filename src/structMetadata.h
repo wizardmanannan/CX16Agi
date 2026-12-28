@@ -54,10 +54,14 @@ byte offsetOfEntryNum = offsetof(struct ViewTable, entryNum);
 
 //View Metadata
 byte offsetOfloopsVeraAddressesPointers = offsetof(struct ViewTableMetadata, loopsVeraAddressesPointers);
+byte offsetOfVeraAddresses = offsetof(struct ViewTableMetadata, veraAddresses);
 byte offsetOfViewMetadataBank = offsetof(struct ViewTableMetadata, viewTableMetadataBank);
 byte offsetOfBackBuffers = offsetof(struct ViewTableMetadata, backBuffers);
+byte offsetOfBackBufferSize = offsetof(struct ViewTableMetadata, backBufferSize); 
 byte offsetOfIsOnBackBuffer = offsetof(struct ViewTableMetadata, isOnBackBuffer);
-
+byte offsetoOfLoopsVeraAddressesPointers = offsetof(struct ViewTableMetadata, loopsVeraAddressesPointers);
+byte offsetOfViewNum =  offsetof(struct ViewTableMetadata, viewNum);
+byte sizeOfViewTableMetadata = sizeof(ViewTableMetadata);
 //View
 byte offsetOfNumberOfLoops = offsetof(struct View, numberOfLoops);
 byte offsetOfMaxCels = offsetof(struct View, maxCels);
@@ -65,7 +69,6 @@ byte offsetOfMaxVeraSlots = offsetof(struct View, maxVeraSlots);
 byte offsetOfLoopsBank = offsetof(struct View, loopsBank);
 byte offsetOfLoops = offsetof(struct View, loops);
 byte sizeOfView = sizeof(View);
-
 //Loop
 byte offsetOfCelsBank = offsetof(struct Loop, celsBank);
 byte offsetOfCels = offsetof(struct Loop, cels);
@@ -79,4 +82,8 @@ byte sizeOfLoop = sizeof(Loop);
 byte sizeOfMenu = sizeof(MENU);
 byte offsetOfText = offsetof(struct MENU, text);
 byte offsetOfController = offsetof(struct MENU, controller);
+
+//Objects
+byte offsetOfLengthOffset = offsetof(struct objectType, lengthOffset);
+byte offsetOfObjectNum = offsetof(struct objectType, objectNum);
 #endif
