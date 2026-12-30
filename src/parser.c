@@ -393,7 +393,7 @@ void b7LookupWords(char* inputLine)
 	int synNum;
 
 	// Flag that remains true only while all processed words are found
-	boolean allWordsFound = TRUE;
+	boolean allWordsFound = TRUE, nonIgnoredWordFound = FALSE;
 
 	// Working buffer for input copies
 	char* userInput = b7Temp;
@@ -458,6 +458,7 @@ void b7LookupWords(char* inputLine)
 
 		case -1: /* Word not found */
 			// If this is the last remaining token
+			nonIgnoredWordFound = TRUE;
 			if (start == end)
 			{
 				// Record position (1-based) of the unknown word
@@ -498,7 +499,7 @@ void b7LookupWords(char* inputLine)
 			// If synonym number is non-zero, store it
 			if (synNum)
 			{
-				flag[2] = TRUE;
+				nonIgnoredWordFound = TRUE;
 				// Save synonym number
 				inputWords[numInputWords] = synNum;
 				// Save original spelling of the word
@@ -519,7 +520,7 @@ void b7LookupWords(char* inputLine)
 #endif
 
 	// If the player actually typed something
-	if (strlen(inputLine))
+	if (nonIgnoredWordFound)
 	{
 		// Mark that input was received this turn
 		flag[2] = TRUE;
