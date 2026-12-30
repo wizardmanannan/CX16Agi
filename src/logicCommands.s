@@ -2358,7 +2358,6 @@ bFSaid:
     inx
     inx
 
-    stp
     stx sreg
     lda NO_ARGS
     asl
