@@ -498,7 +498,6 @@ void b7LookupWords(char* inputLine)
 			// If synonym number is non-zero, store it
 			if (synNum)
 			{
-				flag[2] = TRUE;
 				// Save synonym number
 				inputWords[numInputWords] = synNum;
 				// Save original spelling of the word
