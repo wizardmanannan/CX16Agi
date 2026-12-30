@@ -445,6 +445,7 @@ void b7LookupWords(char* inputLine)
 
 		// Make it a proper C string
 		strBuf[stringLength] = '\0';
+		strTrimEnd(strBuf);
 
 #ifdef VERBOSE_DEBUG_LOOKUP_WORDS
 		// Debug print: current pointers and buffer content location
