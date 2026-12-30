@@ -519,7 +519,7 @@ void b7LookupWords(char* inputLine)
 #endif
 
 	// If the player actually typed something
-	if (strlen(inputLine))
+	if (numInputWords)
 	{
 		// Mark that input was received this turn
 		flag[2] = TRUE;
