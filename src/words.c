@@ -508,7 +508,14 @@ signed char b12CompareWithWordNumber(int wordNum, char* toCompare, int* synNum) 
 int b12FindSynonymNum(char* userWord, byte userWordBank)
 {
     memCpyBanked((byte*)USER_WORD_BUFFER, (byte*)userWord, userWordBank, MAX_WORD_SIZE);
-    
+
+    printf("USER_WORD_BUFFER: '%p'\n", USER_WORD_BUFFER); // Debug print to show the string before trimming
+
+    if((USER_WORD_BUFFER[0] == ASCIIa || USER_WORD_BUFFER[0] == ASCIIi) && !USER_WORD_BUFFER[1])
+    {
+        return 0;
+    }
+
    return b12FindSynonymNumSearch(USER_WORD_BUFFER);
 }
 

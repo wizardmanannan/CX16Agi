@@ -13,6 +13,7 @@
 #define ASCIIA 65
 #define ASCIIZ 90
 #define ASCIIa 97
+#define ASCIIi 105
 #define ASCIIz 122
 
 #define PETSCIIA 193
