@@ -507,16 +507,20 @@ signed char b12CompareWithWordNumber(int wordNum, char* toCompare, int* synNum) 
 ***************************************************************************/
 int b12FindSynonymNum(char* userWord, byte userWordBank)
 {
+    int synonym;
+
     memCpyBanked((byte*)USER_WORD_BUFFER, (byte*)userWord, userWordBank, MAX_WORD_SIZE);
 
-    printf("USER_WORD_BUFFER: '%p'\n", USER_WORD_BUFFER); // Debug print to show the string before trimming
+    synonym = b12FindSynonymNumSearch(USER_WORD_BUFFER);
 
-    if((USER_WORD_BUFFER[0] == ASCIIa || USER_WORD_BUFFER[0] == ASCIIi) && !USER_WORD_BUFFER[1])
+   // Debug print to show the string before trimming
+
+    if(synonym == -1 && (USER_WORD_BUFFER[0] == ASCIIa || USER_WORD_BUFFER[0] == ASCIIi) && !USER_WORD_BUFFER[1])
     {
-        return 0;
+        synonym = 0;
     }
 
-   return b12FindSynonymNumSearch(USER_WORD_BUFFER);
+   return synonym;
 }
 
 #pragma code-name (pop)
