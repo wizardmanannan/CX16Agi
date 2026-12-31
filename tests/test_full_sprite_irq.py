@@ -4,8 +4,8 @@ The default builds this checkout in a TemporaryDirectory using CC65_BIN or
 cl65 on PATH. An explicit CX16AGI_BUILD can select an existing matching build
 with assembler debug symbols. No game assets are required. A stale build fails
 instead of silently testing a different version. Rendering, allocation, C
-helpers and the guarded IRQ all execute from the linked program. Only the r49
-ROM IRQ dispatcher is a small fixture, with the same two return frames as ROM.
+helpers and the guarded IRQ all execute from the linked program. The fixtures
+model r49's two IRQ return frames and the JSRFAR bank switch.
 """
 
 import hashlib
@@ -35,7 +35,8 @@ def labels_from_build(directory):
     # These private labels are needed to measure IRQs inside the real renderer
     # and to exclude only the IRQ's dedicated scratch from ZP preservation.
     wanted = {"custom_irq_handler", "SOUND_SREG", "IRQ_TMP_2", "b6Hund",
-              "celToVeraLowRam_end", "celToVeraLowRam_skipBasedOnPriority"}
+              "celToVeraLowRam_end", "celToVeraLowRam_skipBasedOnPriority",
+              "b4ShakeScreen", "b9UpdateObjects", "cwCurrentCode"}
     for line in (directory / "agi.dbg").read_text().splitlines():
         if not line.startswith("sym\t"):
             continue
@@ -59,7 +60,7 @@ class FullSpriteIrqTests(unittest.TestCase):
         report = cls.build / "build_report.json"
         if report.exists():
             recorded = json.loads(report.read_text())["source_sha256"]
-            for name in ("view.c", "viewAsm.s", "celToVera.s", "irqAsm.s",
+            for name in ("view.c", "viewAsm.s", "celToVera.s", "irqAsm.s", "screenShake.s",
                          "spriteAllocatorAsm.s", "spriteReuse.s"):
                 actual = hashlib.sha256((ROOT / "src" / name).read_bytes()).hexdigest()
                 if actual != recorded.get(name, recorded.get("src/" + name)):
@@ -365,6 +366,94 @@ class FullSpriteIrqTests(unittest.TestCase):
                         actual_vram, actual_state = self.blit_case(mode, flipped, disabled, True, manage_guard)
                         self.assert_vram_equal(actual_vram, baseline_vram)
                         self.assertEqual(actual_state, baseline_state)
+
+    def test_draw_shake_erase_shows_overlay_before_end_of_cycle(self):
+        memory, labels = self.load(), self.labels
+        pixels = [[2] * 34 for _ in range(38)]
+        self.setup(memory, pixels, False, [], fresh=True, existing_back=False)
+        priority = self.priority(memory)
+
+        # Ego and ZAP share a cel and position but have separate allocations.
+        # The priority-9 strip masks ego's pixels only, so order is observable.
+        ego = labels["_viewtab"]
+        size = memory[labels["_sizeOfViewTab"]]
+        zap = ego + ENTRY * size
+        memory[0] = 9
+        for i in range(size):
+            memory[ego + i] = memory[zap + i]
+        for obj, entry, flags, depth in ((ego, 0, 0x255, 5), (zap, ENTRY, 0x244, 15)):
+            self.field(memory, obj, "_offsetOfFlags", flags, 2)  # Only ego starts DRAWN.
+            self.field(memory, obj, "_offsetOfEntryNum", entry)
+            self.field(memory, obj, "_offsetOfPriority", depth)
+            self.field(memory, obj, "_offsetOfXSize", 34)
+            self.field(memory, obj, "_offsetOfYSize", 38)
+        self.field(memory, ego, "_offsetOfPrevX", 18)
+        self.field(memory, ego, "_offsetOfPrevY", 84)
+        self.field(memory, ego, "_offsetOfStopped", 1)
+        memory.bank(0x34)[:] = memory.bank(0x30)
+        self.field(memory, METADATA, "_offsetOfViewMetadataBank", 0x34)
+        self.copy_to_bank(memory, METADATA, 14, labels["_viewTableMetadata"], 10)
+
+        memory[labels["_mainLoopCounter"]] = memory[labels["_lastMainLoopCounter"]] = 255
+        memory.composer[4:8] = bytes([0, 160, 0, 240])
+        window = labels["codeWindow"]
+        memory.ram[window:window + 3] = bytes([ENTRY, 1, ENTRY])  # draw, shake, erase operands
+        expected = [piece for depth in (15, 5) for piece in
+                    self.expected_pieces(pixels, priority, False, object_priority=depth)]
+
+        def run_banked(name, bank, stop):
+            memory[0] = bank
+            cpu = MPU(memory=memory, pc=labels[name])
+            cpu.p = 0x20
+            if stop == RETURN:
+                cpu.stPushWord(RETURN - 1)
+            returns, frames = [], 0
+            for _ in range(2_000_000):
+                if returns and cpu.pc == returns[-1][0]:
+                    _, memory[0] = returns.pop()
+                if cpu.pc == stop:
+                    self.assertEqual((cpu.sp, memory[0], word(memory, labels["sp"])), (255, bank, STACK))
+                    return frames
+                if cpu.pc == 0xFF6E:  # r49 JSRFAR, including the nested terminator call
+                    operands = cpu.stPopWord() + 1
+                    returns.append((operands + 3, memory[0]))
+                    cpu.stPushWord(operands + 2)
+                    cpu.pc, memory[0] = word(memory, operands), memory[operands + 2]
+                if cpu.waiting:
+                    cpu.waiting = False  # Masked IRQ wakes WAI. Execute CLI.
+                    cpu.step()
+                    self.assertGreater(interrupt(cpu, memory), 0)
+                    if frames == 0:
+                        self.assertEqual(memory.composer[4:8], bytes([4, 164, 4, 244]))
+                    for n, piece in enumerate(expected):
+                        slot = 0x1FC08 + n * 8
+                        attrs = memory.vram[slot:slot + 8]
+                        self.assertTrue(attrs[6] & 12)
+                        self.assertEqual(attrs[2:6], bytes([40 + 64 * (n % 2), 0, 84, 0]))
+                        address = (int.from_bytes(attrs[:2], "little") & 0xFFF) << 5
+                        self.assertEqual(memory.vram[address:address + 2048], piece)
+                    frames += 1
+                cpu.step()
+            self.fail(f"{name} did not return")
+
+        self.run_code(memory, "_b2Draw", bank=2, p=0x20)
+        self.assertEqual(run_banked("b4ShakeScreen", 4, labels["mainLoop"]), 33)
+        self.assertEqual(memory[labels["_lastMainLoopCounter"]], 0)
+        memory[0] = 9
+        self.assertEqual(memory[ego + memory[labels["_offsetOfPrevX"]]], 18)
+        self.assertEqual(memory[ego + memory[labels["_offsetOfPrevY"]]], 84)
+        self.assertEqual(memory[ego + memory[labels["_offsetOfStopped"]]], 1)
+
+        self.run_code(memory, "_b2Erase", bank=2, p=0x20)
+        self.assertEqual(memory[labels["cwCurrentCode"]], 3)
+        self.assertEqual(run_banked("b9UpdateObjects", 9, RETURN), 0)
+        self.assertEqual(memory[ego + memory[labels["_offsetOfPrevX"]]], 20)
+        self.assertEqual(memory[ego + memory[labels["_offsetOfPrevY"]]], 85)
+        self.assertEqual(memory[ego + memory[labels["_offsetOfStopped"]]], 0)
+        memory[labels["_mainLoopCounter"]] += 1
+        self.assertGreater(interrupt(MPU(memory=memory, pc=RETURN), memory), 0)
+        active = [bool(memory.vram[0x1FC0E + 8 * n] & 12) for n in range(4)]
+        self.assertEqual(active, [True, True, False, False])  # Only ego remains.
 
     def test_fresh_split_front_and_back_rendering(self):
         self.check_blit("fresh")

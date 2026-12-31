@@ -2605,6 +2605,7 @@ SPRITE_DEBUG ;4
     rts
 .endscope
 b9ObjectList: .res VIEW_TABLE_SIZE * 2
+b9RedrawOnly: .byte FALSE
 
 ; =============================================================================
 ; void b9UpdateObjects()
@@ -2638,7 +2639,16 @@ b9ObjectList: .res VIEW_TABLE_SIZE * 2
 ;       - Calls into the AGI engine for actual blitting (_agiBlit).
 ; =============================================================================
 
+; A blocking command can need the current DRAWN set before the animation
+; pass. Blit it in the usual priority order without committing movement.
+b9RedrawObjects:
+        lda #TRUE
+        bra b9BuildSpriteBatch
+
 b9UpdateObjects:
+        lda #FALSE
+b9BuildSpriteBatch:
+        sta b9RedrawOnly
 
         jsr _beginPictureUpdate
         pha                             ; Preserve the caller's I state for the whole batch
@@ -2817,6 +2827,9 @@ b9AgiBlitLoop:
         lda #$0
         jsr _agiBlit
         ; TODO: Handle blit failure gracefully
+
+        lda b9RedrawOnly
+        bne @agiBlitLoopWhile           ; Leave previous X/Y and stopped for the animation pass
 
         ; Detect if object moved this frame by comparing current vs previous position
         ldy _offsetOfXPos

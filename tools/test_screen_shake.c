@@ -110,15 +110,20 @@ static void assemble(uint16_t start, bool code_window, bool guards) {
     CHECK(snprintf(lblpath, sizeof(lblpath), "%s/test.lbl", temporary) < (int)sizeof(lblpath), "Path too long");
     CHECK(snprintf(logpath, sizeof(logpath), "%s/rejected.log", temporary) < (int)sizeof(logpath), "Path too long");
     char *irq = read_file("src/irqAsm.s"), *helper = read_file("src/screenShake.s");
-    char *dispatch = find(find(irq, "custom_irq_handler:"), "lda VERA_isr");
+    char *dispatch = find(find(irq, "@normalIrq:"), "lda VERA_isr");
     char *dispatch_branch = find(dispatch, "bne @callSoundHandler\njmp @defaultIqr");
     char *gate = find(irq, "@callSoundHandler:") + strlen("@callSoundHandler:");
     char *end = find(gate, "lda #SOUND_BANK");
     char *alias = find(end, "shakeCount = @shakeCountLoad");
     char *alias_end = find(alias, ".endif");
-    const char *prefix = code_window ? ".segment \"CODE\"\n.include \"global.s\"\n.export codeWindow,cwCurrentCode,codeWindowInvalid,_codeBank\n" : ".include \"x16.inc\"\nDISPLAY_SCALE=64\nVSYNC_BIT=1\n";
+    const char *prefix = code_window ? ".segment \"CODE\"\n.include \"global.s\"\n.export codeWindow,cwCurrentCode,codeWindowInvalid,_codeBank\n" : ".include \"x16.inc\"\nDISPLAY_SCALE_GRAPHICS=64\nVSYNC_BIT=1\nVIEW_TAB_BANK=9\n";
     const char *reader = code_window ? ".include \"codeWindow.s\"\n" : "_loadAndIncWinCode:\ninc consumed\nlda operand\nldx #0\nrts\n";
+    /* test_full_sprite_irq.py exercises the banked renderer and VERA upload.
+       Here count redraws and clobber A to check preservation of the operand. */
     int length = snprintf(source, sizeof(source), "%s.segment \"CODE\"\n"
+        ".delmacro JSRFAR\n.macro JSRFAR target, bank\n.assert bank=9,error,\"Wrong view bank\"\njsr target\n.endmacro\n"
+        ".export redraws,_mainLoopCounter\nredraws: .byte 0\n_mainLoopCounter: .byte 0\n"
+        "b9RedrawObjects:\ninc redraws\nlda #0\nrts\n"
         ".export b4ShakeScreen,handleScreenShake,mainLoop,irqStart,irqDispatch,irqEntry,irqEnd,operand,consumed\n"
         ".export shakeCount,shakePhases,shakeFrames,shakeWindow,shakeShiftedWindow,shakeBorder\n"
         "irqStart:\npha\nphx\nphy\nlda $00\npha\nlda #3\nsta $00\nirqDispatch:\n"
@@ -127,6 +132,16 @@ static void assemble(uint16_t start, bool code_window, bool guards) {
         prefix, (int)(dispatch_branch-dispatch), dispatch, (int)(end - gate), gate, (int)(alias_end - alias), alias, reader, helper);
     CHECK(length >= 0 && length < (int)sizeof(source), "Fixture source too large");
     free(irq); free(helper);
+    if (code_window) {
+        /* Let ca65 handle the multiple .byte directives and inline comments. */
+        char *loop = read_file("src/commandLoop.s");
+        char *banks = find(loop, "codeBankArray:");
+        char *after = find(banks, ".ifdef DEBUG");
+        int added = snprintf(source + length, sizeof(source) - length,
+                             "\n.export codeBankArray\n%.*s", (int)(after - banks), banks);
+        CHECK(added >= 0 && (size_t)added < sizeof(source) - length, "Bank table too large");
+        free(loop);
+    }
     snprintf(config, sizeof(config), "MEMORY { ZP:start=$22,size=$5C,file=\"\"; RAM:start=$%04X,size=$6000,file=%%O; }\nSEGMENTS { ZEROPAGE:load=ZP,type=zp,optional=yes; CODE:load=RAM,type=rw; BANKRAM04:load=RAM,type=rw; }\n", start);
     write_file(srcpath, source); write_file(cfgpath, config);
     char *ca[] = {"ca65", "-t", "cx16", "-I", "src", srcpath, "-o", objpath, NULL};
@@ -151,15 +166,12 @@ static void assemble(uint16_t start, bool code_window, bool guards) {
         CHECK(run_tool("ld65", ld, true), "KERNAL scratch placement linked");
         char *log = read_file(logpath); CHECK(strstr(log, "KERNAL scratch"), "Missing ZP assertion"); free(log);
         memcpy(zp + 7, "22", 2); write_file(cfgpath, config);
-        char *scale = find(source, "DISPLAY_SCALE=64");
-        size_t tail = strlen(scale + strlen("DISPLAY_SCALE=64"));
-        memmove(scale + strlen("DISPLAY_SCALE=128"), scale + strlen("DISPLAY_SCALE=64"), tail + 1);
-        memcpy(scale, "DISPLAY_SCALE=128", strlen("DISPLAY_SCALE=128")); write_file(srcpath, source);
+        char *scale = find(source, "DISPLAY_SCALE_GRAPHICS=64") + strlen("DISPLAY_SCALE_GRAPHICS=");
+        memcpy(scale, "32", 2); write_file(srcpath, source);
         CHECK(run_tool("ca65", ca, true), "Wrong display scale assembled");
         log = read_file(logpath); CHECK(strstr(log, "Shake displacement"), "Missing scale assertion"); free(log);
         /* Restore the valid source/object before testing resident placement. */
-        memmove(scale + strlen("DISPLAY_SCALE=64"), scale + strlen("DISPLAY_SCALE=128"), tail + 1);
-        memcpy(scale, "DISPLAY_SCALE=64", strlen("DISPLAY_SCALE=64")); write_file(srcpath, source);
+        memcpy(scale, "64", 2); write_file(srcpath, source);
         CHECK(!run_tool("ca65", ca, false), "Cannot restore valid object");
         char *ramstart = find(config, "RAM:start=$2000"); memcpy(ramstart + strlen("RAM:start=$"), "A000", 4); write_file(cfgpath, config);
         CHECK(run_tool("ld65", ld, true), "Banked shake operand linked");
@@ -201,7 +213,8 @@ static void run_case(unsigned count, unsigned ctrl, const uint8_t window[4], boo
     checking = false; ram[label("shakeFrames")] = 0xA5; ram[label("consumed")] = 0; ram[label("operand")] = (uint8_t)count; ram[0] = 4;
     vera_writes = window_writes = 0; memset(allowed, 0, sizeof(allowed));
     permit(0x100, 256); permit(0, 1); permit(0xFFFE, 2); permit(0x9F25, 1); permit(0x9F29, 4);
-    const char *states[] = {"operand","consumed","shakeCount","shakePhases","shakeFrames","shakeBorder"};
+    const char *states[] = {"operand","consumed","shakeCount","shakePhases","shakeFrames","shakeBorder","redraws","_mainLoopCounter"};
+    uint8_t expected_batches = ram[label("_mainLoopCounter")] + (count != 0);
     for (unsigned i = 0; i < sizeof(states)/sizeof(*states); ++i) permit(label(states[i]), 1);
     permit(label("shakeWindow"), 4); permit(label("shakeShiftedWindow"), 4);
     init_cpu(label("b4ShakeScreen"), flags); checking = true;
@@ -209,6 +222,8 @@ static void run_case(unsigned count, unsigned ctrl, const uint8_t window[4], boo
     while (regs.pc != label("mainLoop")) {
         CHECK(++steps < 100000, "Command failed to return"); step6502();
         if (!waiting) continue;
+        CHECK(ram[label("redraws")] == expected_batches && ram[label("_mainLoopCounter")] == expected_batches,
+              "Sprite batch must be ready before the first shake frame");
         CHECK(regs.status & FLAG_INTERRUPT, "WAI must be masked");
         struct regs saved = regs; unsigned cycles = clockticks6502;
         irq6502();
@@ -234,6 +249,8 @@ static void run_case(unsigned count, unsigned ctrl, const uint8_t window[4], boo
         CHECK(display[0][3] == (frames < count * 32 ? 0 : 37), "Shake border timing differs"); ++frames;
     }
     CHECK(ram[label("consumed")] == 1, "Operand was not consumed once");
+    CHECK(ram[label("redraws")] == expected_batches && ram[label("_mainLoopCounter")] == expected_batches,
+          "Expected exactly one sprite batch per nonzero shake");
     CHECK(!memcmp(display[1], window, 4), "Display window was not restored");
     const uint8_t control[4] = {17,64,64,37}; CHECK(!memcmp(display[0], control, 4), "Display controls were not restored");
     CHECK(frames == (count ? count * 32 + 1 : 0), "Shake repeat count differs");
@@ -248,6 +265,7 @@ static void check_code_window(void) {
     const unsigned indices[] = {0,47,48}; const uint8_t window[4] = {0,160,0,240};
     for (unsigned n = 0; n < 3; ++n) {
         unsigned index = indices[n]; init_memory(0, window); ram[0] = 4; ram[label("_codeBank")] = 7;
+        CHECK(ram[label("codeBankArray") + 110] == 4, "Shake code bank changed");
         ram[0xA9] = 0; ram[0xAA] = 0x60;
         for (unsigned i = 0; i < 100; ++i) ram[0x6000+i] = (uint8_t)i;
         ram[label("cwCurrentCode")] = (uint8_t)index; ram[label("codeWindowInvalid")] = 0;
@@ -272,10 +290,6 @@ static void check_dispatch(void) {
         cursor += 5;
     }
     CHECK(index == 111, "Shake opcode missing"); free(source);
-    source = read_file("src/commandLoop.s"); cursor = find(source, "codeBankArray: .byte") + strlen("codeBankArray: .byte");
-    for (unsigned i = 0; i < 110; ++i) cursor = find(cursor, ",") + 1;
-    while (*cursor == ' ' || *cursor == '\t') ++cursor;
-    CHECK(strtoul(cursor + (*cursor == '$'), NULL, *cursor == '$' ? 16 : 10) == 4, "Shake code bank changed"); free(source);
     source = read_file("src/irqAsm.s"); cursor = find(source, "@callSoundHandler:");
     CHECK(find(cursor, "jsr handleScreenShake") < find(cursor, "jsr bBSoundHandler"), "Shake must precede sound"); free(source);
 }

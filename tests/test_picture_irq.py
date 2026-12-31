@@ -45,6 +45,7 @@ def build(directory, extra_asm="", c_sources=(), extra_exports=(), extra_objects
 '''
     source += without_dependencies("spriteIrqHandler.s")
     source += without_dependencies("irqAsm.s")
+    source += without_dependencies("screenShake.s").split('.segment "BANKRAM04"')[0]
     source += without_dependencies("soundAsm.s")
     source += without_dependencies("timerAsm.s")
     source += '''

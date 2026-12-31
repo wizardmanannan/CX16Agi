@@ -1,6 +1,7 @@
 ; L0 is a bitmap and sprites have no layer scroll. Move the composed display
-; instead: +8/+4 AGI pixels at DISPLAY_SCALE=64, without copying VRAM.
+; instead: +8/+4 AGI pixels at DISPLAY_SCALE_GRAPHICS=64, without copying VRAM.
 ; Eight alternating phases per repeat, four VSYNCs per phase (AGI timing).
+.assert DISPLAY_SCALE_GRAPHICS = 64, error, "Shake displacement requires 2x display scaling"
 .segment "ZEROPAGE"
 shakeFrames: .res 1 ; written before first read; linker-owned, not IRQ scratch
 .assert shakeFrames < $7E, lderror, "Shake frame counter overlaps KERNAL scratch"
@@ -96,14 +97,26 @@ bra @end
 .segment "BANKRAM04"
 b4ShakeScreen:
 jsr _loadAndIncWinCode
-sta shakeCount
 tax ; set operand flags; dispatch overwrites X before using it
 beq @return
+
+; Logic can draw an overlay (e.g. ZAP) and erase it again after the shake,
+; all before the normal end-of-cycle sprite update. Render it once now.
+pha
+JSRFAR b9RedrawObjects, VIEW_TAB_BANK
+pla
+; Publish the completed sprite batch and start the shake on the same VSYNC.
+sei
+inc _mainLoopCounter
+sta shakeCount
+bra @sleep
+
 ; Interpreter stays blocked, but sound, input and VSYNC IRQs keep running.
 @wait:
 sei
 lda shakeCount
 beq @done
+@sleep:
 ; WAI wakes even with IRQ masked; CLI then services the pending IRQ.
 ; This avoids missing completion between checking the count and sleeping.
 wai
