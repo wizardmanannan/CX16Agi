@@ -27,6 +27,7 @@
     .include "objectAsm.s"
     .include "stringFormatAsm.s"
     .include "timerAsm.s"
+    .include "screenShake.s"
     
     .export _executeLogic
     .export _b6InitInterpreter
