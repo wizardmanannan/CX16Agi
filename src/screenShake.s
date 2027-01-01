@@ -59,7 +59,7 @@ bra @shifted
 @tick:
 dec shakePhases
 bne @phase
-dec shakeCount
+dec b4ShakeCount
 beq @finish
 lda #8
 sta shakePhases
@@ -95,8 +95,12 @@ sta VERA_dc_border
 bra @end
 
 .segment "BANKRAM04"
+
+b4ShakeCount: .byte $0
+
 b4ShakeScreen:
 jsr _loadAndIncWinCode
+sta b4ShakeCount
 tax ; set operand flags; dispatch overwrites X before using it
 beq @return
 
@@ -108,13 +112,13 @@ pla
 ; Publish the completed sprite batch and start the shake on the same VSYNC.
 sei
 inc _mainLoopCounter
-sta shakeCount
+sta b4ShakeCount
 bra @sleep
 
 ; Interpreter stays blocked, but sound, input and VSYNC IRQs keep running.
 @wait:
 sei
-lda shakeCount
+lda b4ShakeCount
 beq @done
 @sleep:
 ; WAI wakes even with IRQ masked; CLI then services the pending IRQ.
