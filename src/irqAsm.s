@@ -303,7 +303,7 @@ lda #SHAKE_BANK
 sta RAM_BANK
 lda b4ShakeCount
 beq @handleSound
-jsr handleScreenShake
+jsr b4HandleScreenShake
 @handleSound:
 lda #SOUND_BANK
 sta RAM_BANK

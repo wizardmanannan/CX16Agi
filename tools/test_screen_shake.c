@@ -124,8 +124,8 @@ static void assemble(uint16_t start, bool code_window, bool guards) {
         ".delmacro JSRFAR\n.macro JSRFAR target, bank\n.assert bank=9,error,\"Wrong view bank\"\njsr target\n.endmacro\n"
         ".export redraws,_mainLoopCounter\nredraws: .byte 0\n_mainLoopCounter: .byte 0\n"
         "b9RedrawObjects:\ninc redraws\nlda #0\nrts\n"
-        ".export b4ShakeScreen,handleScreenShake,mainLoop,irqStart,irqDispatch,irqEntry,irqEnd,operand,consumed\n"
-        ".export shakeCount,shakePhases,shakeFrames,shakeWindow,shakeShiftedWindow,shakeBorder\n"
+        ".export b4ShakeScreen,b4HandleScreenShake,mainLoop,irqStart,irqDispatch,irqEntry,irqEnd,operand,consumed\n"
+        ".export shakeCount,shakePhases,shakeFrames,b4ShakeWindow,b4ShakeShiftedWindow,b4ShakeBorder\n"
         "irqStart:\npha\nphx\nphy\nlda $00\npha\nlda #3\nsta $00\nirqDispatch:\n"
         "%.*sbne irqEntry\njmp irqEnd\nirqEntry:\n"
         "%.*s%.*sirqEnd:\npla\nsta $00\nply\nplx\npla\nrti\nmainLoop: brk\noperand: .byte 0\nconsumed: .byte 0\n%s%s",
@@ -213,10 +213,10 @@ static void run_case(unsigned count, unsigned ctrl, const uint8_t window[4], boo
     checking = false; ram[label("shakeFrames")] = 0xA5; ram[label("consumed")] = 0; ram[label("operand")] = (uint8_t)count; ram[0] = 4;
     vera_writes = window_writes = 0; memset(allowed, 0, sizeof(allowed));
     permit(0x100, 256); permit(0, 1); permit(0xFFFE, 2); permit(0x9F25, 1); permit(0x9F29, 4);
-    const char *states[] = {"operand","consumed","shakeCount","shakePhases","shakeFrames","shakeBorder","redraws","_mainLoopCounter"};
+    const char *states[] = {"operand","consumed","shakeCount","shakePhases","shakeFrames","b4ShakeBorder","redraws","_mainLoopCounter"};
     uint8_t expected_batches = ram[label("_mainLoopCounter")] + (count != 0);
     for (unsigned i = 0; i < sizeof(states)/sizeof(*states); ++i) permit(label(states[i]), 1);
-    permit(label("shakeWindow"), 4); permit(label("shakeShiftedWindow"), 4);
+    permit(label("b4ShakeWindow"), 4); permit(label("b4ShakeShiftedWindow"), 4);
     init_cpu(label("b4ShakeScreen"), flags); checking = true;
     unsigned frames = 0, steps = 0;
     while (regs.pc != label("mainLoop")) {
@@ -291,7 +291,7 @@ static void check_dispatch(void) {
     }
     CHECK(index == 111, "Shake opcode missing"); free(source);
     source = read_file("src/irqAsm.s"); cursor = find(source, "@callSoundHandler:");
-    CHECK(find(cursor, "jsr handleScreenShake") < find(cursor, "jsr bBSoundHandler"), "Shake must precede sound"); free(source);
+    CHECK(find(cursor, "jsr b4HandleScreenShake") < find(cursor, "jsr bBSoundHandler"), "Shake must precede sound"); free(source);
 }
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--repo-root")) {
